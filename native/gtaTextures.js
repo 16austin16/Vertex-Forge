@@ -23,13 +23,58 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const readline = require('readline');
 
 const GAME_EXES = ['GTA5.exe', 'GTA5_Enhanced.exe'];
 const TIMEOUTS = { check: 60e3, export: 120e3, batchBase: 120e3, batchPerItem: 5e3, index: 3600e3 };
 const MAX_BUFFER = 256 * 1024 * 1024;
 const MAX_TOOL_PROCS = 2;
 const BATCH_CHUNK = 64;
+
+// ---------------------------------------------------------------- persistent tool process
+/**
+ * `vf-gtatex serve` keeps the game archives loaded, so texture previews/exports don't re-scan the whole
+ * game (tens of seconds) for every request. JSON lines in, one JSON line out per request (matched by id).
+ */
+class ServeClient {
+  constructor(tool, gameDir) {
+    this.key = (tool + '|' + gameDir).toLowerCase();
+    this.pending = new Map();
+    this.nextId = 1;
+    this.dead = false;
+    this.proc = spawn(tool, ['serve', '--game', gameDir], { windowsHide: true, cwd: path.dirname(tool), stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc.on('error', (e) => this._die(e));
+    this.proc.on('exit', (code) => this._die(new Error(`vf-gtatex serve exited (${code})`)));
+    this.proc.stderr.on('data', () => {}); // CodeWalker chatter
+    readline.createInterface({ input: this.proc.stdout }).on('line', (line) => {
+      let j; try { j = JSON.parse(line); } catch { return; }
+      const p = this.pending.get(j.id);
+      if (!p) return;
+      this.pending.delete(j.id);
+      clearTimeout(p.timer);
+      p.resolve(j);
+    });
+  }
+  request(obj, timeout) {
+    if (this.dead) return Promise.reject(new ToolError('vf-gtatex serve is not running', 'TOOL_FAILED'));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new ToolError(`vf-gtatex ${obj.cmd} timed out after ${Math.round(timeout / 1000)} s`, 'TIMEOUT')); }, timeout);
+      this.pending.set(id, { resolve, reject, timer });
+      this.proc.stdin.write(JSON.stringify({ id, ...obj }) + '\n');
+    });
+  }
+  _die(err) {
+    if (this.dead) return;
+    this.dead = true;
+    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new ToolError(String(err.message || err), 'TOOL_FAILED')); }
+    this.pending.clear();
+  }
+  kill() { try { this.proc.stdin.end(); this.proc.kill(); } catch { /* already gone */ } this._die(new Error('stopped')); }
+}
+const serveClients = new Map();
+const killServeClients = () => { for (const c of serveClients.values()) c.kill(); serveClients.clear(); };
 
 // ---------------------------------------------------------------- helpers
 class ToolError extends Error {
@@ -310,8 +355,33 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
   }
 
   /** Run the tool; resolves with the parsed JSON object (ok:true) or rejects with ToolError. */
+  const serveOk = new Map(); // tool path -> bool (tool has version/serve)
+  async function viaServe(tool, args, timeout, partial) {
+    if (!['export', 'export-batch', 'check'].includes(args[0])) return null;
+    if (/\.(js|cjs|mjs)$/i.test(tool)) return null;
+    if (!serveOk.has(tool)) serveOk.set(tool, !!(await version(tool)));
+    if (!serveOk.get(tool)) return null;
+    const obj = { cmd: args[0] };
+    for (let i = 1; i < args.length; i += 2) obj[String(args[i]).replace(/^--/, '')] = args[i + 1];
+    const key = (tool + '|' + obj.game).toLowerCase();
+    let c = serveClients.get(key);
+    if (!c || c.dead) { c = new ServeClient(tool, obj.game); serveClients.set(key, c); }
+    // the first request also pays for loading the game archives
+    const j = await c.request(obj, timeout + (c.warm ? 0 : 5 * 60e3));
+    c.warm = true;
+    const hasPartial = partial && Array.isArray(j.files) && j.files.length > 0;
+    if (j.ok === false && !hasPartial) throw new ToolError(`vf-gtatex ${args[0]}: ${j.error || 'failed'}`, 'TOOL_FAILED');
+    return j;
+  }
+
   async function run(toolPath, args, timeout, { partial = false } = {}) {
     const tool = await assertTool(toolPath);
+    try {
+      const served = await viaServe(tool, args, timeout, partial);
+      if (served) return served;
+    } catch (e) {
+      if (e.code === 'TOOL_FAILED' && /not running|exited|stopped/.test(e.message)) { /* fall back to a one-off run */ } else throw e;
+    }
     await acquire();
     try {
       const isJs = /\.(js|cjs|mjs)$/i.test(tool);
@@ -490,7 +560,13 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
 
   /** Tool version, or null if the tool is missing/too old (no `version` command = no `convert`). */
   async function version(toolPath) {
-    try { const r = await run(toolPath, ['version'], 30000); return r.version || null; } catch { return null; }
+    try {
+      const t = resolveTool(toolPath);
+      if (!(await nonEmptyFile(t))) return null;
+      const out = await new Promise((resolve) => execFile(t, ['version'], { windowsHide: true, timeout: 30000, cwd: path.dirname(t) }, (e, so) => resolve(e ? '' : so)));
+      const j = parseToolOutput(out);
+      return (j && j.ok !== false && j.version) || null;
+    } catch { return null; }
   }
 
   /**
@@ -567,7 +643,8 @@ function register(ipcMain, app) {
   h('gtatex:clearCache', () => svc.clearCache());
   h('gtatex:version', (toolPath) => svc.version(toolPath));
   h('gtatex:convertResource', (toolPath, dir, opts) => svc.convertResource(toolPath, dir, opts));
-  h('gtatex:installZip', (zipPath) => svc.installZip(zipPath));
+  h('gtatex:installZip', (zipPath) => { killServeClients(); return svc.installZip(zipPath); });
+  app.on('before-quit', killServeClients);
   require('./externalLibraries.js').register(ipcMain, app);
   return svc;
 }

@@ -18,6 +18,7 @@ import { Extensions } from './core/Extensions.js';
 import { registerAnalysisCommands } from './core/analysis.js';
 import { AssetLibrary, registerLibraryCommands } from './library/AssetLibrary.js';
 import { Materials, registerMaterialCommands } from './core/Materials.js';
+import { MaterialLibrary, registerMaterialLibraryCommands } from './library/MaterialLibrary.js';
 
 export class App {
   constructor() {
@@ -49,6 +50,9 @@ export class App {
     this.library = new AssetLibrary(this);
     registerLibraryCommands(this);
     try { await this.library.init(); } catch (e) { console.error('[library]', e); }
+    this.matLibrary = new MaterialLibrary(this);
+    registerMaterialLibraryCommands(this);
+    try { await this.matLibrary.init(); } catch (e) { console.error('[materials library]', e); }
     await this.extensions.loadBuiltins();
     this.ui.build();
     this.newScene(true);

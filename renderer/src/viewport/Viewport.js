@@ -201,6 +201,67 @@ export class Viewport {
     }
   }
 
+  /**
+   * Square PNG preview of a material on a sphere (1 m across, textures tiled at the material's tile size)
+   * in front of a checker backdrop, so transparency (glass, decals) reads. Async: waits for textures.
+   */
+  async renderMaterialPreview(mat, size = 128) {
+    if (!this._matPrev) {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x2e2e30);
+      scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3530, 1.3));
+      const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2, 3, 3); scene.add(sun);
+      const rim = new THREE.DirectionalLight(0x9fc4ff, 0.8); rim.position.set(-3, 1, -2); scene.add(rim);
+      // checker backdrop
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const g = cv.getContext('2d');
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#3b3b3e' : '#4a4a4e'; g.fillRect(x * 8, y * 8, 8, 8); }
+      const ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace; ct.magFilter = THREE.NearestFilter;
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({ map: ct }));
+      back.position.z = -1.2; scene.add(back);
+      const geo = new THREE.SphereGeometry(0.5, 48, 32);
+      const sphere = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+      scene.add(sphere);
+      const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+      cam.position.set(0, 0.35, 2.3); cam.lookAt(0, 0, 0);
+      this._matPrev = { scene, sphere, cam, uvBase: geo.getAttribute('uv').array.slice() };
+    }
+    const P = this._matPrev;
+    // tile like in the viewport: sphere circumference ~3.14 m, height ~1.57 m
+    const tile = mat?.uv?.scale > 0 ? mat.uv.scale : 1;
+    const uv = P.sphere.geometry.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) { uv.array[2 * i] = P.uvBase[2 * i] * (Math.PI / tile); uv.array[2 * i + 1] = P.uvBase[2 * i + 1] * (Math.PI / 2 / tile); }
+    uv.needsUpdate = true;
+    const m = this.app.sm._makeMaterial(mat || {});
+    const load = async (url, srgb) => {
+      if (!url) return null;
+      const t = await new THREE.TextureLoader().loadAsync(url);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    };
+    try {
+      const [map, nrm] = await Promise.all([load(mat?.map, true), load(mat?.normalMap, false)]);
+      if (map) { m.map = map; if (m.emissiveMap) m.emissiveMap = map; }
+      if (nrm) m.normalMap = nrm;
+      m.side = THREE.FrontSide;
+      m.needsUpdate = true;
+      P.sphere.material = m;
+      const oldSize = this.renderer.getSize(new THREE.Vector2()), oldRatio = this.renderer.getPixelRatio();
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(size, size, false);
+      this.renderer.render(P.scene, P.cam);
+      const url = this.dom.toDataURL('image/png');
+      this.renderer.setPixelRatio(oldRatio);
+      this.renderer.setSize(oldSize.x, oldSize.y, false);
+      this.render();
+      map?.dispose(); nrm?.dispose();
+      return url;
+    } finally {
+      m.dispose();
+    }
+  }
+
   // ---------- picking ----------
   ndc(e) {
     const r = this.dom.getBoundingClientRect();

@@ -233,3 +233,6 @@ button[data-tip], .vf-btn[data-tip] { cursor: pointer; }
 .ol-count { color: var(--fg-dim); font-size: 10.5px; padding: 0 4px; }
 .ol-row.drop { outline: 2px dashed var(--accent2); outline-offset: -2px; background: #4a9eff22; }
 .ol-row .eye.dim { opacity: .45; filter: grayscale(1); }
+
+/* material library cards */
+.mat-card img { background: #2e2e30; }

@@ -267,6 +267,17 @@ command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply). up_axis 
 });
 command('save_project', 'Save the scene as a .vforge project (path optional if already saved).', { path: z.string().optional() });
 
+// ----- material library
+command('material_library_list', 'List library materials: built-in presets (wall, glass, grime…) and saved materials (shared by all projects).', {
+  search: z.string().optional(),
+});
+command('material_library_save', "Save an object's material slot to the material library (with a rendered preview).", {
+  object: z.string(), slot: z.number().int().optional(), name: z.string().optional(), category: z.string().optional(),
+});
+command('material_library_apply', 'Apply a library material (saved name/id or preset key like "ext_wall") to an object: to faces (indices) as a new or reused slot, or replacing a slot.', {
+  material: z.string(), object: z.string(), slot: z.number().int().optional(), faces: z.array(z.number().int()).optional(),
+});
+
 // ----- collections (outliner folders)
 command('collection_list', 'List collections (outliner folders) with parent, visibility and their objects.', {});
 command('collection_create', 'Create a collection, optionally inside a parent, and optionally move objects into it.', {

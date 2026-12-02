@@ -10,6 +10,7 @@ import { textureTarget, cleanError } from '../gta/GameTextures.js';
 
 const PAGE = 120;
 const ASSETS = 'assets';
+const MATERIALS = 'materials';
 
 /** Small concurrency-limited job queue (skips jobs whose card left the DOM). */
 class JobQueue {
@@ -85,11 +86,13 @@ export class LibraryPanel {
     this._io?.disconnect(); this._pageIo?.disconnect();
     this.fileQueue.clear(); this.toolQueue.clear();
     r.innerHTML = '';
-    const lib = this.tab !== ASSETS ? this.ext.get(this.tab) : null;
-    if (this.tab !== ASSETS && !lib) this.tab = ASSETS;
-    r.classList.toggle('lib-ext', !!lib);
+    const builtIn = this.tab === ASSETS || this.tab === MATERIALS;
+    const lib = !builtIn ? this.ext.get(this.tab) : null;
+    if (!builtIn && !lib) this.tab = ASSETS;
+    r.classList.toggle('lib-ext', !!lib || this.tab === MATERIALS);
     r.append(this._tabBar());
-    if (!lib) this._renderAssets(r);
+    if (this.tab === MATERIALS) this._renderMaterials(r);
+    else if (!lib) this._renderAssets(r);
     else if (lib.kind === 'textures') this._renderTextures(r, lib);
     else if (lib.kind === 'props') this._renderProps(r, lib);
     else this._renderBroken(r, lib);
@@ -101,10 +104,11 @@ export class LibraryPanel {
     const tab = (id, label, title, extra = '') => {
       const b = el('button', { class: 'lib-tab' + (this.tab === id ? ' on' : '') + extra, title }, label);
       b.addEventListener('click', () => this.setTab(id));
-      if (id !== ASSETS) b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._tabMenu(e, id); });
+      if (id !== ASSETS && id !== MATERIALS) b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._tabMenu(e, id); });
       return b;
     };
     bar.append(tab(ASSETS, 'My Assets', 'Your saved assets'));
+    bar.append(tab(MATERIALS, '◍ Materials', 'Material presets and your saved materials, with previews'));
     for (const l of this.ext.libs) {
       const icon = l.kind === 'props' ? '▣ ' : l.kind === 'textures' ? '▦ ' : '⚠ ';
       const label = el('span', {}, icon + l.name, l.sample ? el('span', { class: 'lib-tab-badge' }, 'sample') : null);
@@ -184,6 +188,76 @@ export class LibraryPanel {
     more();
     this._pageIo = new IntersectionObserver((ents) => { if (ents.some((e) => e.isIntersecting)) more(); }, { root: grid, rootMargin: '300px' });
     this._pageIo.observe(sentinel);
+  }
+
+  // ---------------------------------------------------------------- Materials
+  _renderMaterials(r) {
+    const a = this.app, ML = a.matLibrary;
+    const st = this._state(MATERIALS);
+    r.append(this._head('Materials', [el('button', { class: 'ab', title: 'Refresh', onclick: () => ML.refresh().then(() => this.render()) }, '⟳')]));
+    const o = a.sm.active;
+    const slot = a.ui.currentMaterialSlot ?? 0;
+    const save = el('button', { class: 'ab primary lib-save', disabled: !o, 'data-tip': 'Save the selected object\'s current material slot (colour, shader, tile size, textures) so you can reuse it in any project.' }, o ? `＋ Save "${o.userData.vf.mats[slot]?.name || 'material'}" to Library` : '＋ Save material (select an object)');
+    save.addEventListener('click', () => this.saveMaterial());
+    const grid = el('div', { class: 'lib-grid' });
+    const all = () => [...ML.presets(), ...ML.items];
+    const draw = () => {
+      const q = (st.filter || '').toLowerCase();
+      const items = all().filter((m) => (st.category === 'All' || !st.category || (m.category || 'General') === st.category) && (!q || m.name.toLowerCase().includes(q) || (m.key || '').includes(q) || (m.shader || '').includes(q) || (m.tags || []).some((t) => t.includes(q))));
+      this._pagedGrid(grid, items, (m) => this._materialCard(m), 'No materials match.');
+    };
+    const cats = [{ name: 'Presets', count: ML.presets().length }, ...ML.categories().map((c) => ({ name: c, count: ML.items.filter((i) => (i.category || 'General') === c).length }))];
+    const target = el('div', { class: 'vf-hint', style: 'margin:2px 0 4px' }, o ? `Applies to: ${o.name} · ${a.mode === 'edit' && a.edit.obj === o && a.edit.selectedFaceSet().size ? a.edit.selectedFaceSet().size + ' selected face(s)' : 'slot ' + slot}` : 'Select an object to apply materials.');
+    r.append(save, target, this._search(st, draw, 'Search materials…'), this._chips(cats, st, all().length, draw), grid,
+      el('div', { class: 'vf-hint lib-foot' }, 'Click: apply to the selected object (Edit mode: to the selected faces) · drag onto an object to replace the material of the face you drop on · right-click for options'));
+    draw();
+  }
+
+  _materialCard(m) {
+    const a = this.app, ML = a.matLibrary;
+    const img = el('img', { draggable: 'false', src: m.thumbnail || '' });
+    const card = el('div', { class: 'lib-card mat-card', draggable: 'true', 'data-tip': `${m.name}${m.key ? ' (' + m.key + ')' : ''}\nShader: ${m.shader || 'default'} · tile ${m.uvScale ?? 1} m${m.textured ? ' · textured' : ''}${m.preset ? '\nBuilt-in preset' : '\n' + (m.category || 'General')}` },
+      img, el('div', { class: 'lib-name' }, m.name), el('div', { class: 'lib-sub' }, `${m.shader || 'default'} · ${m.uvScale ?? 1} m`));
+    if (!m.thumbnail && m.preset) {
+      // render preset previews lazily, one at a time
+      // queued after the card is in the grid (the queue skips cards that are not on screen)
+      setTimeout(() => (this.matQueue ||= new JobQueue(1)).push({ alive: () => card.isConnected, run: async () => { const url = await ML.presetThumbnail(m.key); img.src = url; m.thumbnail = url; } }), 0);
+    }
+    card.addEventListener('click', () => ML.apply(m.id, a.sm.active).then((s) => { a.toast(`Applied "${m.name}" (slot ${s})`); a.ui.renderProperties(); this.render(); }).catch((e) => a.toast(e.message, 'warn')));
+    card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-vf-material', m.id); e.dataTransfer.effectAllowed = 'copy'; });
+    card.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const o = a.sm.active;
+      const items = [
+        { label: 'Apply to Selected Object Slot', disabled: !o, action: () => ML.apply(m.id, o).then(() => a.ui.renderProperties()) },
+        { label: 'Apply to Selected Faces (new slot)', disabled: !(o && a.mode === 'edit' && a.edit.selectedFaceSet().size), action: () => ML.apply(m.id, o, { faces: a.edit.selectedFaceSet() }).then(() => a.ui.renderProperties()) },
+        { label: 'Add as New Slot', disabled: !o, action: async () => { const mat = await ML.load(m.id); a.ui.currentMaterialSlot = a.sm.addMaterialSlot(o, mat); a.commit('Add material'); a.ui.renderProperties(); } },
+      ];
+      if (!m.preset) items.push({ separator: true },
+        { label: 'Rename…', action: async () => { const n = await this.ui.prompt('Material name', m.name); if (n) await ML.update(m.id, { name: n.trim() }); this.render(); } },
+        { label: 'Set Category…', action: async () => { const c = await this.ui.prompt('Category', m.category || 'General'); if (c) await ML.update(m.id, { category: c.trim() }); this.render(); } },
+        { label: 'Update From Selected Slot', disabled: !o, action: async () => { await ML.save(o.userData.vf.mats[a.ui.currentMaterialSlot ?? 0], { name: m.name, category: m.category, overwrite: m.id }); this.render(); } },
+        { label: 'Delete From Library', action: async () => { if (await this.ui.confirm(`Delete material "${m.name}" from the library?`)) { await ML.remove(m.id); this.render(); } } });
+      this.ui._popup(e, items, m.name);
+    });
+    return card;
+  }
+
+  async saveMaterial(obj = this.app.sm.active, slotIndex = this.app.ui.currentMaterialSlot ?? 0) {
+    const a = this.app, ML = a.matLibrary;
+    if (!obj) return a.toast('Select an object first', 'warn');
+    const mat = obj.userData.vf.mats[slotIndex] || obj.userData.vf.mats[0];
+    const name = el('input', { class: 'vf-input', value: mat.name });
+    const cat = el('input', { class: 'vf-input', value: ML.categories()[0] || 'General', list: 'mat-cat-list' });
+    const dl = el('datalist', { id: 'mat-cat-list' }, ...ML.categories().map((c) => el('option', { value: c })));
+    const body = el('div', { style: 'min-width:340px' }, section('Save material to library', row('Name', name), row('Category', cat, dl)),
+      el('div', { class: 'vf-hint' }, 'Saves colour, shader, tile size, UV mode and textures. Available in every project from Library → Materials.'));
+    if (!(await this.ui.dialog({ title: 'Save Material', body, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }], onOpen: () => { name.focus(); name.select(); } }))) return;
+    try {
+      const meta = await ML.save(mat, { name: name.value.trim() || mat.name, category: cat.value.trim() || 'General' });
+      a.toast(`Saved material "${meta.name}"`, 'ok');
+      this.showTab(MATERIALS);
+    } catch (e) { a.toast('Save failed: ' + e.message, 'error'); }
   }
 
   // ---------------------------------------------------------------- My Assets (unchanged behaviour)
@@ -496,9 +570,23 @@ export class LibraryPanel {
   _wireDrop() {
     const a = this.app;
     const dom = a.viewport.dom;
-    const accepts = (e) => e.dataTransfer.types.includes('application/x-vf-asset') || e.dataTransfer.types.includes('application/x-vf-prop');
+    const accepts = (e) => ['application/x-vf-asset', 'application/x-vf-prop', 'application/x-vf-material'].some((t) => e.dataTransfer.types.includes(t));
     dom.addEventListener('dragover', (e) => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
     dom.addEventListener('drop', (e) => {
+      const matId = e.dataTransfer.getData('application/x-vf-material');
+      if (matId) {
+        e.preventDefault();
+        const vp = a.viewport;
+        vp.raycaster.setFromCamera(vp.ndc(e), vp.camera);
+        const hit = vp.raycaster.intersectObjects(a.sm.objects.filter((o) => o.visible), false)[0];
+        if (!hit) { a.toast('Drop the material onto an object', 'warn'); return; }
+        const ob = hit.object, fi = ob.geometry.userData.triFace?.[hit.faceIndex];
+        const em = ob.userData.vf.editMesh;
+        const selFaces = a.mode === 'edit' && a.edit.obj === ob ? a.edit.selectedFaceSet() : null;
+        const opts = selFaces?.size && selFaces.has(fi) ? { faces: selFaces } : { slot: em.faceMat[fi] ?? 0 };
+        a.matLibrary.apply(matId, ob, opts).then((s) => { a.sm.select([ob]); a.ui.currentMaterialSlot = s; a.ui.renderProperties(); a.toast(`Material applied to ${ob.name}`); }).catch((err) => a.toast(err.message, 'error'));
+        return;
+      }
       const id = e.dataTransfer.getData('application/x-vf-asset');
       const prop = e.dataTransfer.getData('application/x-vf-prop');
       if (!id && !prop) return;

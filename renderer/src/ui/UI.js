@@ -850,6 +850,8 @@ export class UI {
         for (const x of a.sm.selection) if (x !== o) { x.userData.vf.mats = structuredClone(vf.mats); x.userData.vf.editMesh.faceMat = x.userData.vf.editMesh.faceMat.map((fm) => Math.min(fm, vf.mats.length - 1)); a.sm._rebuildMaterials(x); a.sm.updateGeometry(x); }
         a.commit('Copy materials');
       }) : null,
+      tipBtn('Save to Material Library…', 'Save this slot (colour, shader, tile size, textures) as a reusable material with a preview. Find it in Library → Materials in any project.', () => this.library.saveMaterial(o, cur), 'primary'),
+      tipBtn('Browse Material Library', 'Open Library → Materials: presets and your saved materials with previews. Click to apply, or drag onto an object.', () => this.library.showTab('materials')),
       tipBtn('Save as material type…', 'Store this slot\'s shader, tile size and look as a reusable material type.', async () => { const k = await this.prompt('Type key (e.g. pd_wall)', mat.key || mat.name); if (k) { M.saveCustomType(mat, k.trim().toLowerCase().replace(/\s+/g, '_'), mat.name); a.toast('Saved material type ' + k); this.renderProperties(); } })));
     body.append(d);
   }
