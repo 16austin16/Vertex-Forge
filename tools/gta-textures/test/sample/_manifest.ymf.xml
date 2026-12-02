@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CPackFileMetaData>
+ <MapDataGroups />
+ <HDTxdBindingArray />
+ <imapDependencies />
+ <imapDependencies_2>
+  <Item>
+   <imapName>qzx_milo_</imapName>
+   <manifestFlags>INTERIOR_DATA</manifestFlags>
+   <itypDepArray>
+    <Item>qzx</Item>
+   </itypDepArray>
+  </Item>
+ </imapDependencies_2>
+ <itypDependencies_2 />
+ <Interiors>
+  <Item>
+   <Name>qzx_milo_</Name>
+   <Bounds>
+    <Item>qzx_col</Item>
+   </Bounds>
+  </Item>
+ </Interiors>
+</CPackFileMetaData>

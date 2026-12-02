@@ -1,0 +1,79 @@
+name: Build GTA helper (vf-gtatex)
+
+# Builds tools/gta-textures (CodeWalker.Core based) into a self-contained Windows exe,
+# proves it by converting the sample FiveM resource XML to binary, and publishes it as
+# the rolling pre-release "gta-tool-latest" that Vertex Forge downloads.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/gta-textures/**'
+      - 'renderer/src/fivem/xml/**'
+      - '.github/workflows/build-gta-tool.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # CodeWalker master, 2025-04-11 — pinned so builds are reproducible
+  CODEWALKER_SHA: 485d56bec00262ed7fa472261cce7bbc6202b96e
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch CodeWalker
+        shell: pwsh
+        run: |
+          git init external/CodeWalker
+          Set-Location external/CodeWalker
+          git remote add origin https://github.com/dexyfex/CodeWalker.git
+          git fetch --depth 1 origin $env:CODEWALKER_SHA
+          git checkout FETCH_HEAD
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish vf-gtatex
+        run: dotnet publish tools/gta-textures/vf-gtatex.csproj -c Release -o dist/vf-gtatex
+
+      - name: Smoke test — convert sample resource XML with CodeWalker
+        shell: pwsh
+        run: |
+          $out = & dist/vf-gtatex/vf-gtatex.exe convert --in tools/gta-textures/test/sample --out test-out
+          Write-Output $out
+          $j = $out | ConvertFrom-Json
+          Get-ChildItem -Recurse test-out | Select-Object FullName, Length | Format-Table -AutoSize
+          if (-not $j.ok) { Write-Error "conversion failed: $($j.failed | ConvertTo-Json -Depth 4)"; exit 1 }
+          if ($j.count -lt 8) { Write-Error "expected at least 8 converted files, got $($j.count)"; exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item external/CodeWalker/LICENSE dist/vf-gtatex/CodeWalker-LICENSE.txt -ErrorAction SilentlyContinue
+          Copy-Item tools/gta-textures/README.md dist/vf-gtatex/README.md
+          Compress-Archive -Path dist/vf-gtatex/* -DestinationPath vf-gtatex-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vf-gtatex-win-x64
+          path: vf-gtatex-win-x64.zip
+
+      - name: Publish rolling pre-release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gta-tool-latest
+          name: vf-gtatex (latest build)
+          prerelease: true
+          make_latest: false
+          files: vf-gtatex-win-x64.zip
+          body: |
+            Vertex Forge GTA V helper built from ${{ github.sha }} with CodeWalker.Core ${{ env.CODEWALKER_SHA }}.
+            Converts the FiveM resource XML that Vertex Forge exports into binary .ydr/.ybn/.ytyp/.ymap files,
+            and reads textures from a GTA V install. Vertex Forge downloads this automatically
+            (Settings → GTA tools → Download converter).

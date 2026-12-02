@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Drawable>
+ <Name>qzx_shell</Name>
+ <BoundingSphereCenter x="0" y="0" z="1.5" />
+ <BoundingSphereRadius value="7.228416" />
+ <BoundingBoxMin x="-5" y="-5" z="0" />
+ <BoundingBoxMax x="5" y="5" z="3" />
+ <LodDistHigh value="9998" />
+ <LodDistMed value="9998" />
+ <LodDistLow value="9998" />
+ <LodDistVlow value="9998" />
+ <FlagsHigh value="1" />
+ <FlagsMed value="0" />
+ <FlagsLow value="0" />
+ <FlagsVlow value="0" />
+ <ShaderGroup>
+  <TextureDictionary>
+   <Item>
+    <Name>qzx_wall_d</Name>
+    <Unk32 value="0" />
+    <Usage>DIFFUSE</Usage>
+    <UsageFlags>UNK24</UsageFlags>
+    <ExtraFlags value="0" />
+    <Width value="1024" />
+    <Height value="512" />
+    <MipLevels value="8" />
+    <Format>D3DFMT_DXT1</Format>
+    <FileName>qzx_wall_d.dds</FileName>
+   </Item>
+   <Item>
+    <Name>qzx_decal_d</Name>
+    <Unk32 value="0" />
+    <Usage>DIFFUSE</Usage>
+    <UsageFlags>UNK24</UsageFlags>
+    <ExtraFlags value="0" />
+    <Width value="128" />
+    <Height value="128" />
+    <MipLevels value="6" />
+    <Format>D3DFMT_A8R8G8B8</Format>
+    <FileName>qzx_decal_d.dds</FileName>
+   </Item>
+   <Item>
+    <Name>qzx_glass_d</Name>
+    <Unk32 value="0" />
+    <Usage>DIFFUSE</Usage>
+    <UsageFlags>UNK24</UsageFlags>
+    <ExtraFlags value="0" />
+    <Width value="64" />
+    <Height value="64" />
+    <MipLevels value="5" />
+    <Format>D3DFMT_A8R8G8B8</Format>
+    <FileName>qzx_glass_d.dds</FileName>
+   </Item>
+   <Item>
+    <Name>qzx_glass_n</Name>
+    <Unk32 value="0" />
+    <Usage>NORMAL</Usage>
+    <UsageFlags>UNK24</UsageFlags>
+    <ExtraFlags value="0" />
+    <Width value="64" />
+    <Height value="64" />
+    <MipLevels value="5" />
+    <Format>D3DFMT_DXT1</Format>
+    <FileName>qzx_glass_n.dds</FileName>
+   </Item>
+   <Item>
+    <Name>qzx_flat_s</Name>
+    <Unk32 value="0" />
+    <Usage>SPECULAR</Usage>
+    <UsageFlags>UNK24</UsageFlags>
+    <ExtraFlags value="0" />
+    <Width value="8" />
+    <Height value="8" />
+    <MipLevels value="2" />
+    <Format>D3DFMT_DXT1</Format>
+    <FileName>qzx_flat_s.dds</FileName>
+   </Item>
+   <Item>
+    <Name>qzx_neon_d</Name>
+    <Unk32 value="0" />
+    <Usage>DIFFUSE</Usage>
+    <UsageFlags>UNK24</UsageFlags>
+    <ExtraFlags value="0" />
+    <Width value="8" />
+    <Height value="8" />
+    <MipLevels value="2" />
+    <Format>D3DFMT_DXT1</Format>
+    <FileName>qzx_neon_d.dds</FileName>
+   </Item>
+  </TextureDictionary>
+  <Shaders>
+   <Item>
+    <Name>default</Name>
+    <FileName>default.sps</FileName>
+    <RenderBucket value="0" />
+    <Parameters>
+     <Item name="DiffuseSampler" type="Texture">
+      <Name>qzx_wall_d</Name>
+     </Item>
+     <Item name="matMaterialColorScale" type="Vector" x="1" y="0" z="0" w="1" />
+     <Item name="HardAlphaBlend" type="Vector" x="1" y="0" z="0" w="0" />
+     <Item name="useTessellation" type="Vector" x="0" y="0" z="0" w="0" />
+     <Item name="wetnessMultiplier" type="Vector" x="1" y="0" z="0" w="0" />
+     <Item name="globalAnimUV1" type="Vector" x="0" y="1" z="0" w="0" />
+     <Item name="globalAnimUV0" type="Vector" x="1" y="0" z="0" w="0" />
+    </Parameters>
+   </Item>
+   <Item>
+    <Name>decal</Name>
+    <FileName>decal.sps</FileName>
+    <RenderBucket value="2" />
+    <Parameters>
+     <Item name="DiffuseSampler" type="Texture">
+      <Name>qzx_decal_d</Name>
+     </Item>
+     <Item name="useTessellation" type="Vector" x="0" y="0" z="0" w="0" />
+     <Item name="wetnessMultiplier" type="Vector" x="1" y="0" z="0" w="0" />
+     <Item name="specularIntensityMult" type="Vector" x="0" y="0" z="0" w="0" />
+     <Item name="specularFalloffMult" type="Vector" x="100" y="0" z="0" w="0" />
+     <Item name="specularFresnel" type="Vector" x="0.97" y="0" z="0" w="0" />
+    </Parameters>
+   </Item>
+   <Item>
+    <Name>glass_env</Name>
+    <FileName>glass_env.sps</FileName>
+    <RenderBucket value="1" />
+    <Parameters>
+     <Item name="DiffuseSampler" type="Texture">
+      <Name>qzx_glass_d</Name>
+     </Item>
+     <Item name="BumpSampler" type="Texture">
+      <Name>qzx_glass_n</Name>
+     </Item>
+     <Item name="SpecSampler" type="Texture">
+      <Name>qzx_flat_s</Name>
+     </Item>
+     <Item name="useTessellation" type="Vector" x="0" y="0" z="0" w="0" />
+     <Item name="bumpiness" type="Vector" x="0.1" y="0" z="0" w="0" />
+     <Item name="specMapIntMask" type="Vector" x="1" y="0" z="0" w="0" />
+     <Item name="specularIntensityMult" type="Vector" x="1" y="0" z="0" w="0" />
+     <Item name="specularFalloffMult" type="Vector" x="400" y="0" z="0" w="0" />
+     <Item name="specularFresnel" type="Vector" x="0.96" y="0" z="0" w="0" />
+     <Item name="globalAnimUV1" type="Vector" x="0" y="1" z="0" w="0" />
+     <Item name="globalAnimUV0" type="Vector" x="1" y="0" z="0" w="0" />
+    </Parameters>
+   </Item>
+   <Item>
+    <Name>emissivenight</Name>
+    <FileName>emissivenight.sps</FileName>
+    <RenderBucket value="0" />
+    <Parameters>
+     <Item name="DiffuseSampler" type="Texture">
+      <Name>qzx_neon_d</Name>
+     </Item>
+     <Item name="matMaterialColorScale" type="Vector" x="1" y="0" z="0" w="1" />
+     <Item name="HardAlphaBlend" type="Vector" x="1" y="0" z="0" w="0" />
+     <Item name="useTessellation" type="Vector" x="0" y="0" z="0" w="0" />
+     <Item name="emissiveMultiplier" type="Vector" x="4" y="0" z="0" w="0" />
+    </Parameters>
+   </Item>
+  </Shaders>
+ </ShaderGroup>
+ <DrawableModelsHigh>
+  <Item>
+   <RenderMask value="255" />
+   <Flags value="0" />
+   <HasSkin value="0" />
+   <BoneIndex value="0" />
+   <Unknown1 value="0" />
+   <Geometries>
+    <Item>
+     <ShaderIndex value="0" />
+     <BoundingBoxMin x="-5" y="-5" z="0" />
+     <BoundingBoxMax x="5" y="5" z="3" />
+     <VertexBuffer>
+      <Flags value="0" />
+      <Layout type="GTAV1">
+       <Position />
+       <Normal />
+       <Colour0 />
+       <TexCoord0 />
+      </Layout>
+      <Data>
+       -5 -5 0   0 -1 0   10 20 30 255   -5 2.5
+       5 -5 0   0 -1 0   10 20 30 255   5 2.5
+       5 -5 3   0 -1 0   10 20 30 255   5 -0.5
+       -5 -5 3   0 -1 0   10 20 30 255   -5 -0.5
+       5 5 0   0 1 0   0 140 0 255   -5 2.5
+       -5 5 0   0 1 0   0 140 0 255   5 2.5
+       -5 5 3   0 1 0   0 140 0 255   5 -0.5
+       5 5 3   0 1 0   0 140 0 255   -5 -0.5
+       -5 5 0   0 0 -1   0 140 0 255   -5 6
+       5 5 0   0 0 -1   0 140 0 255   5 6
+       5 -5 0   0 0 -1   0 140 0 255   5 -4
+       -5 -5 0   0 0 -1   0 140 0 255   -5 -4
+      </Data>
+     </VertexBuffer>
+     <IndexBuffer>
+      <Data>
+       0 1 2 0 2 3 4 5 6 4 6 7 8 9 10 8 10 11
+      </Data>
+     </IndexBuffer>
+    </Item>
+    <Item>
+     <ShaderIndex value="1" />
+     <BoundingBoxMin x="5" y="-5" z="0" />
+     <BoundingBoxMax x="5" y="5" z="3" />
+     <VertexBuffer>
+      <Flags value="0" />
+      <Layout type="GTAV1">
+       <Position />
+       <Normal />
+       <Colour0 />
+       <TexCoord0 />
+      </Layout>
+      <Data>
+       5 -5 0   1 0 0   0 140 0 255   -5 2.5
+       5 5 0   1 0 0   0 140 0 255   5 2.5
+       5 5 3   1 0 0   0 140 0 255   5 -0.5
+       5 -5 3   1 0 0   0 140 0 255   -5 -0.5
+      </Data>
+     </VertexBuffer>
+     <IndexBuffer>
+      <Data>
+       0 1 2 0 2 3
+      </Data>
+     </IndexBuffer>
+    </Item>
+    <Item>
+     <ShaderIndex value="2" />
+     <BoundingBoxMin x="-5" y="-5" z="0" />
+     <BoundingBoxMax x="-5" y="5" z="3" />
+     <VertexBuffer>
+      <Flags value="0" />
+      <Layout type="GTAV1">
+       <Position />
+       <Normal />
+       <Colour0 />
+       <TexCoord0 />
+       <Tangent />
+      </Layout>
+      <Data>
+       -5 5 0   -1 0 0   0 140 0 255   -5 2.5   0 -1 0 1
+       -5 -5 0   -1 0 0   0 140 0 255   5 2.5   0 -1 0 1
+       -5 -5 3   -1 0 0   0 140 0 255   5 -0.5   0 -1 0 1
+       -5 5 3   -1 0 0   0 140 0 255   -5 -0.5   0 -1 0 1
+      </Data>
+     </VertexBuffer>
+     <IndexBuffer>
+      <Data>
+       0 1 2 0 2 3
+      </Data>
+     </IndexBuffer>
+    </Item>
+    <Item>
+     <ShaderIndex value="3" />
+     <BoundingBoxMin x="-5" y="-5" z="3" />
+     <BoundingBoxMax x="5" y="5" z="3" />
+     <VertexBuffer>
+      <Flags value="0" />
+      <Layout type="GTAV1">
+       <Position />
+       <Normal />
+       <Colour0 />
+       <TexCoord0 />
+      </Layout>
+      <Data>
+       -5 -5 3   0 0 1   0 140 0 255   -5 6
+       5 -5 3   0 0 1   0 140 0 255   5 6
+       5 5 3   0 0 1   0 140 0 255   5 -4
+       -5 5 3   0 0 1   0 140 0 255   -5 -4
+      </Data>
+     </VertexBuffer>
+     <IndexBuffer>
+      <Data>
+       0 1 2 0 2 3
+      </Data>
+     </IndexBuffer>
+    </Item>
+   </Geometries>
+  </Item>
+ </DrawableModelsHigh>
+</Drawable>
