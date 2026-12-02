@@ -58,7 +58,7 @@ export class UI {
     a.events.on('mode', refresh);
     a.events.on('tool', () => this._syncToolbar());
     a.events.on('extensions', () => { this._buildMenubar(); refresh(); });
-    a.events.on('editSelection', () => { this.updateStatus(); if (this.propTab === 'mesh') this.renderProperties(); });
+    a.events.on('editSelection', () => { this.updateStatus(); if (this.propTab === 'mesh') this.renderProperties(); else if (this.propTab === 'object') this._updateTransformFields(); });
     let tPending = false;
     a.events.on('transform', () => {
       if (tPending) return; tPending = true;
@@ -670,13 +670,16 @@ export class UI {
     body.append(s);
     const t = section('Transform');
     const commit = (label) => { a.viewport.requestRender(); a.events.emit('transform'); a._attachGizmo(); a.commit(label); };
+    const editing = () => a.mode === 'edit' && a.edit.obj === o && a.edit.selectedVertSet().size > 0;
     this._tf = {
-      pos: vec3Input(o.position.toArray(), (v) => { o.position.fromArray(v); commit('Move'); }, 0.1),
+      pos: vec3Input(o.position.toArray(), (v) => { if (editing()) { a.edit.setSelectionPosition(v); return; } o.position.fromArray(v); commit('Move'); }, 0.1),
       rot: vec3Input([o.rotation.x, o.rotation.y, o.rotation.z].map(THREE.MathUtils.radToDeg), (v) => { o.rotation.set(...v.map(THREE.MathUtils.degToRad)); commit('Rotate'); }, 5),
       scl: vec3Input(o.scale.toArray(), (v) => { o.scale.fromArray(v); commit('Scale'); }, 0.1),
       obj: o,
     };
-    t.append(row('Location', this._tf.pos.el), row('Rotation °', this._tf.rot.el), row('Scale', this._tf.scl.el));
+    this._tf.posRow = row('Location', this._tf.pos.el);
+    this._tf.info = el('div', { class: 'vf-hint' });
+    t.append(this._tf.posRow, this._tf.info, row('Rotation °', this._tf.rot.el), row('Scale', this._tf.scl.el));
     const dims = el('div', { class: 'vf-hint' });
     this._tf.dims = dims;
     t.append(row('Dimensions', dims));
@@ -701,7 +704,13 @@ export class UI {
     const tf = this._tf;
     const o = this.app.sm.active;
     if (!tf || tf.obj !== o || !o) return;
-    tf.pos.set(o.position.toArray());
+    const sel = this.app.mode === 'edit' && this.app.edit.obj === o ? this.app.edit.selectionInfo() : null;
+    tf.pos.set(sel ? sel.position : o.position.toArray());
+    if (tf.posRow) {
+      tf.posRow.firstChild.textContent = sel ? `${sel.label} location` : 'Location';
+      tf.info.style.display = sel ? '' : 'none';
+      tf.info.textContent = sel ? `Selection, in world coordinates${sel.count > 1 ? ' (its middle)' : ''}${sel.detail ? ' · ' + sel.detail : ''}` : '';
+    }
     tf.rot.set([o.rotation.x, o.rotation.y, o.rotation.z].map(THREE.MathUtils.radToDeg));
     tf.scl.set(o.scale.toArray());
     const d = tf.dims;

@@ -140,6 +140,7 @@ export class EditMode {
   updatePivot() {
     const vs = this.selectedVertSet();
     const gizmo = this.app.viewport.gizmo;
+    this.app.events.emit('transform'); // Location fields follow the selection
     if (!vs.size) { if (gizmo.object === this.pivot) gizmo.detach(); return; }
     const c = new THREE.Vector3();
     for (const v of vs) c.add(new THREE.Vector3().fromArray(this.mesh.positions[v]));
@@ -151,6 +152,41 @@ export class EditMode {
     this.pivot.scale.set(1, 1, 1);
     this.pivot.updateMatrixWorld();
     if (this.app.tool !== 'select') gizmo.attach(this.pivot);
+  }
+
+  /** What is selected and where (world, middle of its vertices): { label, position, count, detail } or null. */
+  selectionInfo() {
+    if (!this.obj) return null;
+    const vs = [...this.selectedVertSet()];
+    if (!vs.length) return null;
+    this.obj.updateMatrixWorld();
+    const P = new Map(vs.map((v) => [v, new THREE.Vector3().fromArray(this.mesh.positions[v]).applyMatrix4(this.obj.matrixWorld)]));
+    const position = [...P.values()].reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(vs.length);
+    let label = `${vs.length} vertices`, detail = '';
+    if (vs.length === 1) label = 'Vertex';
+    else if (this.selectMode === 'face') {
+      label = this.selFaces.size === 1 ? 'Face' : `${this.selFaces.size} faces`;
+      let area = 0;
+      for (const fi of this.selFaces) { const f = this.mesh.faces[fi]; for (const t of this.mesh.triangulateCorners(fi)) { const [a, b, c] = t.map((k) => P.get(f[k])); area += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2; } }
+      detail = `area ${area.toFixed(3)} m²`;
+    } else if (vs.length === 2) {
+      const [a, b] = [...P.values()];
+      if (this.selectMode === 'edge') label = 'Edge';
+      detail = `${this.selectMode === 'edge' ? 'length' : 'distance'} ${a.distanceTo(b).toFixed(3)} m`;
+    } else if (this.selectMode === 'edge') label = 'Edges';
+    return { label, position: position.toArray(), count: vs.length, detail };
+  }
+
+  /** Move the selection so its middle is at a world position. */
+  setSelectionPosition(pos) {
+    const info = this.selectionInfo();
+    if (!info || !pos.every(Number.isFinite)) return;
+    const d = new THREE.Vector3().fromArray(pos).sub(new THREE.Vector3().fromArray(info.position));
+    const inv = this.obj.matrixWorld.clone().invert(), p = new THREE.Vector3();
+    for (const v of this.selectedVertSet()) { p.fromArray(this.mesh.positions[v]).applyMatrix4(this.obj.matrixWorld).add(d).applyMatrix4(inv); this.mesh.positions[v] = p.toArray(); }
+    this.app.sm.updateGeometry(this.obj);
+    this.rebuildOverlay();
+    this.app.commit('Move vertices');
   }
 
   // ---------- gizmo-driven transform ----------
