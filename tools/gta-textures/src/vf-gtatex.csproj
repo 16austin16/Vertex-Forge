@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- vf-gtatex: GTA V texture / prop helper for Vertex Forge, built on CodeWalker.Core.
+       CodeWalker's DLLs are not committed: point CodeWalkerDir at a CodeWalker install (MIT licensed,
+       github.com/dexyfex/CodeWalker), e.g.  dotnet publish -c Release -p:CodeWalkerDir="C:\Tools\CodeWalker" -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>vf-gtatex</AssemblyName>
+    <RootNamespace>VfGtaTex</RootNamespace>
+    <Version>1.0.0</Version>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <CodeWalkerDir Condition="'$(CodeWalkerDir)' == ''">F:\GTA Models\CodeWalker30_dev46</CodeWalkerDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="CodeWalker.Core"><HintPath>$(CodeWalkerDir)\CodeWalker.Core.dll</HintPath></Reference>
+    <Reference Include="SharpDX"><HintPath>$(CodeWalkerDir)\SharpDX.dll</HintPath></Reference>
+    <Reference Include="SharpDX.Mathematics"><HintPath>$(CodeWalkerDir)\SharpDX.Mathematics.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

@@ -1,3 +1,8 @@
 node_modules/
 dist/
 *.log
+
+tools/gta-textures/work/
+tools/gta-textures/src/bin/
+tools/gta-textures/src/obj/
+tools/gta-textures/bin/*.pdb
