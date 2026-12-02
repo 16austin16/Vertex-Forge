@@ -156,8 +156,8 @@ export function registerCoreCommands(app) {
     run: (a, p) => { const o = need(a, p.object); const m = o.userData.vf.editMesh; m.smooth = !!p.smooth; if (p.angle != null) m.autoSmoothAngle = p.angle; a.sm.updateGeometry(o); a.commit('Shading'); return { ok: true }; } });
 
   // ----- mesh editing (structured, no edit-mode needed) -----
-  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object',
-    params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?', point: '[x,y,z]? (slice, Y-up)', normal: '[x,y,z]? (slice)' },
+  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | extrude_edges(edges, offset) — pull edges out into new faces (offset local) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object',
+    params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?', edges: '[[a,b],...]?', point: '[x,y,z]? (slice, Y-up)', normal: '[x,y,z]? (slice)' },
     run: (a, p) => {
       const o = need(a, p.object);
       if (a.mode === 'edit' && a.edit.obj === o) a.setMode('object');
@@ -166,6 +166,11 @@ export function registerCoreCommands(app) {
       let extra = {};
       switch (p.op) {
         case 'extrude': { const r = m.extrudeFaces(faces); m.translateVerts(r.verts, r.normal.map((n) => n * (p.distance ?? 1))); extra = { newVerts: [...r.verts] }; break; }
+        case 'extrude_edges': {
+          if (!p.edges?.length) throw new Error('extrude_edges needs edges');
+          const r = m.extrudeEdges(p.edges); m.translateVerts(r.verts, p.offset || [0, 1, 0]); m.continueUVs(r);
+          extra = { newVerts: [...r.verts], newFaces: r.faces }; break;
+        }
         case 'inset': extra = { newVerts: [...m.insetFaces(faces, p.amount ?? 0.2)] }; break;
         case 'delete_faces': m.deleteFaces(faces); break;
         case 'delete_verts': m.deleteVerts(verts); break;

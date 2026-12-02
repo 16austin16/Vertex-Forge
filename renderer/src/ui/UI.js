@@ -144,7 +144,7 @@ export class UI {
       { label: 'Mesh', items: [
         { label: 'Toggle Edit Mode', sc: 'Tab', action: () => a.setMode(a.mode === 'edit' ? 'object' : 'edit') },
         { separator: true },
-        { label: 'Extrude Faces', sc: 'E', action: () => this._inEdit(() => a.edit.extrude()) },
+        { label: 'Extrude (faces or edges)', sc: 'E', action: () => this._inEdit(() => a.edit.extrude()) },
         { label: 'Inset Faces', sc: 'I', action: () => this._inEdit(async () => { const v = await this.prompt('Inset amount (0-1)', '0.2'); if (v != null) a.edit.inset(parseFloat(v)); }) },
         { label: 'Knife (slice faces)', sc: 'K', action: () => this._inEdit(() => a.edit.knife()) },
         { label: 'Fill (make face)', sc: 'Shift+F', action: () => this._inEdit(() => a.edit.fill()) },
@@ -328,6 +328,7 @@ export class UI {
       }
       if (nV >= 2) {
         items.push(
+          ...(nF ? [] : [{ label: 'Extrude Edge (make face)', sc: 'E', action: () => e.extrude() }]),
           { label: 'Merge Vertices at Center', sc: 'M', action: () => e.merge() },
           { label: 'Merge by Distance', action: () => e.mergeByDistance(0.001) });
       }
@@ -1124,7 +1125,7 @@ export class UI {
     K('L', 'Open / close the asset library (click or drag an asset to place it)');
     H('Edit mode');
     K('1 | 2 | 3', 'Vertex / edge / face select');
-    K('E', 'Extrude (move mouse, click to confirm)');
+    K('E', 'Extrude faces, or an edge into a new face (move mouse, click to confirm)');
     K('Shift+Tab', 'Snapping on / off (grid, vertex, edge, midpoint, face); hold Ctrl to flip it while moving');
     K('K', 'Knife: drag a line to slice the faces under it (selected faces only, if any are selected)');
     K('I', 'Inset faces');

@@ -420,6 +420,59 @@ export class EditMesh {
   }
 
   /** Individual inset. amount = 0..1 fraction toward face center. Returns new inner vertex set. */
+  /**
+   * Extrude edges [[a,b],...] into new quads (zero length: move the new vertices afterwards, then call
+   * continueUVs). The new faces follow the neighbouring face's side, material and colours.
+   * @returns {{ verts:Set<number>, map:Map<number,number>, faces:number[], from:Array }}
+   */
+  extrudeEdges(edges) {
+    this._sync();
+    const want = new Map(edges.map(([a, b]) => [a < b ? a + '_' + b : b + '_' + a, [a, b]]));
+    const adj = new Map(); // edge -> first face using it
+    this.faces.forEach((f, fi) => f.forEach((a, i) => {
+      const b = f[(i + 1) % f.length], k = a < b ? a + '_' + b : b + '_' + a;
+      if (want.has(k) && !adj.has(k)) adj.set(k, { fi, i, j: (i + 1) % f.length, a, b });
+    }));
+    const map = new Map();
+    const dup = (v) => { if (!map.has(v)) { map.set(v, this.positions.length); this.positions.push(this.positions[v].slice()); } return map.get(v); };
+    const faces = [], from = [];
+    for (const [k, e] of want) {
+      const s = adj.get(k) || null;
+      const [a, b] = s ? [s.a, s.b] : e;
+      const r = this._newRec([b, a, dup(a), dup(b)], s ? this.faceMat[s.fi] | 0 : 0);
+      if (s) for (const ch in this.colors) {
+        const c = this.colors[ch][s.fi];
+        if (c) r.col[ch] = [c[s.j], c[s.i], c[s.i], c[s.j]].map((x) => x.slice());
+      }
+      faces.push(this._pushRec(r));
+      from.push(s ? { fi: s.fi, i: s.i, j: s.j } : null);
+    }
+    return { verts: new Set(map.values()), map, faces, from };
+  }
+
+  /** Give extruded quads UVs that carry on from the face beside them at the same scale. */
+  continueUVs({ faces, from }) {
+    faces.forEach((fi, n) => {
+      const s = from[n], U = s && this.uvs[s.fi];
+      if (!U) return;
+      const [vb, va, va2, vb2] = this.faces[fi];
+      const P = (v) => new THREE.Vector3().fromArray(this.positions[v]);
+      const A = P(va), edge = P(vb).sub(A), L = edge.length();
+      const ua = U[s.i], ub = U[s.j], e = [ub[0] - ua[0], ub[1] - ua[1]], l = Math.hypot(...e);
+      if (L < 1e-9 || l < 1e-9) { this.uvs[fi] = [ub.slice(), ua.slice(), ua.slice(), ub.slice()]; return; }
+      edge.divideScalar(L);
+      const dir = [e[0] / l, e[1] / l], c = U.reduce((m, u) => [m[0] + u[0] / U.length, m[1] + u[1] / U.length], [0, 0]);
+      let out = [-dir[1], dir[0]]; // away from the neighbour
+      if ((c[0] - ua[0]) * out[0] + (c[1] - ua[1]) * out[1] > 0) out = [-out[0], -out[1]];
+      const k = l / L;
+      const uvAt = (v, base, u) => {
+        const d = P(v).sub(base), along = d.dot(edge), across = Math.sqrt(Math.max(0, d.lengthSq() - along * along));
+        return [u[0] + (dir[0] * along + out[0] * across) * k, u[1] + (dir[1] * along + out[1] * across) * k];
+      };
+      this.uvs[fi] = [ub.slice(), ua.slice(), uvAt(va2, A, ua), uvAt(vb2, P(vb), ub)];
+    });
+  }
+
   insetFaces(faceSet, amount = 0.2) {
     const newVerts = new Set();
     for (const fi of faceSet) {

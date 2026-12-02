@@ -89,7 +89,7 @@ export class ActionBar {
           ['X-ray', 'Alt+Z', () => { e.xray = !e.xray; e.rebuildOverlay(); this.render(); }, false, e.xray],
         ] },
         { group: 'Faces', items: [
-          ['Extrude', 'E', () => e.extrude(), !nF],
+          ['Extrude', 'E', () => e.extrude(), nV < 2],
           ['Inset', 'I', inset, !nF],
           ['Merge Faces', 'Alt+M', () => e.mergeFaces(), nF < 2],
           ['Subdivide', '', () => e.subdivide()],

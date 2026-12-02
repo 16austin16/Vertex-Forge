@@ -71,6 +71,7 @@ Use whatever modelling tools suit you. These are the quickest:
   - **Bottom z / Top z**, and **Thickness**.
   - **Openings**: each one is `start,end,bottom,top`, e.g. `1,2,0,2.1` for a door. Separate several with semicolons: `1,2,0,2.1; 3,4,1,2`.
 - **Union / Subtract / Intersect** (bottom bar, Edit menu, right-click): select 2 or more solid objects. **Union** makes one solid and removes the hidden insides. **Subtract** cuts the others out of the one you selected **last** (e.g. a doorway out of a wall). **Intersect** keeps only the overlap. **Join** just groups meshes without removing anything.
+- **Extrude an edge** (`E` in Edit mode with an edge selected): pulls it out into a new face. Move the mouse and click; `X`, `Y` or `Z` locks an axis.
 - **Snapping** (🧲 above the viewport, or `Shift+Tab`): while you move something with the gizmo, its closest corner jumps to the vertex, edge, midpoint or face under the mouse. Choose what to snap to in the list. Hold `Ctrl` to flip it for one move.
 - **Knife** (`K` in Edit mode): drag a line across the view to slice every visible face under it. Select faces first to slice only those.
 - **Add → Cube**, then scale it, for floors, ceilings and roof slabs. In Edit mode (`Tab`), **Extrude** (`E`), **Inset** (`I`) and **Merge faces** (right-click) shape them further.

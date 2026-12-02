@@ -29,9 +29,9 @@ export class Snapper {
   get on() { return !!this.app.settings.get('snapOn') !== this.ctrl; }
 
   /** Start of a gizmo move. src = world points that may land on the target; skip(obj, vertexIndex) = moving geometry. */
-  begin({ src, objects, movingVerts = null, editObj = null }) {
+  begin({ src, objects, movingVerts = null, editObj = null, start = null }) {
     const step = Math.max(1, Math.ceil(src.length / MAX_SRC));
-    this.drag = { src: src.filter((_, i) => i % step === 0), objects, movingVerts, editObj, start: this.app.viewport.gizmo.object.getWorldPosition(new THREE.Vector3()), geo: null };
+    this.drag = { src: src.filter((_, i) => i % step === 0), objects, movingVerts, editObj, start: start || this.app.viewport.gizmo.object.getWorldPosition(new THREE.Vector3()), geo: null };
   }
 
   end() { this.drag = null; this.mark.style.display = 'none'; }
@@ -136,6 +136,20 @@ export class Snapper {
     vp.raycaster.setFromCamera(new THREE.Vector2(mx / r.width * 2 - 1, 1 - my / r.height * 2), vp.camera);
     const h = this._hits(vp.raycaster);
     return h ? { point: h.point.clone(), kind: 'Face' } : null;
+  }
+
+  /** Move (world vector) that puts the closest moved point on the target; null if nothing to snap to. */
+  snapDelta(free) {
+    const hit = this.on && this.mode !== 'grid' ? this.find() : null;
+    if (!hit) { this.mark.style.display = 'none'; return null; }
+    let best = null, bestD = Infinity;
+    const p = new THREE.Vector3();
+    for (const s of this.drag.src) { const dd = p.copy(s).add(free).distanceToSquared(hit.point); if (dd < bestD) { bestD = dd; best = s; } }
+    const s = this.app.viewport.toScreen(hit.point);
+    this.mark.style.display = '';
+    this.mark.style.left = s.x + 'px'; this.mark.style.top = s.y + 'px';
+    this.mark.firstChild.textContent = hit.kind;
+    return best ? hit.point.clone().sub(best) : null;
   }
 
   /** Adjust the gizmo's object during a move. Returns true if it snapped. */
