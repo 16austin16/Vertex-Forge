@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+// Vertex Forge MCP server (stdio).
+// Bridges MCP tool calls to the running Vertex Forge Electron app via its local
+// HTTP bridge (main.js): POST http://127.0.0.1:${VF_BRIDGE_PORT||7878}/rpc  {method, params}.
+// NOTE: stdout is the MCP transport — never write to it. Diagnostics go to stderr.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+
+const PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
+const BRIDGE = `http://127.0.0.1:${PORT}`;
+const TIMEOUT_MS = 130_000;
+const APP_DIR = 'F:\\3D Model Software';
+
+const log = (...a) => console.error('[vertex-forge-mcp]', ...a);
+
+class BridgeUnreachable extends Error {}
+
+// ---------------------------------------------------------------- bridge
+async function rpc(method, params = {}) {
+  let res;
+  try {
+    // No Origin header is sent by Node's fetch; the bridge rejects requests that carry one.
+    res = await fetch(`${BRIDGE}/rpc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method, params }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new Error(`Vertex Forge did not answer "${method}" within ${TIMEOUT_MS / 1000}s.`);
+    }
+    throw new BridgeUnreachable(
+      `Cannot reach the Vertex Forge app at ${BRIDGE} (${err?.cause?.code || err?.message || err}). ` +
+      `Start the app first: run \`npm start\` in "${APP_DIR}" and wait for the window to open, then retry. ` +
+      `(If the app uses a different bridge port, set VF_BRIDGE_PORT for this MCP server.)`);
+  }
+  let body;
+  const text = await res.text();
+  try { body = JSON.parse(text); } catch { throw new Error(`Bridge returned non-JSON (HTTP ${res.status}): ${text.slice(0, 500)}`); }
+  if (body.error) throw new Error(String(body.error));
+  if (!res.ok) throw new Error(`Bridge HTTP ${res.status}: ${text.slice(0, 500)}`);
+  return body.result;
+}
+
+/** Drop undefined keys so the app sees only the params the caller supplied. */
+const clean = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined));
+
+const textResult = (value) => ({
+  content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2) }],
+});
+const errorResult = (err) => ({
+  content: [{ type: 'text', text: err instanceof BridgeUnreachable ? err.message : `Error: ${err?.message || err}` }],
+  isError: true,
+});
+
+async function guarded(fn) {
+  try { return await fn(); } catch (err) { log(err?.message || err); return errorResult(err); }
+}
+
+function imageResult(r, label) {
+  if (!r || typeof r.base64 !== 'string' || !r.base64) throw new Error('render_view returned no image data: ' + JSON.stringify(r).slice(0, 300));
+  const bytes = Math.floor((r.base64.length * 3) / 4);
+  return {
+    content: [
+      { type: 'image', data: r.base64, mimeType: r.mimeType || 'image/png' },
+      { type: 'text', text: `${label} (${r.mimeType || 'image/png'}, ~${Math.round(bytes / 1024)} KB)` },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------- schemas
+const vec3 = z.array(z.number()).length(3);
+const Vec3 = (d) => vec3.describe(d);
+const ObjRef = z.string().describe('Object name or id');
+const ObjRefs = z.array(z.string()).describe('Object names or ids');
+const Color = z.string().describe('CSS hex colour, e.g. "#88aaff"');
+const Scale = z.union([z.number(), vec3]).describe('Uniform number or [x,y,z]');
+
+const server = new McpServer({ name: 'vertex-forge', version: '0.1.0' });
+
+const RO = { readOnlyHint: true, destructiveHint: false };
+
+/** Register a typed tool that runs a core app command with the given params. */
+function command(name, description, shape = {}, { annotations, map } = {}) {
+  server.registerTool(name, { description, inputSchema: shape, annotations }, async (args) =>
+    guarded(async () => {
+      const params = clean(map ? map(args || {}) : args);
+      return textResult(await rpc('run', { command: name, params }));
+    }));
+}
+
+// ----- scene queries
+command('get_scene_info',
+  'List every object in the Vertex Forge scene with id, name, transform (position, rotation in degrees XYZ, quaternion_wxyz, scale), world bounds and vert/face/tri counts, plus mode, open file, selection, active object, camera pose and whether FiveM mode is on. Coordinates are Y-up metres. Start here.',
+  {}, { annotations: RO });
+command('get_object',
+  'Detailed info for one object (by name or id): transform, bounds, poly counts, material, custom props and smooth flag.',
+  { object: ObjRef }, { annotations: RO });
+command('get_mesh_data',
+  'Raw local-space mesh of an object: vertices [[x,y,z]] and faces [[i,j,k,...]] (polygons, CCW = front). Returns at most `max` vertices (default 5000) and 2*max faces; `truncated` tells you if it was cut.',
+  { object: ObjRef, max: z.number().int().positive().optional().describe('Max vertices to return (default 5000)') },
+  { annotations: RO });
+command('check_mesh',
+  'Analyse an object\'s mesh for problems (e.g. non-manifold / open edges, degenerate or duplicate faces, coplanar overlaps, flipped normals) and return a report.',
+  {
+    object: ObjRef,
+    coplanar_tolerance: z.number().optional().describe('Distance tolerance for coplanar / overlapping-face checks (metres)'),
+    max_results: z.number().int().positive().optional().describe('Max issues listed per category'),
+  }, { annotations: RO });
+
+// ----- creation
+command('create_primitive',
+  'Add a primitive mesh. type: cube | plane | grid | cylinder | cone | sphere | torus. Shape options (all optional, metres): size (cube/plane, default 2), subdivisions (plane), width/depth/x/z (grid size and cell counts), radius/height/segments (cylinder, cone, sphere, torus), rings (sphere), tube/sides (torus). Returns the new object info.',
+  {
+    type: z.enum(['cube', 'plane', 'grid', 'cylinder', 'cone', 'sphere', 'torus']),
+    name: z.string().optional(),
+    position: Vec3('[x,y,z] world position (default origin)').optional(),
+    rotation: Vec3('[x,y,z] Euler rotation in degrees').optional(),
+    scale: Scale.optional(),
+    color: Color.optional(),
+    size: z.number().optional(), subdivisions: z.number().int().optional(),
+    width: z.number().optional(), depth: z.number().optional(),
+    x: z.number().int().optional().describe('grid: cells along X'), z: z.number().int().optional().describe('grid: cells along Z'),
+    radius: z.number().optional(), height: z.number().optional(),
+    segments: z.number().int().optional(), rings: z.number().int().optional(),
+    tube: z.number().optional(), sides: z.number().int().optional(),
+  });
+command('create_box',
+  'Add an axis-aligned box spanning world-space min/max corners (Y-up metres). The object origin is placed at the box centre. Handy for walls, floors, blocks.',
+  { min: Vec3('[x,y,z] minimum corner'), max: Vec3('[x,y,z] maximum corner'), name: z.string().optional(), color: Color.optional() });
+command('create_mesh',
+  'Create a mesh object from raw vertices [[x,y,z],...] and polygon faces [[i,j,k(,l...)],...] (counter-clockwise winding = front face). Optional per-face corner uvs [[[u,v],...],...].',
+  {
+    name: z.string(),
+    vertices: z.array(z.array(z.number()).min(3)).describe('[[x,y,z], ...] local-space vertex positions'),
+    faces: z.array(z.array(z.number().int()).min(3)).describe('[[i,j,k,...], ...] vertex indices per face, CCW = front'),
+    uvs: z.array(z.array(z.array(z.number()).length(2)).nullable()).optional().describe('Per-face corner UVs, same shape as faces'),
+    position: Vec3('[x,y,z] object position').optional(),
+    rotation: Vec3('[x,y,z] rotation in degrees').optional(),
+    scale: Scale.optional(),
+    smooth: z.boolean().optional().describe('Smooth shading'),
+    color: Color.optional(),
+    props: z.record(z.string(), z.any()).optional().describe('Custom properties bag'),
+  });
+
+// ----- object edits
+command('delete_objects', 'Delete objects by name or id.', { objects: ObjRefs }, { annotations: { destructiveHint: true } });
+command('duplicate_object', 'Duplicate an object, optionally renaming it and giving it a new transform.', {
+  object: ObjRef, name: z.string().optional(),
+  position: Vec3('[x,y,z]').optional(), rotation: Vec3('[x,y,z] degrees').optional(),
+  quaternion_wxyz: z.array(z.number()).length(4).optional(), scale: Scale.optional(),
+});
+command('set_transform',
+  'Set an object\'s position, rotation (degrees XYZ Euler) or quaternion_wxyz (takes precedence over rotation), and/or scale. Omitted fields are unchanged.',
+  {
+    object: ObjRef,
+    position: Vec3('[x,y,z] metres').optional(),
+    rotation: Vec3('[x,y,z] degrees').optional(),
+    quaternion_wxyz: z.array(z.number()).length(4).optional().describe('[w,x,y,z]'),
+    scale: Scale.optional(),
+  });
+command('rename_object', 'Rename an object.', { object: ObjRef, name: z.string() });
+command('set_visibility', 'Show or hide objects.', { objects: ObjRefs, visible: z.boolean() });
+command('set_material',
+  'Set material properties on one or more objects: color, roughness (0-1), metalness (0-1), opacity (0-1), double_sided, material name, texture_path (local image file, embedded into the project).',
+  {
+    object: z.union([z.string(), z.array(z.string())]).describe('Object name/id or list of them'),
+    color: Color.optional(), roughness: z.number().min(0).max(1).optional(), metalness: z.number().min(0).max(1).optional(),
+    opacity: z.number().min(0).max(1).optional(), double_sided: z.boolean().optional(), name: z.string().optional(),
+    texture_path: z.string().optional().describe('Absolute path to a png/jpg texture'),
+  });
+command('set_props',
+  'Merge custom key/values into an object\'s props bag (used by extensions such as FiveM mode; exported as glTF extras).',
+  { object: ObjRef, props: z.record(z.string(), z.any()) });
+command('select', 'Select objects. mode: replace (default) | add | remove | toggle. An empty list with replace clears the selection.', {
+  objects: ObjRefs, mode: z.enum(['replace', 'add', 'remove', 'toggle']).optional(),
+});
+command('join_objects', 'Merge several objects into a single mesh object (into `target`, or the first listed).', {
+  objects: ObjRefs, target: ObjRef.optional(),
+});
+command('apply_transforms', 'Bake position/rotation/scale into the mesh vertices (object transform becomes identity).', { objects: ObjRefs });
+command('origin_to_geometry', 'Move object origins to the geometry centre or bottom-centre.', {
+  objects: ObjRefs, where: z.enum(['center', 'bottom']).optional().describe('default center'),
+});
+command('set_shading', 'Flat or smooth shading, with optional auto-smooth angle in degrees.', {
+  object: ObjRef, smooth: z.boolean(), angle: z.number().optional().describe('Auto-smooth angle (degrees)'),
+});
+
+// ----- mesh editing
+command('mesh_edit',
+  'Structured mesh operation on face/vertex indices (no edit mode needed). op: extrude(faces, distance) | inset(faces, amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces? — all if omitted) | flip(faces? — all if omitted) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts — creates a face) | merge(verts) | translate(verts, offset). Use find_faces / get_mesh_data to get indices. Indices may change after topology edits.',
+  {
+    object: ObjRef,
+    op: z.enum(['extrude', 'inset', 'delete_faces', 'delete_verts', 'subdivide', 'flip', 'recalc_normals', 'merge_by_distance', 'fill', 'merge', 'translate']),
+    faces: z.array(z.number().int()).optional(),
+    verts: z.array(z.number().int()).optional(),
+    distance: z.number().optional().describe('extrude distance (default 1) / merge distance (default 0.0001)'),
+    amount: z.number().optional().describe('inset amount (default 0.2)'),
+    offset: Vec3('[x,y,z] local-space offset for translate').optional(),
+  });
+command('find_faces',
+  'Find faces of an object by world-space facing direction and/or face-centre height. Returns [{face, center, normal}] (max 2000). e.g. normal [0,1,0] = top faces.',
+  {
+    object: ObjRef,
+    normal: Vec3('[x,y,z] wanted world normal').optional(),
+    tolerance_deg: z.number().optional().describe('Angle tolerance (default 10)'),
+    above_y: z.number().optional(), below_y: z.number().optional(),
+  }, { annotations: RO });
+
+// ----- spatial queries
+command('raycast', 'Cast a world-space ray against visible objects. Returns the first hit: object, point, y, distance, normal, face index (or {hit:false}).', {
+  origin: Vec3('[x,y,z] ray origin'), direction: Vec3('[x,y,z] direction (normalised for you)'),
+  ignore: ObjRefs.optional(),
+}, { annotations: RO });
+command('raycast_down', 'Drop a ray straight down at (x, z) from from_y (default 1000). Returns surface height y and the hit object — use it to place things on the ground.', {
+  x: z.number(), z: z.number(), from_y: z.number().optional(), ignore: ObjRefs.optional(),
+}, { annotations: RO });
+
+// ----- camera & images
+command('get_camera', 'Viewport camera pose: position, yaw/pitch (degrees), forward vector, fly speed.', {}, { annotations: RO });
+command('set_camera', 'Place the viewport camera: position and a look-at target, or yaw/pitch in degrees. speed sets fly speed (m/s).', {
+  position: Vec3('[x,y,z]').optional(), target: Vec3('[x,y,z] point to look at').optional(),
+  yaw: z.number().optional(), pitch: z.number().optional(), speed: z.number().positive().optional(),
+});
+command('frame', 'Frame objects in the viewport (defaults to the selection, or the whole scene).', { objects: ObjRefs.optional() });
+
+const renderShape = {
+  position: Vec3('[x,y,z] temporary camera position').optional(),
+  target: Vec3('[x,y,z] temporary look-at target').optional(),
+  hide_except: ObjRefs.optional().describe('Only these objects are visible in the render'),
+  width: z.number().int().positive().optional(), height: z.number().int().positive().optional(),
+  show_grid: z.boolean().optional(), hide_overlays: z.boolean().optional().describe('Hide gizmo and overlays'),
+};
+server.registerTool('render_view', {
+  description: 'Render the viewport to a PNG image and return it. Optional temporary camera position+target, hide_except (isolate objects), width/height, show_grid, hide_overlays. Camera and visibility are restored afterwards.',
+  inputSchema: renderShape, annotations: RO,
+}, async (args) => guarded(async () => imageResult(await rpc('run', { command: 'render_view', params: clean(args) }), 'Rendered viewport')));
+
+server.registerTool('screenshot', {
+  description: 'Quick look: capture the viewport exactly as the camera currently sees it (overlays hidden by default) and return it as an image. Use render_view for custom camera angles or isolation.',
+  inputSchema: {
+    width: z.number().int().positive().optional(), height: z.number().int().positive().optional(),
+    hide_overlays: z.boolean().optional().describe('default true'),
+  },
+  annotations: RO,
+}, async (args) => guarded(async () => {
+  const p = clean({ hide_overlays: true, ...clean(args) });
+  return imageResult(await rpc('run', { command: 'render_view', params: p }), 'Viewport screenshot');
+}));
+
+// ----- files
+command('export',
+  'Export to a file (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj | glb | gltf | stl | ply (defaults to the path extension). up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0.',
+  {
+    path: z.string().describe('Absolute output file path'),
+    format: z.enum(['obj', 'glb', 'gltf', 'stl', 'ply']).optional(),
+    objects: ObjRefs.optional(), selected_only: z.boolean().optional(),
+    up_axis: z.enum(['Y', 'Z']).optional(), apply_transforms: z.boolean().optional(),
+    origin: Vec3('[x,y,z]').optional(), weld_distance: z.number().optional(), scale: z.number().optional(),
+  });
+command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply). up_axis is the SOURCE file\'s up axis (Z for Blender / GTA OBJ exports; default Y).', {
+  path: z.string().describe('Absolute file path'), up_axis: z.enum(['Y', 'Z']).optional(), scale: z.number().optional(),
+});
+command('save_project', 'Save the scene as a .vforge project (path optional if already saved).', { path: z.string().optional() });
+command('open_project', 'Open a .vforge project file.', { path: z.string() }, { annotations: { destructiveHint: true } });
+command('new_scene', 'Clear the scene WITHOUT a save prompt. with_cube adds the default cube.', { with_cube: z.boolean().optional() },
+  { annotations: { destructiveHint: true } });
+
+// ----- app state
+command('undo', 'Undo the last change.');
+command('redo', 'Redo the last undone change.');
+command('get_settings', 'All app settings (flySpeed, gridSize, fivemMode, exportUpAxis, ...).', {}, { annotations: RO });
+command('set_setting', 'Change an app setting, e.g. key "fivemMode" value true, "flySpeed", "exportUpAxis", "gridSize". Returns all settings.', {
+  key: z.string(), value: z.any().describe('New value (JSON)'),
+});
+command('set_mode', 'Switch mode: object | edit (edit mode on the given or active object).', {
+  mode: z.enum(['object', 'edit']), object: ObjRef.optional(),
+});
+
+// ---------------------------------------------------------------- generic
+server.registerTool('list_commands', {
+  description: 'List every command the app currently exposes (core + extensions such as FiveM mode, prefixed fivem_), with descriptions and params. Use with run_command.',
+  inputSchema: {}, annotations: RO,
+}, async () => guarded(async () => textResult(await rpc('list_commands', {}))));
+
+server.registerTool('run_command', {
+  description: 'Run any app command by name (e.g. extension commands like fivem_*) with a params object. See list_commands for names and params.',
+  inputSchema: { command: z.string(), params: z.record(z.string(), z.any()).optional() },
+}, async ({ command: name, params }) => guarded(async () => {
+  const r = await rpc('run', { command: name, params: params || {} });
+  if (r && typeof r === 'object' && typeof r.base64 === 'string' && /^image\//.test(r.mimeType || '')) return imageResult(r, `${name} image`);
+  return textResult(r);
+}));
+
+server.registerTool('execute_js', {
+  description: 'Escape hatch: run an async JavaScript function body inside the app renderer with `app`, `THREE` and `log` in scope. `return` a JSON-able value. Returns {value, logs}. Call app.commit("label") after scene changes to make them undoable.',
+  inputSchema: { code: z.string() },
+}, async ({ code }) => guarded(async () => textResult(await rpc('execute_js', { code }))));
+
+// ---------------------------------------------------------------- start
+const transport = new StdioServerTransport();
+await server.connect(transport);
+log(`ready (bridge ${BRIDGE})`);

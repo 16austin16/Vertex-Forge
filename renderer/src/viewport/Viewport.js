@@ -1,0 +1,232 @@
+// Viewport — WebGL renderer, grid, lights, picking, selection overlays, gizmo.
+import * as THREE from 'three';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { FlyCamera } from './FlyCamera.js';
+
+const SEL_COLOR = 0xf29a1f, ACTIVE_COLOR = 0xffd27a;
+
+export class Viewport {
+  constructor(app, container) {
+    this.app = app;
+    this.container = container;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.enabled = false;
+    container.appendChild(this.renderer.domElement);
+    this.dom = this.renderer.domElement;
+    this.dom.tabIndex = 0;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x2b2b2b);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.02, 5000);
+    this.helpers = new THREE.Group(); this.helpers.name = '__helpers__';
+    this.scene.add(this.helpers);
+    this.overlays = new THREE.Group(); this.overlays.name = '__overlays__';
+    this.scene.add(this.overlays);
+
+    this._setupLights();
+    this._setupGrid();
+
+    this.fly = new FlyCamera(this.camera, this.dom, app.settings);
+    this.fly.setPose([7, 5, 9], 37, -22);
+    this.fly.onChange = () => this.requestRender();
+
+    this.raycaster = new THREE.Raycaster();
+    this.raycaster.params.Line.threshold = 0.05;
+
+    // transform gizmo
+    this.gizmo = new TransformControls(this.camera, this.dom);
+    this.gizmo.setSize(0.9);
+    this.gizmoHelper = this.gizmo.getHelper();
+    this.scene.add(this.gizmoHelper);
+    this.gizmo.addEventListener('change', () => this.requestRender());
+
+    this._needsRender = true;
+    this._clock = new THREE.Timer();
+    this._selectionLines = new Map();
+
+    this._setupResize();
+    this._setupPointer();
+    this._loop();
+  }
+
+  _setupLights() {
+    const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3530, 1.4);
+    this.scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+    sun.position.set(6, 12, 8);
+    this.scene.add(sun);
+    // headlight-style fill that follows the camera so back faces are never pitch black
+    this.fill = new THREE.DirectionalLight(0xffffff, 0.6);
+    this.scene.add(this.fill);
+    this.scene.add(this.fill.target);
+  }
+
+  _setupGrid() {
+    this.grid = new THREE.Group();
+    this.grid.name = '__grid__';
+    const minor = new THREE.GridHelper(200, 200, 0x3a3a3a, 0x353535);
+    minor.material.depthWrite = false;
+    const major = new THREE.GridHelper(200, 20, 0x4a4a4a, 0x474747);
+    major.material.depthWrite = false;
+    const axes = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-100, 0, 0), new THREE.Vector3(100, 0, 0), new THREE.Vector3(0, 0, -100), new THREE.Vector3(0, 0, 100)]),
+      new THREE.LineBasicMaterial({ vertexColors: true, depthWrite: false }),
+    );
+    axes.geometry.setAttribute('color', new THREE.Float32BufferAttribute([0.85, 0.25, 0.3, 0.85, 0.25, 0.3, 0.3, 0.5, 0.95, 0.3, 0.5, 0.95], 3));
+    axes.position.y = 0.0005;
+    this.grid.add(minor, major, axes);
+    this.grid.renderOrder = -1;
+    this.scene.add(this.grid);
+    this.grid.visible = this.app.settings.get('showGrid');
+    this.app.settings.on('change:showGrid', (v) => { this.grid.visible = v; this.requestRender(); });
+  }
+
+  _setupResize() {
+    const ro = new ResizeObserver(() => this.resize());
+    ro.observe(this.container);
+    this.resize();
+  }
+
+  resize() {
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.dom.style.width = w + 'px';
+    this.dom.style.height = h + 'px';
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.requestRender();
+  }
+
+  requestRender() { this._needsRender = true; }
+
+  _loop() {
+    requestAnimationFrame(() => this._loop());
+    this._clock.update(); const dt = Math.min(this._clock.getDelta(), 0.1);
+    const moved = this.fly.update(dt);
+    if (moved) this.app.events.emit('camera');
+    if (!this._needsRender && !moved) return;
+    this._needsRender = false;
+    this.render();
+  }
+
+  render() {
+    this.fill.position.copy(this.camera.position);
+    this.fill.target.position.copy(this.camera.position).add(this.fly.forward());
+    this.app.events.emit('beforeRender');
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** PNG data URL of the viewport (optionally at a given size). */
+  screenshot({ width, height } = {}) {
+    const oldSize = this.renderer.getSize(new THREE.Vector2());
+    if (width && height) {
+      this.renderer.setSize(width, height, false);
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+    }
+    this.render();
+    const url = this.dom.toDataURL('image/png');
+    if (width && height) {
+      this.renderer.setSize(oldSize.x, oldSize.y, false);
+      this.camera.aspect = oldSize.x / oldSize.y;
+      this.camera.updateProjectionMatrix();
+      this.render();
+    }
+    return url;
+  }
+
+  // ---------- picking ----------
+  ndc(e) {
+    const r = this.dom.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  pickObject(e, objects = this.app.sm.objects.filter((o) => o.visible && !o.userData.vf.locked)) {
+    this.raycaster.setFromCamera(this.ndc(e), this.camera);
+    const hits = this.raycaster.intersectObjects(objects, false);
+    return hits[0] || null;
+  }
+
+  /** World→screen pixel coords (relative to canvas). */
+  toScreen(v, out = new THREE.Vector2()) {
+    const p = v.clone().project(this.camera);
+    const r = this.dom.getBoundingClientRect();
+    return out.set((p.x + 1) / 2 * r.width, (1 - p.y) / 2 * r.height);
+  }
+
+  _setupPointer() {
+    const dom = this.dom;
+    this.boxEl = document.createElement('div');
+    this.boxEl.className = 'box-select';
+    this.container.appendChild(this.boxEl);
+    let down = null;
+    dom.addEventListener('pointerdown', (e) => {
+      dom.focus();
+      if (e.button !== 0 || e.altKey) return;
+      if (this.gizmo.dragging || this.gizmo.axis) return; // gizmo handles it
+      const r = dom.getBoundingClientRect();
+      down = { x: e.clientX - r.left, y: e.clientY - r.top, e };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!down) return;
+      const r = dom.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (Math.abs(x - down.x) + Math.abs(y - down.y) > 5) {
+        down.box = true;
+        Object.assign(this.boxEl.style, {
+          display: 'block', left: Math.min(x, down.x) + 'px', top: Math.min(y, down.y) + 'px',
+          width: Math.abs(x - down.x) + 'px', height: Math.abs(y - down.y) + 'px',
+        });
+      }
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (!down || e.button !== 0) return;
+      const r = dom.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const mode = e.shiftKey ? 'toggle' : e.ctrlKey ? 'remove' : 'replace';
+      if (down.box) {
+        this.boxEl.style.display = 'none';
+        const rect = { x0: Math.min(x, down.x), y0: Math.min(y, down.y), x1: Math.max(x, down.x), y1: Math.max(y, down.y) };
+        this.app.handleBoxSelect(rect, mode === 'toggle' ? 'add' : mode);
+      } else {
+        this.app.handleClick(e, mode);
+      }
+      down = null;
+    });
+  }
+
+  // ---------- selection overlays (object mode) ----------
+  refreshSelectionOverlay() {
+    for (const [, l] of this._selectionLines) { l.parent?.remove(l); l.geometry.dispose(); l.material.dispose(); }
+    this._selectionLines.clear();
+    const sm = this.app.sm;
+    if (this.app.mode !== 'object') { this.requestRender(); return; }
+    for (const o of sm.selection) {
+      const eg = new THREE.EdgesGeometry(o.geometry, 25);
+      const line = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: o === sm.active ? ACTIVE_COLOR : SEL_COLOR, depthTest: true, transparent: true, opacity: 0.95 }));
+      line.name = '__sel__';
+      line.renderOrder = 2;
+      line.raycast = () => {};
+      o.add(line);
+      this._selectionLines.set(o, line);
+    }
+    this.requestRender();
+  }
+
+  setWireframeOverlay(on) {
+    for (const o of this.app.sm.objects) {
+      const old = o.children.find((c) => c.name === '__wire__');
+      if (old) { o.remove(old); old.geometry.dispose(); old.material.dispose(); }
+      if (on) {
+        const w = new THREE.LineSegments(new THREE.WireframeGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }));
+        w.name = '__wire__'; w.raycast = () => {};
+        o.add(w);
+      }
+    }
+    this.requestRender();
+  }
+}

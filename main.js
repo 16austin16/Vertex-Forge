@@ -1,0 +1,130 @@
+// Vertex Forge — Electron main process.
+// Responsibilities: window, native file dialogs / fs for the renderer, and the
+// local HTTP RPC bridge (127.0.0.1) that the MCP server uses to drive the app.
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const crypto = require('crypto');
+
+const BRIDGE_PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
+let win = null;
+const pending = new Map(); // rpc id -> {resolve, reject, timer}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1600,
+    height: 950,
+    backgroundColor: '#1d1d1d',
+    title: 'Vertex Forge',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  Menu.setApplicationMenu(null); // the renderer draws its own menubar
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  if (process.env.VF_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
+  win.on('closed', () => { win = null; });
+}
+
+// ---------- native helpers for the renderer ----------
+ipcMain.handle('dialog:save', async (_e, opts) => {
+  const r = await dialog.showSaveDialog(win, opts || {});
+  return r.canceled ? null : r.filePath;
+});
+ipcMain.handle('dialog:open', async (_e, opts) => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], ...(opts || {}) });
+  return r.canceled ? null : r.filePaths;
+});
+ipcMain.handle('fs:write', async (_e, filePath, data, encoding) => {
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  if (encoding === 'base64') await fs.promises.writeFile(filePath, Buffer.from(data, 'base64'));
+  else if (data instanceof Uint8Array || data instanceof ArrayBuffer) await fs.promises.writeFile(filePath, Buffer.from(data));
+  else await fs.promises.writeFile(filePath, data, 'utf8');
+  return true;
+});
+ipcMain.handle('fs:read', async (_e, filePath, encoding) => {
+  const buf = await fs.promises.readFile(filePath);
+  return encoding === 'utf8' ? buf.toString('utf8') : buf.toString('base64');
+});
+ipcMain.handle('fs:exists', async (_e, filePath) => fs.existsSync(filePath));
+ipcMain.handle('app:info', async () => ({
+  bridgePort: BRIDGE_PORT,
+  userData: app.getPath('userData'),
+  documents: app.getPath('documents'),
+  version: app.getVersion(),
+}));
+ipcMain.handle('win:title', async (_e, t) => { if (win) win.setTitle(t); });
+
+// Renderer answers RPC calls with this.
+ipcMain.on('rpc:result', (_e, msg) => {
+  const p = pending.get(msg.id);
+  if (!p) return;
+  clearTimeout(p.timer);
+  pending.delete(msg.id);
+  if (msg.error) p.reject(new Error(msg.error));
+  else p.resolve(msg.result);
+});
+
+function callRenderer(method, params, timeoutMs = 120000) {
+  return new Promise((resolve, reject) => {
+    if (!win) return reject(new Error('Vertex Forge window is not open'));
+    const id = crypto.randomUUID();
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`RPC timeout: ${method}`));
+    }, timeoutMs);
+    pending.set(id, { resolve, reject, timer });
+    win.webContents.send('rpc:call', { id, method, params: params || {} });
+  });
+}
+
+// ---------- HTTP bridge (localhost only) ----------
+function startBridge() {
+  const server = http.createServer((req, res) => {
+    const send = (code, obj) => {
+      res.writeHead(code, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(obj));
+    };
+    if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true, app: 'vertex-forge' });
+    if (req.method !== 'POST' || req.url !== '/rpc') return send(404, { error: 'not found' });
+    // Reject browser-originated requests (simple CSRF guard): MCP server sends no Origin.
+    if (req.headers.origin) return send(403, { error: 'forbidden origin' });
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+      if (body.length > 64 * 1024 * 1024) req.destroy();
+    });
+    req.on('end', async () => {
+      try {
+        const { method, params } = JSON.parse(body || '{}');
+        if (!method) return send(400, { error: 'missing method' });
+        let result;
+        if (method === 'capture_window') {
+          // Full window (UI included), handled in the main process.
+          if (!win) throw new Error('Vertex Forge window is not open');
+          const img = await win.webContents.capturePage();
+          result = { mimeType: 'image/png', base64: img.toPNG().toString('base64') };
+        } else if (method === 'reload_window') {
+          if (!win) throw new Error('Vertex Forge window is not open');
+          win.webContents.reloadIgnoringCache();
+          result = { ok: true };
+        } else result = await callRenderer(method, params);
+        send(200, { result });
+      } catch (err) {
+        send(200, { error: String(err && err.message ? err.message : err) });
+      }
+    });
+  });
+  server.on('error', (e) => console.error('[bridge] failed to start:', e.message));
+  server.listen(BRIDGE_PORT, '127.0.0.1', () => console.log(`[bridge] listening on 127.0.0.1:${BRIDGE_PORT}`));
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  startBridge();
+});
+app.on('window-all-closed', () => app.quit());

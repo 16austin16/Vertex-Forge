@@ -1,0 +1,269 @@
+// Core commands — structured operations available to menus, MCP and scripts.
+// Coordinates are the app's native space: Y-up, metres. Rotations in degrees (XYZ Euler).
+import * as THREE from 'three';
+import { EditMesh } from '../core/EditMesh.js';
+import { PRIMITIVES } from '../core/primitives.js';
+import { EXPORT_FORMATS } from '../io/exporters.js';
+
+const deg = THREE.MathUtils.radToDeg, rad = THREE.MathUtils.degToRad;
+
+export function objInfo(o, detail = false) {
+  const vf = o.userData.vf;
+  o.updateMatrixWorld();
+  const bb = new THREE.Box3().setFromObject(o);
+  const q = o.quaternion;
+  const info = {
+    id: vf.id, name: o.name, kind: vf.kind, visible: o.visible,
+    position: o.position.toArray().map(r6), rotation: [o.rotation.x, o.rotation.y, o.rotation.z].map((x) => r6(deg(x))),
+    quaternion_wxyz: [q.w, q.x, q.y, q.z].map(r6), scale: o.scale.toArray().map(r6),
+    bounds: { min: bb.min.toArray().map(r6), max: bb.max.toArray().map(r6) },
+    verts: vf.editMesh.vertexCount, faces: vf.editMesh.faceCount, tris: vf.editMesh.triangleCount(),
+  };
+  if (detail) { info.material = { ...vf.mat, map: vf.mat.map ? '[texture]' : null }; info.props = vf.props; info.smooth = vf.editMesh.smooth; }
+  return info;
+}
+const r6 = (x) => Math.round(x * 1e6) / 1e6;
+
+function need(app, ref) {
+  const o = app.sm.resolve(ref);
+  if (!o) throw new Error(`Object not found: ${ref}`);
+  return o;
+}
+
+function applyTransformParams(o, p) {
+  if (p.position) o.position.fromArray(p.position);
+  if (p.quaternion_wxyz) o.quaternion.set(p.quaternion_wxyz[1], p.quaternion_wxyz[2], p.quaternion_wxyz[3], p.quaternion_wxyz[0]);
+  else if (p.rotation) o.rotation.set(rad(p.rotation[0]), rad(p.rotation[1]), rad(p.rotation[2]));
+  if (p.scale != null) o.scale.fromArray(Array.isArray(p.scale) ? p.scale : [p.scale, p.scale, p.scale]);
+}
+
+export function registerCoreCommands(app) {
+  const R = (c) => app.commands.register(c);
+
+  // ----- scene queries -----
+  R({ name: 'get_scene_info', description: 'List all objects with transforms, bounds and poly counts. Coordinates are Y-up metres.',
+    run: (a) => ({ mode: a.mode, file: a.filePath, stats: a.sm.stats(), selection: a.sm.selection.map((o) => o.name), active: a.sm.active?.name || null,
+      camera: a.viewport.fly.getPose(), fivemMode: !!a.settings.get('fivemMode'), objects: a.sm.objects.map((o) => objInfo(o)) }) });
+  R({ name: 'get_object', description: 'Detailed info for one object (by name or id).', params: { object: 'string' },
+    run: (a, p) => objInfo(need(a, p.object), true) });
+  R({ name: 'get_mesh_data', description: 'Raw local-space mesh: vertices [[x,y,z]], faces [[i,j,k,...]]. Use max to limit size.', params: { object: 'string', max: 'number (default 5000 verts)' },
+    run: (a, p) => {
+      const m = need(a, p.object).userData.vf.editMesh;
+      const max = p.max ?? 5000;
+      return { vertices: m.positions.slice(0, max), faces: m.faces.slice(0, max * 2), truncated: m.positions.length > max || m.faces.length > max * 2, vertexCount: m.vertexCount, faceCount: m.faceCount };
+    } });
+
+  // ----- creation -----
+  R({ name: 'create_primitive', description: `Add a primitive (${Object.keys(PRIMITIVES).join(', ')}). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions.`,
+    params: { type: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg x,y,z]?', scale: 'number|[x,y,z]?', color: '#hex?' },
+    run: (a, p) => {
+      const o = a.addPrimitive(p.type, { ...p, mat: p.color ? { color: p.color } : p.mat, position: p.position || [0, 0, 0] }, false);
+      a.commit('Add ' + p.type);
+      return objInfo(o);
+    } });
+  R({ name: 'create_box', description: 'Add an axis-aligned box from world min/max corners (Y-up). Origin at the box centre.', params: { min: '[x,y,z]', max: '[x,y,z]', name: 'string?', color: '#hex?' },
+    run: (a, p) => {
+      const mn = new THREE.Vector3().fromArray(p.min), mx = new THREE.Vector3().fromArray(p.max);
+      const size = mx.clone().sub(mn), c = mn.clone().add(mx).multiplyScalar(0.5);
+      const o = a.addPrimitive('cube', { name: p.name || 'Box', position: c.toArray(), mat: p.color ? { color: p.color } : undefined }, false);
+      const em = o.userData.vf.editMesh;
+      em.positions = em.positions.map(([x, y, z]) => [x / 2 * size.x, y / 2 * size.y, z / 2 * size.z]);
+      em.uvs = em.faces.map(() => null);
+      a.sm.updateGeometry(o);
+      a.commit('Add box');
+      return objInfo(o);
+    } });
+  R({ name: 'create_mesh', description: 'Create a mesh from vertices [[x,y,z],...] and faces [[i,j,k(,l...)],...] (CCW = front).', params: { name: 'string', vertices: 'array', faces: 'array', uvs: 'array? per-face corner uvs', position: '[x,y,z]?', smooth: 'bool?', color: '#hex?' },
+    run: (a, p) => {
+      const em = new EditMesh(p.vertices.map((v) => v.slice(0, 3).map(Number)), p.faces.map((f) => f.map((i) => i | 0)), p.uvs || null);
+      em.smooth = !!p.smooth;
+      const o = a.sm.addMesh(em, { name: p.name || 'Mesh', position: p.position, rotation: p.rotation, scale: p.scale, mat: p.color ? { color: p.color } : p.mat, props: p.props });
+      a.sm.select([o]);
+      a.commit('Create mesh');
+      return objInfo(o);
+    } });
+
+  // ----- object edits -----
+  R({ name: 'delete_objects', description: 'Delete objects by name/id.', params: { objects: 'string[]' },
+    run: (a, p) => { if (a.mode === 'edit') a.setMode('object'); const os = p.objects.map((r) => need(a, r)); os.forEach((o) => a.sm.remove(o)); a.commit('Delete'); return { deleted: os.length }; } });
+  R({ name: 'duplicate_object', description: 'Duplicate an object, optionally with a new transform.', params: { object: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg]?' },
+    run: (a, p) => { const c = a.sm.duplicate(need(a, p.object)); if (p.name) a.sm.rename(c, p.name); applyTransformParams(c, p); a.commit('Duplicate'); return objInfo(c); } });
+  R({ name: 'set_transform', description: 'Set position / rotation (deg XYZ) or quaternion_wxyz / scale.', params: { object: 'string', position: '[x,y,z]?', rotation: '[deg]?', quaternion_wxyz: '[w,x,y,z]?', scale: 'number|[x,y,z]?' },
+    run: (a, p) => { const o = need(a, p.object); applyTransformParams(o, p); a.events.emit('transform'); a.viewport.requestRender(); a._attachGizmo(); a.commit('Transform'); return objInfo(o); } });
+  R({ name: 'rename_object', params: { object: 'string', name: 'string' }, description: 'Rename an object.',
+    run: (a, p) => { const o = need(a, p.object); a.sm.rename(o, p.name); a.commit('Rename'); return objInfo(o); } });
+  R({ name: 'set_visibility', params: { objects: 'string[]', visible: 'bool' }, description: 'Show/hide objects.',
+    run: (a, p) => { p.objects.forEach((r) => (need(a, r).visible = !!p.visible)); a.events.emit('scene'); a.viewport.requestRender(); return { ok: true }; } });
+  R({ name: 'set_material', description: 'Set material: color (#hex), roughness, metalness, opacity, double_sided, name, texture_path (image file, embedded).', params: { object: 'string|string[]', color: '#hex?', roughness: 'number?', metalness: 'number?', opacity: 'number?', double_sided: 'bool?', name: 'string?', texture_path: 'string?' },
+    run: async (a, p) => {
+      const patch = {};
+      for (const [k, v] of [['color', p.color], ['roughness', p.roughness], ['metalness', p.metalness], ['opacity', p.opacity], ['name', p.name], ['doubleSided', p.double_sided]]) if (v != null) patch[k] = v;
+      if (p.texture_path) {
+        const ext = p.texture_path.split('.').pop().toLowerCase();
+        patch.map = `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + (await a.native.readFile(p.texture_path, 'base64'));
+      }
+      const objs = (Array.isArray(p.object) ? p.object : [p.object]).map((r) => need(a, r));
+      objs.forEach((o) => a.sm.setMaterial(o, patch));
+      a.commit('Material');
+      return objs.map((o) => objInfo(o, true).material);
+    } });
+  R({ name: 'set_props', description: 'Merge custom properties into an object\'s props bag (used by extensions, exported to glTF extras).', params: { object: 'string', props: 'object' },
+    run: (a, p) => { const o = need(a, p.object); Object.assign(o.userData.vf.props, p.props || {}); a.events.emit('scene'); a.commit('Properties'); return o.userData.vf.props; } });
+  R({ name: 'select', description: 'Select objects (mode: replace|add|remove|toggle). Empty list clears.', params: { objects: 'string[]', mode: 'string?' },
+    run: (a, p) => { if (a.mode === 'edit') a.setMode('object'); a.sm.select((p.objects || []).map((r) => need(a, r)), p.mode || 'replace'); return { selection: a.sm.selection.map((o) => o.name) }; } });
+  R({ name: 'join_objects', description: 'Merge several objects into one mesh (into target, or the first listed).', params: { objects: 'string[]', target: 'string?' },
+    run: (a, p) => {
+      if (a.mode === 'edit') a.setMode('object');
+      const os = p.objects.map((r) => need(a, r));
+      const t = p.target ? need(a, p.target) : os[0];
+      a.sm.select([...os.filter((o) => o !== t), t]);
+      a.joinSelected();
+      return objInfo(t);
+    } });
+  R({ name: 'apply_transforms', description: 'Bake position/rotation/scale into the mesh vertices.', params: { objects: 'string[]' },
+    run: (a, p) => { const os = p.objects.map((r) => need(a, r)); a.applyTransforms(os); return os.map((o) => objInfo(o)); } });
+  R({ name: 'origin_to_geometry', description: 'Move origin to geometry centre or bottom-centre (where: center|bottom).', params: { objects: 'string[]', where: 'string?' },
+    run: (a, p) => { const os = p.objects.map((r) => need(a, r)); a.originToGeometry(os, p.where || 'center'); return os.map((o) => objInfo(o)); } });
+  R({ name: 'set_shading', description: 'Flat or smooth shading with auto-smooth angle.', params: { object: 'string', smooth: 'bool', angle: 'number? degrees' },
+    run: (a, p) => { const o = need(a, p.object); const m = o.userData.vf.editMesh; m.smooth = !!p.smooth; if (p.angle != null) m.autoSmoothAngle = p.angle; a.sm.updateGeometry(o); a.commit('Shading'); return { ok: true }; } });
+
+  // ----- mesh editing (structured, no edit-mode needed) -----
+  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset)',
+    params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?' },
+    run: (a, p) => {
+      const o = need(a, p.object);
+      if (a.mode === 'edit' && a.edit.obj === o) a.setMode('object');
+      const m = o.userData.vf.editMesh;
+      const faces = new Set(p.faces || []), verts = new Set(p.verts || []);
+      let extra = {};
+      switch (p.op) {
+        case 'extrude': { const r = m.extrudeFaces(faces); m.translateVerts(r.verts, r.normal.map((n) => n * (p.distance ?? 1))); extra = { newVerts: [...r.verts] }; break; }
+        case 'inset': extra = { newVerts: [...m.insetFaces(faces, p.amount ?? 0.2)] }; break;
+        case 'delete_faces': m.deleteFaces(faces); break;
+        case 'delete_verts': m.deleteVerts(verts); break;
+        case 'subdivide': m.subdivideFaces(faces.size ? faces : null); break;
+        case 'flip': m.flipFaces(faces.size ? faces : new Set(m.faces.keys())); break;
+        case 'recalc_normals': m.recalcNormalsOutside(); break;
+        case 'merge_by_distance': extra = { removed: m.mergeByDistance(p.distance ?? 0.0001, verts.size ? verts : null) }; break;
+        case 'fill': extra = { face: m.fillFromVerts([...(p.verts || [])]) }; break;
+        case 'merge': m.mergeVerts(verts); break;
+        case 'translate': m.translateVerts(verts, p.offset || [0, 0, 0]); break;
+        default: throw new Error('Unknown op ' + p.op);
+      }
+      a.sm.updateGeometry(o);
+      a.commit('Mesh ' + p.op);
+      return { ...objInfo(o), ...extra };
+    } });
+  R({ name: 'find_faces', description: 'Find faces of an object by facing direction (world normal) and/or position. Returns face indices with centers & normals. e.g. normal:[0,1,0] for top faces.', params: { object: 'string', normal: '[x,y,z]?', tolerance_deg: 'number? (default 10)', above_y: 'number?', below_y: 'number?' },
+    run: (a, p) => {
+      const o = need(a, p.object); o.updateMatrixWorld();
+      const m = o.userData.vf.editMesh;
+      const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+      const want = p.normal ? new THREE.Vector3().fromArray(p.normal).normalize() : null;
+      const cosT = Math.cos(rad(p.tolerance_deg ?? 10));
+      const out = [];
+      m.faces.forEach((_, i) => {
+        const n = m.faceNormal(i).applyMatrix3(nm).normalize();
+        const c = m.faceCenter(i).applyMatrix4(o.matrixWorld);
+        if (want && n.dot(want) < cosT) return;
+        if (p.above_y != null && c.y < p.above_y) return;
+        if (p.below_y != null && c.y > p.below_y) return;
+        out.push({ face: i, center: c.toArray().map(r6), normal: n.toArray().map(r6) });
+      });
+      return out.slice(0, 2000);
+    } });
+
+  // ----- spatial queries -----
+  R({ name: 'raycast', description: 'Cast a ray (world space). Returns first hit: object, point, normal, face, distance.', params: { origin: '[x,y,z]', direction: '[x,y,z]', ignore: 'string[]?' },
+    run: (a, p) => raycast(a, p.origin, p.direction, p.ignore) });
+  R({ name: 'raycast_down', description: 'Drop a ray straight down at (x, z) from high above; returns surface height y and hit object.', params: { x: 'number', z: 'number', from_y: 'number? (default 1000)', ignore: 'string[]?' },
+    run: (a, p) => raycast(a, [p.x, p.from_y ?? 1000, p.z], [0, -1, 0], p.ignore) });
+
+  // ----- camera & images -----
+  R({ name: 'get_camera', description: 'Camera position, yaw/pitch (deg), forward vector, fly speed.', run: (a) => a.viewport.fly.getPose() });
+  R({ name: 'set_camera', description: 'Place the camera: position + target (look-at), or yaw/pitch in degrees. speed sets fly speed.', params: { position: '[x,y,z]?', target: '[x,y,z]?', yaw: 'number?', pitch: 'number?', speed: 'number?' },
+    run: (a, p) => {
+      const f = a.viewport.fly;
+      if (p.position) a.viewport.camera.position.fromArray(p.position);
+      if (p.target) f.lookAt(p.target);
+      else if (p.yaw != null || p.pitch != null) f.setPose(a.viewport.camera.position.toArray(), p.yaw ?? deg(f.yaw), p.pitch ?? deg(f.pitch));
+      if (p.speed) f.speed = p.speed;
+      a.viewport.requestRender();
+      return f.getPose();
+    } });
+  R({ name: 'frame', description: 'Frame objects (or the selection / whole scene) in view.', params: { objects: 'string[]?' },
+    run: (a, p) => {
+      const box = new THREE.Box3();
+      const os = p.objects?.length ? p.objects.map((r) => need(a, r)) : (a.sm.selection.length ? a.sm.selection : a.sm.objects);
+      os.forEach((o) => box.expandByObject(o));
+      a.viewport.fly.frame(box, false);
+      a.viewport.requestRender();
+      return a.viewport.fly.getPose();
+    } });
+  R({ name: 'render_view', description: 'Render the viewport to a PNG (base64). Optional camera position+target, hide_except (only these objects visible), width/height, wireframe. Camera and visibility are restored afterwards.',
+    params: { position: '[x,y,z]?', target: '[x,y,z]?', hide_except: 'string[]?', width: 'number?', height: 'number?', show_grid: 'bool?', hide_overlays: 'bool?' },
+    run: (a, p) => renderView(a, p) });
+
+  // ----- files -----
+  R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0.`,
+    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?' },
+    run: async (a, p) => {
+      const format = p.format || p.path.split('.').pop().toLowerCase();
+      const opts = { objects: p.objects, selectedOnly: p.selected_only };
+      if (p.up_axis) opts.upAxis = p.up_axis;
+      if (p.apply_transforms != null) opts.applyTransforms = p.apply_transforms;
+      if (p.origin) opts.origin = p.origin;
+      if (p.weld_distance != null) opts.weldDistance = p.weld_distance;
+      if (p.scale) opts.scale = p.scale;
+      const r = await a.exportTo(p.path, format, opts);
+      return r;
+    } });
+  R({ name: 'import', description: 'Import obj/glb/gltf/fbx/stl/ply. up_axis: source file up axis (Z for Blender/GTA OBJ exports).', params: { path: 'string', up_axis: 'string?', scale: 'number?' },
+    run: async (a, p) => (await a.importPath(p.path, { upAxis: p.up_axis || 'Y', scale: p.scale })).map((o) => objInfo(o)) });
+  R({ name: 'save_project', description: 'Save .vforge project (path optional if already saved).', params: { path: 'string?' }, run: async (a, p) => ({ path: await a.saveProject(false, p.path || a.filePath || null) }) });
+  R({ name: 'open_project', description: 'Open a .vforge project.', params: { path: 'string' }, run: async (a, p) => ({ path: await a.openProject(p.path) }) });
+  R({ name: 'new_scene', description: 'Clear the scene (no save prompt).', params: { with_cube: 'bool?' }, run: (a, p) => { a.newScene(!!p.with_cube); return { ok: true }; } });
+
+  // ----- app state -----
+  R({ name: 'undo', description: 'Undo last change.', run: (a) => { a.undo(); return { ok: true }; } });
+  R({ name: 'redo', description: 'Redo.', run: (a) => { a.redo(); return { ok: true }; } });
+  R({ name: 'get_settings', description: 'All app settings.', run: (a) => a.settings.all() });
+  R({ name: 'set_setting', description: 'Change a setting, e.g. fivemMode=true, flySpeed, exportUpAxis, gridSize.', params: { key: 'string', value: 'any' },
+    run: (a, p) => { if (!(p.key in a.settings.defaults())) throw new Error('Unknown setting ' + p.key); a.settings.set(p.key, p.value); return a.settings.all(); } });
+  R({ name: 'set_mode', description: 'object | edit (edit mode on the given/active object).', params: { mode: 'string', object: 'string?' },
+    run: (a, p) => { if (p.object) a.sm.select([need(a, p.object)]); a.setMode(p.mode); return { mode: a.mode }; } });
+}
+
+function raycast(a, origin, direction, ignore = []) {
+  const rc = new THREE.Raycaster(new THREE.Vector3().fromArray(origin), new THREE.Vector3().fromArray(direction).normalize());
+  const ign = new Set((ignore || []).map((r) => a.sm.resolve(r)).filter(Boolean));
+  const hit = rc.intersectObjects(a.sm.objects.filter((o) => o.visible && !ign.has(o)), false)[0];
+  if (!hit) return { hit: false };
+  const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null;
+  return { hit: true, object: hit.object.name, point: hit.point.toArray().map(r6), y: r6(hit.point.y), distance: r6(hit.distance), normal: n?.toArray().map(r6), face: hit.object.geometry.userData.triFace?.[hit.faceIndex] };
+}
+
+function renderView(a, p) {
+  const vp = a.viewport;
+  const f = vp.fly;
+  const saved = { pos: vp.camera.position.clone(), yaw: f.yaw, pitch: f.pitch, vis: a.sm.objects.map((o) => [o, o.visible]), grid: vp.grid.visible, gizmo: vp.gizmoHelper.visible, overlays: vp.overlays.visible };
+  try {
+    if (p.position) vp.camera.position.fromArray(p.position);
+    if (p.target) f.lookAt(p.target);
+    if (p.hide_except?.length) {
+      const keep = new Set(p.hide_except.map((r) => a.sm.resolve(r)).filter(Boolean));
+      a.sm.objects.forEach((o) => (o.visible = keep.has(o)));
+    }
+    if (p.show_grid != null) vp.grid.visible = !!p.show_grid;
+    if (p.hide_overlays) { vp.gizmoHelper.visible = false; vp.overlays.visible = false; }
+    vp.camera.updateMatrixWorld();
+    const url = vp.screenshot({ width: p.width, height: p.height });
+    return { mimeType: 'image/png', base64: url.split(',')[1] };
+  } finally {
+    vp.camera.position.copy(saved.pos);
+    f.yaw = saved.yaw; f.pitch = saved.pitch; f._apply();
+    saved.vis.forEach(([o, v]) => (o.visible = v));
+    vp.grid.visible = saved.grid; vp.gizmoHelper.visible = saved.gizmo; vp.overlays.visible = saved.overlays;
+    vp.requestRender();
+  }
+}

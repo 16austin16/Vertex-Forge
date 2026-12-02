@@ -1,0 +1,437 @@
+// EditMode — vertex / edge / face editing of one object's EditMesh.
+import * as THREE from 'three';
+
+const C_VERT = new THREE.Color(0x111111), C_SEL = new THREE.Color(0xff9a1f);
+
+export class EditMode {
+  constructor(app) {
+    this.app = app;
+    this.obj = null;
+    this.selectMode = 'vertex'; // 'vertex' | 'edge' | 'face'
+    this.selVerts = new Set();
+    this.selFaces = new Set();
+    this.xray = false;
+    this.group = new THREE.Group();
+    this.group.name = '__editmode__';
+    this.pivot = new THREE.Object3D();
+    this.pivot.name = '__edit_pivot__';
+    this.modal = null;
+  }
+
+  get mesh() { return this.obj?.userData.vf.editMesh; }
+
+  enter(obj) {
+    this.obj = obj;
+    this.selVerts.clear(); this.selFaces.clear();
+    obj.add(this.group);
+    this.app.viewport.overlays.add(this.pivot);
+    this.rebuildOverlay();
+  }
+
+  exit() {
+    this.cancelModal();
+    this.obj?.remove(this.group);
+    this.app.viewport.overlays.remove(this.pivot);
+    this.clearOverlay();
+    this.obj = null;
+  }
+
+  setSelectMode(m) {
+    if (m === this.selectMode) return;
+    // convert selection
+    if (m === 'face') this.selFaces = this.selectedFaceSet();
+    else if (this.selectMode === 'face') this.selVerts = this.selectedVertSet();
+    this.selectMode = m;
+    this.rebuildOverlay();
+    this.app.events.emit('editSelection');
+  }
+
+  selectedVertSet() {
+    if (this.selectMode !== 'face') return new Set(this.selVerts);
+    const s = new Set();
+    for (const fi of this.selFaces) for (const v of this.mesh.faces[fi]) s.add(v);
+    return s;
+  }
+
+  selectedFaceSet() {
+    if (this.selectMode === 'face') return new Set(this.selFaces);
+    const s = new Set();
+    this.mesh.faces.forEach((f, i) => { if (f.every((v) => this.selVerts.has(v))) s.add(i); });
+    return s;
+  }
+
+  selectedEdges() {
+    const vs = this.selectedVertSet();
+    return this.mesh.edges().filter(([a, b]) => vs.has(a) && vs.has(b));
+  }
+
+  // ---------- overlays ----------
+  clearOverlay() {
+    for (const c of [...this.group.children]) { this.group.remove(c); c.geometry?.dispose(); c.material?.dispose(); }
+  }
+
+  rebuildOverlay() {
+    if (!this.obj) return;
+    this.clearOverlay();
+    const m = this.mesh;
+    const vs = this.selectedVertSet();
+    const depthTest = !this.xray;
+
+    // edges
+    const edges = m.edges();
+    const ep = new Float32Array(edges.length * 6), ec = new Float32Array(edges.length * 6);
+    edges.forEach(([a, b], i) => {
+      ep.set(m.positions[a], i * 6); ep.set(m.positions[b], i * 6 + 3);
+      const sel = vs.has(a) && vs.has(b);
+      const c = sel ? C_SEL : C_VERT;
+      ec.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
+    });
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+    eg.setAttribute('color', new THREE.BufferAttribute(ec, 3));
+    const lines = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ vertexColors: true, depthTest, transparent: true, opacity: 0.9 }));
+    lines.renderOrder = 3; lines.raycast = () => {};
+    this.group.add(lines);
+
+    // vertices
+    if (this.selectMode !== 'face') {
+      const pp = new Float32Array(m.positions.length * 3), pc = new Float32Array(m.positions.length * 3);
+      m.positions.forEach((p, i) => { pp.set(p, i * 3); const c = vs.has(i) ? C_SEL : C_VERT; pc.set([c.r, c.g, c.b], i * 3); });
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
+      pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
+      const pts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, vertexColors: true, depthTest, transparent: true }));
+      pts.renderOrder = 4; pts.raycast = () => {};
+      this.group.add(pts);
+    } else {
+      // face dots
+      const fd = new Float32Array(m.faces.length * 3), fc = new Float32Array(m.faces.length * 3);
+      const c = new THREE.Vector3();
+      m.faces.forEach((_, i) => { m.faceCenter(i, c); fd.set([c.x, c.y, c.z], i * 3); const col = this.selFaces.has(i) ? C_SEL : C_VERT; fc.set([col.r, col.g, col.b], i * 3); });
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(fd, 3));
+      pg.setAttribute('color', new THREE.BufferAttribute(fc, 3));
+      const pts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true, depthTest, transparent: true }));
+      pts.renderOrder = 4; pts.raycast = () => {};
+      this.group.add(pts);
+    }
+
+    // selected faces highlight
+    const fs = this.selectedFaceSet();
+    if (fs.size) {
+      const pos = [];
+      for (const fi of fs) {
+        const f = m.faces[fi];
+        for (const t of m.triangulateCorners(fi)) for (const c of t) pos.push(...m.positions[f[c]]);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const hl = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0.28, depthTest, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      hl.renderOrder = 2; hl.raycast = () => {};
+      this.group.add(hl);
+    }
+
+    this.updatePivot();
+    this.app.viewport.requestRender();
+  }
+
+  updatePivot() {
+    const vs = this.selectedVertSet();
+    const gizmo = this.app.viewport.gizmo;
+    if (!vs.size) { if (gizmo.object === this.pivot) gizmo.detach(); return; }
+    const c = new THREE.Vector3();
+    for (const v of vs) c.add(new THREE.Vector3().fromArray(this.mesh.positions[v]));
+    c.divideScalar(vs.size);
+    this.obj.updateMatrixWorld();
+    c.applyMatrix4(this.obj.matrixWorld);
+    this.pivot.position.copy(c);
+    this.pivot.quaternion.copy(this.obj.getWorldQuaternion(new THREE.Quaternion()));
+    this.pivot.scale.set(1, 1, 1);
+    this.pivot.updateMatrixWorld();
+    if (this.app.tool !== 'select') gizmo.attach(this.pivot);
+  }
+
+  // ---------- gizmo-driven transform ----------
+  beginTransform() {
+    const vs = this.selectedVertSet();
+    this.obj.updateMatrixWorld();
+    this._xf = {
+      verts: [...vs],
+      startWorld: [...vs].map((v) => new THREE.Vector3().fromArray(this.mesh.positions[v]).applyMatrix4(this.obj.matrixWorld)),
+      pivotInv: this.pivot.matrixWorld.clone().invert(),
+      objInv: this.obj.matrixWorld.clone().invert(),
+    };
+  }
+
+  applyTransform() {
+    if (!this._xf) return;
+    this.pivot.updateMatrixWorld();
+    const M = new THREE.Matrix4().multiplyMatrices(this.pivot.matrixWorld, this._xf.pivotInv);
+    const v = new THREE.Vector3();
+    this._xf.verts.forEach((vi, i) => {
+      v.copy(this._xf.startWorld[i]).applyMatrix4(M).applyMatrix4(this._xf.objInv);
+      this.mesh.positions[vi] = [v.x, v.y, v.z];
+    });
+    this.app.sm.updateGeometry(this.obj);
+    this.rebuildOverlay();
+  }
+
+  endTransform() {
+    if (!this._xf) return;
+    this._xf = null;
+    this.app.commit('Move vertices');
+  }
+
+  // ---------- picking ----------
+  _visible(worldPos) {
+    if (this.xray) return true;
+    const vp = this.app.viewport;
+    const dir = worldPos.clone().sub(vp.camera.position);
+    const d = dir.length();
+    vp.raycaster.set(vp.camera.position, dir.normalize());
+    const hit = vp.raycaster.intersectObject(this.obj, false)[0];
+    return !hit || hit.distance >= d - Math.max(1e-3, d * 1e-3);
+  }
+
+  click(e, mode) {
+    const vp = this.app.viewport;
+    const r = vp.dom.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const m = this.mesh;
+    this.obj.updateMatrixWorld();
+    const mw = this.obj.matrixWorld;
+    let changed = false;
+    if (this.selectMode === 'vertex') {
+      let best = -1, bestD = 14 * 14;
+      const w = new THREE.Vector3(), s = new THREE.Vector2();
+      m.positions.forEach((p, i) => {
+        w.fromArray(p).applyMatrix4(mw);
+        vp.toScreen(w, s);
+        const d = (s.x - mx) ** 2 + (s.y - my) ** 2;
+        if (d < bestD && this._visible(w.clone())) { bestD = d; best = i; }
+      });
+      changed = this._applySel(this.selVerts, best >= 0 ? [best] : [], mode);
+    } else if (this.selectMode === 'edge') {
+      let best = null, bestD = 10 * 10;
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), sa = new THREE.Vector2(), sb = new THREE.Vector2();
+      for (const [i, j] of m.edges()) {
+        a.fromArray(m.positions[i]).applyMatrix4(mw); b.fromArray(m.positions[j]).applyMatrix4(mw);
+        vp.toScreen(a, sa); vp.toScreen(b, sb);
+        const d = segDist2(mx, my, sa, sb);
+        if (d < bestD && this._visible(a.clone().lerp(b, 0.5))) { bestD = d; best = [i, j]; }
+      }
+      changed = this._applySel(this.selVerts, best || [], mode, true);
+    } else {
+      const hit = vp.pickObject(e, [this.obj]);
+      const fi = hit ? this.obj.geometry.userData.triFace[hit.faceIndex] : -1;
+      changed = this._applySel(this.selFaces, fi >= 0 ? [fi] : [], mode);
+    }
+    if (changed) { this.rebuildOverlay(); this.app.events.emit('editSelection'); }
+  }
+
+  boxSelect(rect, mode) {
+    const vp = this.app.viewport;
+    const m = this.mesh;
+    this.obj.updateMatrixWorld();
+    const mw = this.obj.matrixWorld;
+    const inside = (w) => { const s = vp.toScreen(w); return s.x >= rect.x0 && s.x <= rect.x1 && s.y >= rect.y0 && s.y <= rect.y1; };
+    const occlusion = m.positions.length < 20000;
+    if (this.selectMode === 'face') {
+      const hits = [];
+      const c = new THREE.Vector3();
+      m.faces.forEach((_, i) => { m.faceCenter(i, c).applyMatrix4(mw); if (inside(c) && (!occlusion || this._visible(c.clone()))) hits.push(i); });
+      this._applySel(this.selFaces, hits, mode === 'replace' ? 'replace' : mode);
+    } else {
+      const hits = [];
+      const w = new THREE.Vector3();
+      m.positions.forEach((p, i) => { w.fromArray(p).applyMatrix4(mw); if (inside(w) && (!occlusion || this._visible(w.clone()))) hits.push(i); });
+      this._applySel(this.selVerts, hits, mode === 'replace' ? 'replace' : mode);
+    }
+    this.rebuildOverlay();
+    this.app.events.emit('editSelection');
+  }
+
+  _applySel(set, items, mode, group = false) {
+    const before = set.size;
+    if (mode === 'replace') { set.clear(); items.forEach((i) => set.add(i)); return true; }
+    if (mode === 'add') { items.forEach((i) => set.add(i)); return set.size !== before; }
+    if (mode === 'remove') { items.forEach((i) => set.delete(i)); return true; }
+    if (mode === 'toggle') {
+      if (group && items.length && items.every((i) => set.has(i))) items.forEach((i) => set.delete(i));
+      else if (group) items.forEach((i) => set.add(i));
+      else items.forEach((i) => (set.has(i) ? set.delete(i) : set.add(i)));
+      return true;
+    }
+    return false;
+  }
+
+  selectAll() {
+    if (this.selectMode === 'face') {
+      if (this.selFaces.size === this.mesh.faces.length) this.selFaces.clear();
+      else this.mesh.faces.forEach((_, i) => this.selFaces.add(i));
+    } else {
+      if (this.selVerts.size === this.mesh.positions.length) this.selVerts.clear();
+      else this.mesh.positions.forEach((_, i) => this.selVerts.add(i));
+    }
+    this.rebuildOverlay();
+    this.app.events.emit('editSelection');
+  }
+
+  selectLinked() {
+    const m = this.mesh;
+    const vs = this.selectedVertSet();
+    const vf = m.vertexFaces();
+    const stack = [...vs];
+    while (stack.length) {
+      const v = stack.pop();
+      for (const fi of vf[v]) for (const w of m.faces[fi]) if (!vs.has(w)) { vs.add(w); stack.push(w); }
+    }
+    if (this.selectMode === 'face') m.faces.forEach((f, i) => { if (f.every((v) => vs.has(v))) this.selFaces.add(i); });
+    else this.selVerts = vs;
+    this.rebuildOverlay();
+    this.app.events.emit('editSelection');
+  }
+
+  // ---------- operations ----------
+  _afterTopologyChange(label, { keepFaces = null, keepVerts = null } = {}) {
+    this.app.sm.updateGeometry(this.obj);
+    if (keepFaces) this.selFaces = keepFaces;
+    if (keepVerts) this.selVerts = keepVerts;
+    this.rebuildOverlay();
+    this.app.events.emit('editSelection');
+    if (label) this.app.commit(label);
+  }
+
+  deleteSelected() {
+    if (this.selectMode === 'face') this.mesh.deleteFaces(this.selectedFaceSet());
+    else if (this.selectMode === 'edge') {
+      // delete faces that use a selected edge, then loose verts
+      const es = new Set(this.selectedEdges().map(([a, b]) => a + '_' + b));
+      const fs = new Set();
+      this.mesh.faces.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length]; if (es.has(a < b ? a + '_' + b : b + '_' + a)) fs.add(fi); }));
+      this.mesh.deleteFaces(fs);
+    } else this.mesh.deleteVerts(this.selectedVertSet());
+    this._afterTopologyChange('Delete', { keepFaces: new Set(), keepVerts: new Set() });
+  }
+
+  extrude(distance = null) {
+    const fs = this.selectedFaceSet();
+    if (!fs.size) { this.app.toast('Extrude needs selected faces', 'warn'); return; }
+    const res = this.mesh.extrudeFaces(fs);
+    if (this.selectMode === 'face') this.selFaces = fs; else this.selVerts = res.verts;
+    if (distance != null) {
+      this.mesh.translateVerts(res.verts, res.normal.map((n) => n * distance));
+      this._afterTopologyChange('Extrude');
+      return;
+    }
+    this._afterTopologyChange(null);
+    this.startNormalDrag(res.verts, new THREE.Vector3().fromArray(res.normal), 'Extrude');
+  }
+
+  inset(amount = 0.2) {
+    const fs = this.selectedFaceSet();
+    if (!fs.size) { this.app.toast('Inset needs selected faces', 'warn'); return; }
+    const nv = this.mesh.insetFaces(fs, amount);
+    this._afterTopologyChange('Inset', { keepFaces: fs, keepVerts: nv });
+  }
+
+  fill() {
+    const vs = [...this.selectedVertSet()];
+    if (vs.length < 3) { this.app.toast('Select 3+ vertices to fill', 'warn'); return; }
+    const fi = this.mesh.fillFromVerts(vs);
+    this._afterTopologyChange('Fill', { keepFaces: new Set([fi]) });
+  }
+
+  merge() {
+    const vs = this.selectedVertSet();
+    if (vs.size < 2) return;
+    this.mesh.mergeVerts(vs);
+    this._afterTopologyChange('Merge', { keepFaces: new Set(), keepVerts: new Set() });
+  }
+
+  mergeByDistance(dist = 0.001) {
+    const vs = this.selectedVertSet();
+    const n = this.mesh.mergeByDistance(dist, vs.size ? vs : null);
+    this.app.toast(`Removed ${n} vertices`);
+    this._afterTopologyChange('Merge by distance', { keepFaces: new Set(), keepVerts: new Set() });
+  }
+
+  subdivide() {
+    const fs = this.selectedFaceSet();
+    this.mesh.subdivideFaces(fs.size ? fs : null);
+    this._afterTopologyChange('Subdivide', { keepFaces: new Set(), keepVerts: new Set() });
+  }
+
+  flip() {
+    const fs = this.selectedFaceSet();
+    this.mesh.flipFaces(fs.size ? fs : new Set(this.mesh.faces.keys()));
+    this._afterTopologyChange('Flip normals');
+  }
+
+  recalcNormals() {
+    this.mesh.recalcNormalsOutside();
+    this._afterTopologyChange('Recalculate normals');
+  }
+
+  // ---------- modal drag along a normal (used by extrude) ----------
+  startNormalDrag(verts, localNormal, label) {
+    const vp = this.app.viewport;
+    this.obj.updateMatrixWorld();
+    const nWorld = localNormal.clone().transformDirection(this.obj.matrixWorld);
+    const start = [...verts].map((v) => this.mesh.positions[v].slice());
+    const c = new THREE.Vector3();
+    for (const v of verts) c.add(new THREE.Vector3().fromArray(this.mesh.positions[v]));
+    c.divideScalar(Math.max(1, verts.size)).applyMatrix4(this.obj.matrixWorld);
+    const s0 = vp.toScreen(c), s1 = vp.toScreen(c.clone().add(nWorld));
+    const axis = new THREE.Vector2().subVectors(s1, s0);
+    const pxPerUnit = Math.max(axis.length(), 1e-3);
+    axis.normalize();
+    const scaleLocal = 1 / this.obj.getWorldScale(new THREE.Vector3()).length() * Math.sqrt(3);
+    let dist = 0, acc = 0;
+    const snap = () => this.app.settings.get('gridSize');
+    const apply = () => {
+      [...verts].forEach((v, i) => {
+        const p = start[i];
+        this.mesh.positions[v] = [p[0] + localNormal.x * dist * scaleLocal, p[1] + localNormal.y * dist * scaleLocal, p[2] + localNormal.z * dist * scaleLocal];
+      });
+      this.app.sm.updateGeometry(this.obj);
+      this.rebuildOverlay();
+      this.app.status(`${label}: ${dist.toFixed(3)} m  (click/Enter = confirm, Esc/right-click = cancel, Ctrl = snap)`);
+    };
+    const onMove = (e) => {
+      acc += (e.movementX * axis.x + e.movementY * axis.y) / pxPerUnit;
+      dist = e.ctrlKey ? Math.round(acc / snap()) * snap() : acc;
+      apply();
+    };
+    const finish = (ok) => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+      this.modal = null;
+      if (!ok) { dist = 0; apply(); }
+      this.app.status('');
+      this.app.commit(label);
+    };
+    const onDown = (e) => { e.preventDefault(); e.stopImmediatePropagation(); finish(e.button === 0); };
+    const onKey = (e) => {
+      if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(false); }
+      else if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); e.stopImmediatePropagation(); finish(true); }
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    this.modal = { finish };
+    apply();
+  }
+
+  cancelModal() { if (this.modal) this.modal.finish(false); }
+}
+
+function segDist2(px, py, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const l = dx * dx + dy * dy;
+  let t = l > 0 ? ((px - a.x) * dx + (py - a.y) * dy) / l : 0;
+  t = Math.max(0, Math.min(1, t));
+  const x = a.x + t * dx - px, y = a.y + t * dy - py;
+  return x * x + y * y;
+}

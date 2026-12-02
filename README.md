@@ -1,0 +1,96 @@
+# Vertex Forge
+
+A Blender-style 3D modeler built with Electron and Three.js. Its camera works like a game (WASD fly), every export is automatically triangulated and optimised, an optional **FiveM / GTA V mode** helps with MLO work, and a built-in **MCP server** lets AI assistants such as Claude drive the app.
+
+![status](https://img.shields.io/badge/status-early%20preview-orange)
+
+## Features
+
+- **Game-style camera.** Fly with WASD and hold the mouse wheel (or right mouse) to look around. No orbit-only navigation.
+- **Polygon modelling.** Quads and n-gons are kept while editing, like Blender. Edit mode has vertex, edge and face selection, extrude, inset, fill, merge, subdivide, delete, flip/recalculate normals and select linked.
+- **Object tools.** Move/rotate/scale gizmo with grid and angle snapping, duplicate, join, apply transforms, set origin, materials and textures, and undo/redo.
+- **Primitives.** Cube, plane, grid, cylinder, cone, UV sphere, torus.
+- **Import.** OBJ (keeps n-gons), glTF/GLB, FBX, STL, PLY.
+- **Export with automatic optimisation.** OBJ+MTL, GLB, glTF, STL and PLY. Every export:
+  - triangulates all quads and n-gons (ear clipping, safe for concave faces)
+  - welds vertices within a tolerance
+  - removes degenerate (zero-area) and duplicate faces
+  - removes unused vertices and de-duplicates vertex data
+  - reorders triangles for the GPU vertex cache (Forsyth's algorithm)
+  - optionally converts Y-up to Z-up (for Blender, GTA V and CodeWalker) and bakes transforms
+  - shows a before/after report
+- **FiveM mode (optional).** Toggle it in the top-right corner. It adds rooms, portals, collision objects with per-face materials, entity markers, LOD generation, poly-budget validation and a CodeWalker XML resource export (`.ydr.xml`, `.ybn.xml`, `.ytyp.xml`, `.ymap.xml`, `fxmanifest.lua`). When it is off, the app is a general-purpose modeler. See [docs/FIVEM_WISHLIST.md](docs/FIVEM_WISHLIST.md).
+- **MCP server.** Structured tools for creating and editing geometry, mesh checks, raycasts, rendering views as images, import/export and running scripts. See [mcp-server/README.md](mcp-server/README.md).
+
+## Getting started
+
+Requires [Node.js](https://nodejs.org/) 20 or newer.
+
+```powershell
+git clone https://github.com/16austin16/Vertex-Forge.git
+cd Vertex-Forge
+npm install
+npm start
+```
+
+## Camera controls
+
+| Input | Action |
+|---|---|
+| `W` `A` `S` `D` | Fly forward / left / back / right |
+| `Q` / `E`, `Space` / `C` | Down / up (in Edit mode, `E` is extrude unless a look button is held) |
+| Hold **mouse wheel** or **right mouse** + drag | Look around |
+| Scroll | Move forward / back (while looking: change fly speed) |
+| `Shift` / `Alt` | Fast / slow |
+| `Alt` + left drag | Orbit around the last clicked point |
+| `F` | Frame selection |
+| Numpad `7` `1` `3` | Top / front / right view |
+
+The fly speed, sensitivity, invert-Y, scroll behaviour and level-flight mode are in **File → Settings**.
+
+## Modelling shortcuts
+
+| Key | Action |
+|---|---|
+| Click / Shift+click / drag | Select / toggle / box select |
+| `G` `R` `T` `V` | Move / rotate / scale gizmo / select only (hold `Ctrl` while dragging to snap) |
+| `Tab` | Toggle Edit mode |
+| `1` `2` `3` | Vertex / edge / face (Edit mode) |
+| `E` `I` `Shift+F` `M` | Extrude / inset / fill / merge |
+| `X` / `Del` | Delete |
+| `Ctrl+D` / `Ctrl+J` | Duplicate / join |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+S` `Ctrl+O` `Ctrl+I` `Ctrl+E` | Save / open / import / export |
+| `F1` | All shortcuts |
+
+## MCP server (AI access)
+
+While the app is open, it serves a local-only bridge on `127.0.0.1:7878`. The MCP server in `mcp-server/` connects to it over stdio. To register it with Claude Code:
+
+```powershell
+claude mcp add vertex-forge -- node "<path-to-repo>/mcp-server/index.mjs"
+```
+
+Or use the `.mcp.json` file in the repo root (edit its path to match your checkout).
+
+## Project layout
+
+```
+main.js / preload.js       Electron main process, file access, local RPC bridge
+renderer/
+  index.html, style.css
+  src/App.js               app hub: modes, tools, shortcuts, file operations
+  src/core/                EditMesh (n-gon mesh), primitives, scene and undo, settings, extensions
+  src/viewport/            renderer, fly camera, picking, gizmo
+  src/edit/                Edit mode (vertex/edge/face tools)
+  src/io/                  importers, exporters, export optimiser
+  src/api/                 command registry and RPC (used by MCP)
+  src/fivem/               optional FiveM / GTA V extension
+  src/ui/                  menus, panels, dialogs
+mcp-server/                MCP stdio server
+docs/                      design notes
+```
+
+## License
+
+MIT

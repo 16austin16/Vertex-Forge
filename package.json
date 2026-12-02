@@ -1,0 +1,21 @@
+{
+  "name": "vertex-forge",
+  "productName": "Vertex Forge",
+  "version": "0.1.0",
+  "description": "Blender-style 3D modeler with WASD fly camera, auto-optimizing export, optional FiveM mode and an MCP server",
+  "main": "main.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron .",
+    "mcp": "node mcp-server/index.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

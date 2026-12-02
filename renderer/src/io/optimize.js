@@ -1,0 +1,170 @@
+// Export-time mesh optimisation: weld, clean, triangulate, de-duplicate.
+// Produces compact indexed triangle meshes ready for any writer.
+import * as THREE from 'three';
+
+export const DEFAULT_OPT = {
+  applyTransforms: true,   // bake object transforms into vertices (world space)
+  origin: [0, 0, 0],       // world-space point that becomes (0,0,0) in the file (e.g. MLO origin)
+  weld: true,
+  weldDistance: 0.0001,
+  removeDegenerate: true,
+  removeDuplicateFaces: true,
+  upAxis: 'Y',             // 'Y' or 'Z' (GTA V / Blender are Z-up)
+  scale: 1,
+  smoothNormals: null,     // null = use each object's setting
+  optimizeVertexCache: true,
+};
+
+/**
+ * @param {THREE.Mesh} obj  app object (userData.vf.editMesh)
+ * @returns {{name, positions:Float32Array, normals:Float32Array, uvs:Float32Array, indices:Uint32Array, mat, matrix:THREE.Matrix4, report}}
+ */
+export function buildExportMesh(obj, opts = {}) {
+  const o = { ...DEFAULT_OPT, ...opts };
+  const vf = obj.userData.vf;
+  const m = vf.editMesh.clone();
+  const report = { name: obj.name, before: { verts: m.vertexCount, faces: m.faceCount, tris: m.triangleCount() }, welded: 0, degenerate: 0, duplicates: 0 };
+
+  obj.updateMatrixWorld(true);
+  let matrix = obj.matrixWorld.clone();
+  if (o.applyTransforms) {
+    const bake = new THREE.Matrix4().makeTranslation(-o.origin[0], -o.origin[1], -o.origin[2]).multiply(obj.matrixWorld);
+    m.applyMatrix(bake);
+    matrix = new THREE.Matrix4();
+  }
+
+  if (o.weld) report.welded = m.mergeByDistance(o.weldDistance);
+
+  // remove degenerate (zero-area) & duplicate faces
+  const keep = [], keepUV = [];
+  const seen = new Set();
+  const areaEps = Math.max(1e-12, o.weldDistance * o.weldDistance * 1e-3);
+  m.faces.forEach((f, fi) => {
+    if (o.removeDegenerate && (new Set(f).size < 3 || m.faceArea(fi) <= areaEps)) { report.degenerate++; return; }
+    if (o.removeDuplicateFaces) {
+      const key = [...f].sort((a, b) => a - b).join(',');
+      if (seen.has(key)) { report.duplicates++; return; }
+      seen.add(key);
+    }
+    keep.push(f); keepUV.push(m.uvs[fi]);
+  });
+  m.faces = keep; m.uvs = keepUV;
+  m.removeUnusedVerts();
+  if (o.smoothNormals != null) m.smooth = o.smoothNormals;
+
+  // triangulate & build a de-duplicated indexed vertex buffer
+  const g = m.toBufferGeometry(); // non-indexed, already triangulated with normals/uvs
+  const P = g.getAttribute('position').array, N = g.getAttribute('normal').array, U = g.getAttribute('uv').array;
+  const n = P.length / 3;
+  const map = new Map();
+  const pos = [], nor = [], uv = [], idx = new Uint32Array(n);
+  const q = (x) => Math.round(x * 1e5);
+  for (let i = 0; i < n; i++) {
+    const k = `${q(P[3 * i])},${q(P[3 * i + 1])},${q(P[3 * i + 2])},${q(N[3 * i] * 10)},${q(N[3 * i + 1] * 10)},${q(N[3 * i + 2] * 10)},${q(U[2 * i])},${q(U[2 * i + 1])}`;
+    let id = map.get(k);
+    if (id === undefined) {
+      id = pos.length / 3;
+      map.set(k, id);
+      pos.push(P[3 * i], P[3 * i + 1], P[3 * i + 2]);
+      nor.push(N[3 * i], N[3 * i + 1], N[3 * i + 2]);
+      uv.push(U[2 * i], U[2 * i + 1]);
+    }
+    idx[i] = id;
+  }
+  g.dispose();
+
+  // axis conversion & scale
+  const positions = new Float32Array(pos), normals = new Float32Array(nor);
+  if (o.upAxis === 'Z') {
+    for (const arr of [positions, normals]) for (let i = 0; i < arr.length; i += 3) {
+      const y = arr[i + 1], z = arr[i + 2];
+      arr[i + 1] = -z; arr[i + 2] = y; // Y-up → Z-up (rotate +90° about X)
+    }
+  }
+  if (o.scale !== 1) for (let i = 0; i < positions.length; i++) positions[i] *= o.scale;
+
+  let indices = idx;
+  if (o.optimizeVertexCache) indices = optimizeVertexCache(idx, positions.length / 3);
+
+  report.after = { verts: positions.length / 3, tris: indices.length / 3 };
+  return { name: obj.name, positions, normals, uvs: new Float32Array(uv), indices, mat: { ...vf.mat }, matrix, props: vf.props, report };
+}
+
+/**
+ * Tom Forsyth's linear-speed vertex cache optimisation. Reorders triangles so the
+ * GPU post-transform cache is hit more often (cheaper rendering in game engines).
+ */
+export function optimizeVertexCache(indices, vertexCount, cacheSize = 32) {
+  const triCount = indices.length / 3;
+  if (triCount < 3) return indices;
+  const valence = new Uint32Array(vertexCount);
+  for (let i = 0; i < indices.length; i++) valence[indices[i]]++;
+  const offsets = new Uint32Array(vertexCount + 1);
+  for (let v = 0; v < vertexCount; v++) offsets[v + 1] = offsets[v] + valence[v];
+  const adj = new Uint32Array(indices.length), fillPos = offsets.slice(0, vertexCount);
+  for (let t = 0; t < triCount; t++) for (let k = 0; k < 3; k++) { const v = indices[3 * t + k]; adj[fillPos[v]++] = t; }
+  const remaining = valence.slice();
+  const cachePos = new Int32Array(vertexCount).fill(-1);
+  const score = new Float32Array(vertexCount);
+  const emitted = new Uint8Array(triCount);
+  const triScore = new Float32Array(triCount);
+  const vScore = (v) => {
+    if (remaining[v] === 0) return -1;
+    let s = 0;
+    const p = cachePos[v];
+    if (p >= 0) s = p < 3 ? 0.75 : Math.pow(1 - (p - 3) / (cacheSize - 3), 1.5);
+    return s + 2 * Math.pow(remaining[v], -0.5);
+  };
+  for (let v = 0; v < vertexCount; v++) score[v] = vScore(v);
+  for (let t = 0; t < triCount; t++) triScore[t] = score[indices[3 * t]] + score[indices[3 * t + 1]] + score[indices[3 * t + 2]];
+  let cache = [];
+  const out = new Uint32Array(indices.length);
+  let outN = 0, scanFrom = 0;
+  let best = -1;
+  for (let emittedCount = 0; emittedCount < triCount; emittedCount++) {
+    if (best < 0) { // fall back to a linear scan for the next un-emitted triangle with the best score
+      let bs = -Infinity;
+      for (let t = scanFrom; t < triCount; t++) if (!emitted[t] && triScore[t] > bs) { bs = triScore[t]; best = t; }
+      while (scanFrom < triCount && emitted[scanFrom]) scanFrom++;
+    }
+    const t = best;
+    emitted[t] = 1;
+    const tv = [indices[3 * t], indices[3 * t + 1], indices[3 * t + 2]];
+    out[outN++] = tv[0]; out[outN++] = tv[1]; out[outN++] = tv[2];
+    for (const v of tv) {
+      remaining[v]--;
+      // remove t from v's adjacency
+      const s = offsets[v], e = s + remaining[v] + 1;
+      for (let i = s; i < e; i++) if (adj[i] === t) { adj[i] = adj[e - 1]; break; }
+    }
+    cache = [...tv, ...cache.filter((v) => !tv.includes(v))];
+    const evicted = cache.slice(cacheSize);
+    cache = cache.slice(0, cacheSize);
+    for (const v of evicted) cachePos[v] = -1;
+    cache.forEach((v, i) => (cachePos[v] = i));
+    const touched = new Set([...cache, ...evicted]);
+    best = -1;
+    let bs = -Infinity;
+    for (const v of touched) {
+      score[v] = vScore(v);
+    }
+    for (const v of touched) {
+      const s = offsets[v];
+      for (let i = s; i < s + remaining[v]; i++) {
+        const tt = adj[i];
+        triScore[tt] = score[indices[3 * tt]] + score[indices[3 * tt + 1]] + score[indices[3 * tt + 2]];
+        if (triScore[tt] > bs) { bs = triScore[tt]; best = tt; }
+      }
+    }
+  }
+  return out;
+}
+
+export function exportMeshToGeometry(em) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(em.positions, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(em.normals, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(em.uvs, 2));
+  g.setIndex(new THREE.BufferAttribute(em.indices, 1));
+  return g;
+}

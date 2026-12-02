@@ -1,0 +1,42 @@
+// Persistent user settings (localStorage) with change events.
+import { Events } from './Events.js';
+
+const DEFAULTS = {
+  flySpeed: 6,              // m/s
+  lookSensitivity: 1.0,
+  invertY: false,
+  wheelMode: 'dolly',       // 'dolly' | 'speed'
+  flyMode: 'free',          // 'free' (fly where you look) | 'horizontal'
+  smoothing: true,
+  gridSize: 1,              // snap / grid cell (m)
+  rotateSnap: 15,           // degrees
+  showGrid: true,
+  showWireframe: false,
+  backfaceHighlight: false,
+  fivemMode: false,         // optional FiveM / GTA V toolset
+  fivemPrefix: 'mlo',
+  exportUpAxis: 'Z',        // 'Y' | 'Z'
+  exportWeldDistance: 0.0001,
+  exportFormat: 'obj',
+  recentFiles: [],
+};
+
+export class Settings extends Events {
+  constructor(key = 'vertex-forge-settings') {
+    super();
+    this.key = key;
+    let stored = {};
+    try { stored = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* ignore */ }
+    this.values = { ...DEFAULTS, ...stored };
+  }
+  get(k) { return this.values[k]; }
+  set(k, v) {
+    if (this.values[k] === v) return;
+    this.values[k] = v;
+    try { localStorage.setItem(this.key, JSON.stringify(this.values)); } catch { /* ignore */ }
+    this.emit('change', k, v);
+    this.emit('change:' + k, v);
+  }
+  all() { return { ...this.values }; }
+  defaults() { return { ...DEFAULTS }; }
+}

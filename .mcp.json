@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "vertex-forge": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["F:/3D Model Software/mcp-server/index.mjs"],
+      "env": {}
+    }
+  }
+}
