@@ -142,10 +142,22 @@ function startBridge() {
   server.listen(BRIDGE_PORT, '127.0.0.1', () => console.log(`[bridge] listening on 127.0.0.1:${BRIDGE_PORT}`));
 }
 
-// One copy at a time: a second launch just brings the open window to the front.
+// ---------- opening a .vforge file from Windows (double-click / Open with / drag onto the exe) ----------
+const projectArg = (argv, cwd) => {
+  const a = argv.slice(1).find((x) => !x.startsWith('-') && /\.vforge$/i.test(x));
+  return a ? path.resolve(cwd || process.cwd(), a) : null;
+};
+let openOnStart = projectArg(process.argv);
+let rendererReady = false;
+// The renderer asks once it has started; files that arrive later are pushed to it.
+ipcMain.handle('file:startup', async () => { rendererReady = true; const p = openOnStart; openOnStart = null; return p; });
+
+// One copy at a time: a second launch brings the open window to the front (and opens the file it was given).
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, argv, cwd) => {
+    const file = projectArg(argv, cwd);
+    if (file) { if (win && rendererReady) win.webContents.send('file:open', file); else openOnStart = file; }
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.focus();

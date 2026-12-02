@@ -451,6 +451,13 @@ export class App {
     return p;
   }
 
+  /** A .vforge file opened from Windows (double-click, Open with). */
+  async openFromSystem(p) {
+    if (!p) return;
+    if (this.sm.history.dirty && !(await this.ui.confirm(`Open ${p.replace(/^.*[\\/]/, '')}? Unsaved changes are lost.`))) return;
+    try { await this.openProject(p); } catch (e) { console.error(e); this.toast(`Could not open ${p}: ${e.message || e}`, 'error', 9000); }
+  }
+
   async importDialog() { return showImportDialog(this.ui); }
 
   /**

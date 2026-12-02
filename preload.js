@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('vfNative', {
   folderDialog: (opts) => ipcRenderer.invoke('dialog:folder', opts),
   info: () => ipcRenderer.invoke('app:info'),
   setTitle: (t) => ipcRenderer.invoke('win:title', t),
+  startupFile: () => ipcRenderer.invoke('file:startup'),
+  onOpenFile: (handler) => ipcRenderer.on('file:open', (_e, p) => handler(p)),
   onRpc: (handler) => ipcRenderer.on('rpc:call', (_e, msg) => handler(msg)),
   rpcResult: (msg) => ipcRenderer.send('rpc:result', msg),
   gtatex: {
