@@ -9,6 +9,7 @@
 //   vf-gtatex convert      --in <file-or-folder> [--out <folder>]   (CodeWalker XML -> binary .ydr/.ybn/.ytyp/.ymap/...; no game needed)
 //   vf-gtatex serve        [--game <dir>]   (JSON lines on stdin/stdout, keeps the game archives loaded)
 //   vf-gtatex model        --game <dir> --name <archetype> --out <file.json> [--texsize 256]   (prop mesh + textures for previews)
+//   vf-gtatex locate       --game <dir> --name <archetype> [--cache <file>]   (where the game maps place a model)
 //   vf-gtatex version
 // <path> is the container's path inside the game archives as CodeWalker gives it, e.g.
 // "x64a.rpf\textures\analogueoverlay.ytd" (forward slashes and any letter case are accepted). .ydr / .yft paths
@@ -48,6 +49,7 @@ namespace VfGtaTex
                     "export-batch" => ExportBatch(a),
                     "convert" => Convert(a),
                     "model" => Model(a),
+                    "locate" => Locate(a),
                     "serve" => Serve(a),
                     "version" => new JsonObject { ["ok"] = true, ["version"] = Version },
                     _ => throw new ArgumentException("unknown command: " + cmd)
@@ -63,7 +65,7 @@ namespace VfGtaTex
             }
         }
 
-        const string Version = "1.2.0";
+        const string Version = "1.3.0";
 
         static void Emit(JsonObject o)
         {
@@ -443,6 +445,7 @@ namespace VfGtaTex
                         "export" => Export(args),
                         "export-batch" => ExportBatch(args),
                         "convert" => Convert(args),
+                        "locate" => Locate(args),
                         "model" => Model(args),
                         "version" => new JsonObject { ["ok"] = true, ["version"] = Version },
                         _ => throw new ArgumentException("unknown command: " + cmd),
@@ -591,6 +594,139 @@ namespace VfGtaTex
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile)));
             File.WriteAllText(outFile, doc.ToJsonString());
             return new JsonObject { ["ok"] = true, ["file"] = Path.GetFullPath(outFile), ["model"] = entry.Path, ["meshes"] = meshes.Count, ["tris"] = totalTris, ["embeddedTextures"] = textures.Count };
+        }
+
+        // ---------------- locate: where do the game's map files place a model? ----------------
+        sealed class Placement
+        {
+            public uint Hash; public string Ymap; public float X, Y, Z, QW, QX, QY, QZ, SXY, SZ; public byte Lod; public bool Mlo;
+        }
+
+        static Dictionary<uint, List<Placement>> _placements; static string _placementsKey;
+
+        static string GameStamp(string game)
+        {
+            var fi = new FileInfo(GameExe(game));
+            // updates replace update.rpf too, so include it in the stamp
+            var upd = new FileInfo(Path.Combine(game, "update", "update.rpf"));
+            return $"v1|{game.ToLowerInvariant()}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|{(upd.Exists ? upd.LastWriteTimeUtc.Ticks : 0)}";
+        }
+
+        static Dictionary<uint, List<Placement>> Placements(string game, string cacheFile)
+        {
+            var stamp = GameStamp(game);
+            if (_placements != null && _placementsKey == stamp) return _placements;
+            var map = LoadPlacements(cacheFile, stamp);
+            if (map == null)
+            {
+                var rm = OpenGame(game);
+                map = new Dictionary<uint, List<Placement>>();
+                int files = 0, errors = 0;
+                foreach (var rpf in rm.AllRpfs)
+                {
+                    if (rpf.AllEntries == null) continue;
+                    foreach (var e in rpf.AllEntries)
+                    {
+                        if (e is not RpfFileEntry fe || !fe.NameLower.EndsWith(".ymap")) continue;
+                        try
+                        {
+                            var y = rm.GetFile<YmapFile>(fe);
+                            var label = fe.NameLower.Substring(0, fe.NameLower.Length - 5);
+                            if (y?.CEntityDefs != null) foreach (var ce in y.CEntityDefs) AddPlacement(map, label, ce, false);
+                            if (y?.CMloInstanceDefs != null) foreach (var mi in y.CMloInstanceDefs) AddPlacement(map, label, mi.CEntityDef, true);
+                            if (++files % 500 == 0) Console.Error.WriteLine($"indexed {files} map files");
+                        }
+                        catch { errors++; }
+                    }
+                }
+                Console.Error.WriteLine($"placements: {files} map files, {errors} unreadable");
+                SavePlacements(cacheFile, stamp, map);
+            }
+            _placements = map; _placementsKey = stamp;
+            return map;
+        }
+
+        static void AddPlacement(Dictionary<uint, List<Placement>> map, string ymap, CEntityDef ce, bool mlo)
+        {
+            var r = ce.rotation;
+            // CEntityDef rotations are stored inverted; CMloInstanceDef rotations are stored as-is
+            var p = new Placement
+            {
+                Hash = ce.archetypeName.Hash, Ymap = ymap, X = ce.position.X, Y = ce.position.Y, Z = ce.position.Z,
+                QW = r.W, QX = mlo ? r.X : -r.X, QY = mlo ? r.Y : -r.Y, QZ = mlo ? r.Z : -r.Z,
+                SXY = ce.scaleXY, SZ = ce.scaleZ, Lod = (byte)ce.lodLevel, Mlo = mlo,
+            };
+            if (!map.TryGetValue(p.Hash, out var l)) map[p.Hash] = l = new List<Placement>(1);
+            // the same entity often exists in several patch layers: keep the last one
+            for (int i = 0; i < l.Count; i++)
+                if (Math.Abs(l[i].X - p.X) < 0.02f && Math.Abs(l[i].Y - p.Y) < 0.02f && Math.Abs(l[i].Z - p.Z) < 0.02f && l[i].Lod == p.Lod) { l[i] = p; return; }
+            l.Add(p);
+        }
+
+        static Dictionary<uint, List<Placement>> LoadPlacements(string file, string stamp)
+        {
+            if (string.IsNullOrEmpty(file) || !File.Exists(file)) return null;
+            try
+            {
+                using var br = new BinaryReader(new BufferedStream(File.OpenRead(file), 1 << 20));
+                if (br.ReadString() != "VFPLACE1" || br.ReadString() != stamp) return null;
+                int nNames = br.ReadInt32();
+                var names = new string[nNames];
+                for (int i = 0; i < nNames; i++) names[i] = br.ReadString();
+                int n = br.ReadInt32();
+                var map = new Dictionary<uint, List<Placement>>();
+                for (int i = 0; i < n; i++)
+                {
+                    var p = new Placement { Hash = br.ReadUInt32(), Ymap = names[br.ReadInt32()], X = br.ReadSingle(), Y = br.ReadSingle(), Z = br.ReadSingle(), QW = br.ReadSingle(), QX = br.ReadSingle(), QY = br.ReadSingle(), QZ = br.ReadSingle(), SXY = br.ReadSingle(), SZ = br.ReadSingle(), Lod = br.ReadByte(), Mlo = br.ReadBoolean() };
+                    if (!map.TryGetValue(p.Hash, out var l)) map[p.Hash] = l = new List<Placement>(1);
+                    l.Add(p);
+                }
+                return map;
+            }
+            catch { return null; }
+        }
+
+        static void SavePlacements(string file, string stamp, Dictionary<uint, List<Placement>> map)
+        {
+            if (string.IsNullOrEmpty(file)) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file)));
+                var tmp = file + ".tmp";
+                using (var bw = new BinaryWriter(new BufferedStream(File.Create(tmp), 1 << 20)))
+                {
+                    var names = new Dictionary<string, int>();
+                    foreach (var l in map.Values) foreach (var p in l) if (!names.ContainsKey(p.Ymap)) names[p.Ymap] = names.Count;
+                    bw.Write("VFPLACE1"); bw.Write(stamp);
+                    bw.Write(names.Count);
+                    foreach (var k in names.OrderBy(x => x.Value)) bw.Write(k.Key);
+                    bw.Write(map.Values.Sum(l => l.Count));
+                    foreach (var l in map.Values) foreach (var p in l)
+                    {
+                        bw.Write(p.Hash); bw.Write(names[p.Ymap]); bw.Write(p.X); bw.Write(p.Y); bw.Write(p.Z);
+                        bw.Write(p.QW); bw.Write(p.QX); bw.Write(p.QY); bw.Write(p.QZ); bw.Write(p.SXY); bw.Write(p.SZ); bw.Write(p.Lod); bw.Write(p.Mlo);
+                    }
+                }
+                File.Move(tmp, file, true);
+            }
+            catch (Exception ex) { Console.Error.WriteLine("placement cache not saved: " + ex.Message); }
+        }
+
+        static JsonObject Locate(Dictionary<string, string> a)
+        {
+            var game = GameDir(a);
+            var name = Req(a, "name").ToLowerInvariant();
+            a.TryGetValue("cache", out var cache);
+            var map = Placements(game, cache == "true" ? null : cache);
+            map.TryGetValue(JenkHash.GenHash(name), out var list);
+            var arr = new JsonArray();
+            foreach (var p in (list ?? new List<Placement>()).Take(500))
+                arr.Add(new JsonObject
+                {
+                    ["ymap"] = p.Ymap, ["position"] = new JsonArray(p.X, p.Y, p.Z), ["rotation"] = new JsonArray(p.QW, p.QX, p.QY, p.QZ),
+                    ["scaleXY"] = p.SXY, ["scaleZ"] = p.SZ, ["lod"] = ((rage__eLodType)p.Lod).ToString(), ["mlo"] = p.Mlo,
+                });
+            return new JsonObject { ["ok"] = true, ["name"] = name, ["count"] = list?.Count ?? 0, ["placements"] = arr };
         }
 
         static string B64(float[] f)
