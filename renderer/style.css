@@ -236,3 +236,12 @@ button[data-tip], .vf-btn[data-tip] { cursor: pointer; }
 
 /* material library cards */
 .mat-card img { background: #2e2e30; }
+
+/* library hover zoom */
+.lib-zoom { position: fixed; z-index: 450; width: 360px; padding: 6px; background: #161618f5; border: 1px solid var(--bg4); border-radius: 8px; box-shadow: 0 12px 40px #000c; pointer-events: none; opacity: 0; transform: scale(.97); transition: opacity .12s, transform .12s; }
+.lib-zoom.show { opacity: 1; transform: none; }
+.lib-zoom-img { width: 100%; height: 340px; border-radius: 5px; overflow: hidden; display: grid; place-items: center; background: #2a2a2c; position: relative; }
+.lib-zoom-img.checker { background: repeating-conic-gradient(#3a3a3d 0 25%, #2c2c2f 0 50%) 0 0 / 20px 20px; }
+.lib-zoom-img img { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: auto; }
+.lib-zoom.loading .lib-zoom-img::after { content: 'loading full size…'; position: absolute; bottom: 6px; right: 8px; font-size: 10.5px; color: var(--fg-dim); background: #000a; padding: 1px 6px; border-radius: 8px; }
+.lib-zoom-info { margin-top: 6px; font-size: 11.5px; line-height: 1.45; color: var(--fg); white-space: pre-wrap; word-break: break-all; }

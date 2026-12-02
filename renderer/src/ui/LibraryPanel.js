@@ -190,6 +190,55 @@ export class LibraryPanel {
     this._pageIo.observe(sentinel);
   }
 
+  // ---------------------------------------------------------------- hover zoom
+  /**
+   * Hovering a card's preview shows a large floating version next to the library: the thumbnail at
+   * once, then the full-resolution image when `full()` resolves. opts: { thumb(): url|null,
+   * full(): Promise<url>|null, info(): string, checker: bool }
+   */
+  _hoverZoom(target, opts) {
+    let timer = null, token = 0;
+    const z = (this._zoom ||= (() => {
+      const box = el('div', { class: 'lib-zoom' }, el('div', { class: 'lib-zoom-img' }, el('img', { alt: '' })), el('div', { class: 'lib-zoom-info' }));
+      document.body.append(box);
+      return box;
+    })());
+    const img = z.querySelector('img'), info = z.querySelector('.lib-zoom-info'), frame = z.querySelector('.lib-zoom-img');
+    const place = (ev) => {
+      const panel = this.root.getBoundingClientRect();
+      const w = z.offsetWidth || 360, h = z.offsetHeight || 400;
+      let x = panel.right + 12, y = ev.clientY - h / 2;
+      if (x + w > window.innerWidth - 6) x = Math.max(6, ev.clientX - w - 16);
+      y = Math.max(6, Math.min(window.innerHeight - h - 6, y));
+      z.style.left = x + 'px'; z.style.top = y + 'px';
+    };
+    const open = async (ev) => {
+      const my = ++token;
+      const t = opts.thumb?.() || '';
+      img.src = t;
+      frame.style.display = t || opts.full ? '' : 'none';
+      frame.classList.toggle('checker', !!opts.checker);
+      info.textContent = opts.info?.() || '';
+      z.classList.add('show');
+      place(ev);
+      if (opts.full) {
+        z.classList.add('loading');
+        try {
+          const url = await opts.full();
+          if (my === token && url) { img.src = url; frame.style.display = ''; }
+        } catch (err) {
+          if (my === token) info.textContent += '\n(full preview unavailable: ' + (err.message || err) + ')';
+        } finally { if (my === token) { z.classList.remove('loading'); place(ev); } }
+      }
+    };
+    target.addEventListener('mouseenter', (ev) => { clearTimeout(timer); timer = setTimeout(() => open(ev), 280); });
+    target.addEventListener('mousemove', (ev) => { if (z.classList.contains('show')) place(ev); });
+    const close = () => { clearTimeout(timer); token++; z.classList.remove('show', 'loading'); };
+    target.addEventListener('mouseleave', close);
+    target.addEventListener('mousedown', close);
+    target.addEventListener('dragstart', close);
+  }
+
   // ---------------------------------------------------------------- Materials
   _renderMaterials(r) {
     const a = this.app, ML = a.matLibrary;
@@ -223,6 +272,17 @@ export class LibraryPanel {
       // queued after the card is in the grid (the queue skips cards that are not on screen)
       setTimeout(() => (this.matQueue ||= new JobQueue(1)).push({ alive: () => card.isConnected, run: async () => { const url = await ML.presetThumbnail(m.key); img.src = url; m.thumbnail = url; } }), 0);
     }
+    card.removeAttribute('data-tip');
+    this._hoverZoom(card, {
+      thumb: () => m.thumbnail || img.src || null,
+      full: async () => {
+        const cache = (this._matZoom ||= new Map());
+        const key = m.id + '|' + (m.updated || '');
+        if (!cache.has(key)) cache.set(key, await a.viewport.renderMaterialPreview(await ML.load(m.id), 360));
+        return cache.get(key);
+      },
+      info: () => `${m.name}${m.key ? ' (' + m.key + ')' : ''}\nShader: ${m.shader || 'default'} · tile ${m.uvScale ?? 1} m${m.textured ? ' · textured' : ''}\n${m.preset ? 'Built-in preset' : (m.category || 'General')}`,
+    });
     card.addEventListener('click', () => ML.apply(m.id, a.sm.active).then((s) => { a.toast(`Applied "${m.name}" (slot ${s})`); a.ui.renderProperties(); this.render(); }).catch((e) => a.toast(e.message, 'warn')));
     card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-vf-material', m.id); e.dataTransfer.effectAllowed = 'copy'; });
     card.addEventListener('contextmenu', (e) => {
@@ -299,6 +359,8 @@ export class LibraryPanel {
         it.thumbnail ? el('img', { src: it.thumbnail, draggable: 'false' }) : el('div', { class: 'lib-noimg' }, '▣'),
         el('div', { class: 'lib-name' }, it.name),
         el('div', { class: 'lib-sub' }, `${it.tris.toLocaleString()} tris`));
+      card.removeAttribute('title');
+      if (it.thumbnail) this._hoverZoom(card, { thumb: () => it.thumbnail, info: () => `${it.name}\n${it.category || 'General'} · ${it.tris.toLocaleString()} tris · ${it.objects} object(s)\n${(it.size || []).join(' × ')} m` });
       card.addEventListener('click', () => this.lib.insert(it.id).catch((e) => this.app.toast(e.message, 'error')));
       card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-vf-asset', it.id); e.dataTransfer.effectAllowed = 'copy'; });
       card.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._cardMenu(e, it); });
@@ -478,6 +540,13 @@ export class LibraryPanel {
     const card = el('div', { class: 'lib-card gtx-card', title: `${e.name}\n${e.category}${badge ? ' · ' + badge : ''}${e.alpha ? ' · alpha' : ''}\n${e.ytd || e.file || ''}${e.tags.length ? '\nTags: ' + e.tags.join(', ') : ''}` },
       thumb, el('div', { class: 'lib-name' }, e.name), el('div', { class: 'lib-sub' }, e.category));
     card._entry = e;
+    card.removeAttribute('title');
+    this._hoverZoom(card, {
+      thumb: () => gt.thumbs?.get?.(e.id) || null,
+      full: can ? () => gt.preview(e) : null,
+      checker: true,
+      info: () => `${e.name}\n${[dims, e.fmt, e.alpha ? 'alpha' : null].filter(Boolean).join(' · ')}${e.category ? ' · ' + e.category : ''}\n${e.ytd || e.file || ''}${e.tags?.length ? '\nTags: ' + e.tags.join(', ') : ''}${can ? '' : '\n(link your GTA V folder to see the texture)'}`,
+    });
     card.addEventListener('click', () => this.applyTexture(e));
     card.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); this._textureMenu(ev, e); });
     if (can) this._io.observe(card);
