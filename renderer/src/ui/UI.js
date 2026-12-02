@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { el, vec3Input, numInput, row, section, btn } from './dom.js';
 import { EXPORT_FORMATS } from '../io/exporters.js';
+import { ActionBar } from './ActionBar.js';
 
 const ICONS = {
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l13 8-6 1.5L9 19z"/></svg>',
@@ -23,6 +24,8 @@ export class UI {
   }
 
   build() {
+    this.actionBar = new ActionBar(this.app, this);
+    this.actionBar._buildQuickBar();
     this._buildMenubar();
     this._buildToolbar();
     this._buildViewportHeader();
@@ -31,7 +34,8 @@ export class UI {
     this.renderProperties();
     this._wire();
     this.updateStatus();
-    document.getElementById('vp-nav-hint').textContent = 'WASD move · hold Wheel/Right-mouse + drag to look · Q/E down/up · Scroll dolly · Shift fast · F frame · Alt+drag orbit · F1 help';
+    this.actionBar.build();
+    document.getElementById('vp-nav-hint').textContent = 'WASD fly · hold Wheel/Right-mouse to look · right-click = menu · F1 help';
   }
 
   _wire() {
@@ -55,6 +59,7 @@ export class UI {
     });
     a.events.on('camera', () => this._updateCameraInfo());
     a.viewport.fly.onSpeed = () => this._updateCameraInfo();
+    a.viewport.fly.onContextClick = (x, y) => this.showContextMenu(x, y);
     a.sm.on('history', () => { a.updateTitle(); });
     window.addEventListener('keydown', (e) => {
       if (e.code === 'F1') { e.preventDefault(); this.showHelp(); }
@@ -156,6 +161,7 @@ export class UI {
       bar.append(node);
     }
     bar.append(el('div', { class: 'spacer' }));
+    this.actionBar?.mountQuickBar(bar);
     const on = this.app.settings.get('fivemMode');
     const t = el('div', { class: 'fivem-toggle' + (on ? ' on' : ''), title: 'Toggle the FiveM / GTA V toolset' }, el('span', { class: 'dot' }), 'FiveM Mode');
     t.addEventListener('click', () => { this.app.settings.set('fivemMode', !this.app.settings.get('fivemMode')); });
@@ -214,18 +220,122 @@ export class UI {
     document.querySelectorAll('#toolbar .tb[data-mode]').forEach((b) => b.classList.toggle('active', this.app.mode === 'edit'));
   }
 
-  _popup(e, items) {
+  _popup(e, items, title = null) {
     this._closeMenus();
     document.querySelectorAll('.popup-dd').forEach((n) => n.remove());
     const dd = this._dropdown(items);
+    if (title) dd.prepend(el('div', { class: 'dd-title' }, title));
     dd.classList.add('popup-dd');
     dd.style.position = 'fixed';
     dd.style.left = e.clientX + 8 + 'px';
     dd.style.top = e.clientY - 10 + 'px';
     document.body.append(dd);
+    // keep the menu on screen
+    const r = dd.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 4) dd.style.top = Math.max(4, window.innerHeight - r.height - 4) + 'px';
+    if (r.right > window.innerWidth - 4) dd.style.left = Math.max(4, e.clientX - r.width - 4) + 'px';
     const close = (ev) => { if (!dd.contains(ev.target)) { dd.remove(); window.removeEventListener('pointerdown', close, true); } };
     setTimeout(() => window.addEventListener('pointerdown', close, true));
     dd.addEventListener('pointerup', () => setTimeout(() => dd.remove()));
+  }
+
+  // ---------- right-click context menu ----------
+  showContextMenu(x, y) {
+    const a = this.app;
+    if (this.modalOpen) return;
+    let items, title;
+    if (a.mode === 'edit') {
+      const e = a.edit;
+      const fs = e.selectedFaceSet(), vs = e.selectedVertSet();
+      const nF = fs.size, nV = vs.size;
+      title = nF ? `${nF} face${nF > 1 ? 's' : ''} selected` : nV ? `${nV} vert${nV > 1 ? 's' : ''} selected` : 'Edit mode';
+      items = [];
+      if (nF) {
+        items.push(
+          { label: 'Merge Faces', sc: 'Alt+M', action: () => e.mergeFaces(), disabled: nF < 2 },
+          { label: 'Extrude', sc: 'E', action: () => e.extrude() },
+          { label: 'Inset…', sc: 'I', action: async () => { const v = await this.prompt('Inset amount (0-1)', '0.2'); if (v != null) e.inset(parseFloat(v)); } },
+          { label: 'Subdivide', action: () => e.subdivide() },
+          { label: 'Triangulate', sc: 'Ctrl+T', action: () => e.triangulate() },
+          { separator: true },
+          { label: 'Duplicate Faces', sc: 'Ctrl+D', action: () => e.duplicateFaces() },
+          { label: 'Separate to New Object', sc: 'P', action: () => e.separate() },
+          { separator: true },
+          { label: 'Flip Normals', action: () => e.flip() },
+          { label: 'Recalculate Normals', sc: 'Shift+N', action: () => e.recalcNormals() },
+          { separator: true });
+      }
+      if (nV >= 2) {
+        items.push(
+          { label: 'Merge Vertices at Center', sc: 'M', action: () => e.merge() },
+          { label: 'Merge by Distance', action: () => e.mergeByDistance(0.001) });
+      }
+      if (nV >= 3) items.push({ label: 'Fill (Make Face)', sc: 'Shift+F', action: () => e.fill() });
+      if (nV) {
+        items.push(
+          { separator: true },
+          { label: 'Select Linked', sc: 'Ctrl+L', action: () => e.selectLinked() },
+          nF ? { label: 'Select Faces Facing Same Way', action: () => e.selectFacing(5) } : null,
+          { label: 'Deselect All', sc: 'Esc', action: () => { e.selVerts.clear(); e.selFaces.clear(); e.rebuildOverlay(); a.events.emit('editSelection'); } },
+          { separator: true },
+          { label: nF && e.selectMode === 'face' ? 'Delete Faces' : 'Delete', sc: 'X', action: () => e.deleteSelected() });
+      } else {
+        items.push(
+          { label: 'Select All', sc: 'Ctrl+A', action: () => e.selectAll() },
+          { label: 'Select Mode', submenu: [
+            { label: 'Vertex', sc: '1', action: () => e.setSelectMode('vertex') },
+            { label: 'Edge', sc: '2', action: () => e.setSelectMode('edge') },
+            { label: 'Face', sc: '3', action: () => e.setSelectMode('face') }] });
+      }
+      items.push({ separator: true }, { label: 'Frame Selection', sc: 'F', action: () => a.frameSelection() }, { label: 'Exit Edit Mode', sc: 'Tab', action: () => a.setMode('object') });
+    } else {
+      // select what is under the cursor if it isn't already part of the selection
+      const hit = a.viewport.pickObject({ clientX: x, clientY: y });
+      if (hit && !a.sm.selection.includes(hit.object)) a.sm.select([hit.object]);
+      const sel = a.sm.selection, o = a.sm.active;
+      if (sel.length) {
+        title = sel.length > 1 ? `${sel.length} objects` : o.name;
+        const setShade = (smooth) => { for (const s of sel) { s.userData.vf.editMesh.smooth = smooth; a.sm.updateGeometry(s); } a.commit(smooth ? 'Shade smooth' : 'Shade flat'); };
+        items = [
+          { label: 'Edit Mesh', sc: 'Tab', action: () => a.setMode('edit') },
+          { separator: true },
+          { label: 'Duplicate', sc: 'Ctrl+D', action: () => a.duplicateSelected() },
+          { label: 'Join Into Active', sc: 'Ctrl+J', action: () => a.joinSelected(), disabled: sel.length < 2 },
+          { label: 'Rename…', action: async () => { const n = await this.prompt('Name', o.name); if (n) { a.sm.rename(o, n.trim()); a.commit('Rename'); } } },
+          { separator: true },
+          { label: 'Shade Smooth', action: () => setShade(true) },
+          { label: 'Shade Flat', action: () => setShade(false) },
+          { label: 'Apply Transforms', action: () => a.applyTransforms() },
+          { label: 'Set Origin', submenu: [
+            { label: 'Origin to Geometry Center', action: () => a.originToGeometry() },
+            { label: 'Origin to Bottom Center', action: () => a.originToGeometry(undefined, 'bottom') }] },
+          { separator: true },
+          { label: 'Frame Selected', sc: 'F', action: () => a.frameSelection() },
+          { label: 'Hide', sc: 'H', action: () => { sel.forEach((s) => (s.visible = false)); a.sm.deselectAll(); a.events.emit('scene'); a.viewport.requestRender(); } },
+          { label: 'Export Selected…', action: () => this.showExportDialog() },
+          { separator: true },
+          { label: 'Delete', sc: 'X', action: () => a.deleteSelected() },
+        ];
+      } else {
+        title = 'Scene';
+        items = [
+          { label: 'Add', submenu: Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })) },
+          { label: 'Select All', sc: 'Ctrl+A', action: () => a.sm.selectAll() },
+          { label: 'Show All Hidden', sc: 'Alt+H', action: () => { a.sm.objects.forEach((s) => (s.visible = true)); a.events.emit('scene'); a.viewport.requestRender(); } },
+          { label: 'Frame All', sc: 'F', action: () => a.frameSelection() },
+          { label: 'Import…', sc: 'Ctrl+I', action: () => a.importDialog() },
+        ];
+      }
+    }
+    // extensions may add their own entries (ext.contextMenu(app) => items)
+    for (const ext of a.extensions.enabled()) {
+      try {
+        const extra = ext.contextMenu?.(a);
+        if (extra?.length) items.push({ separator: true }, { label: ext.menuLabel || ext.name, submenu: extra.map(normalizeItem) });
+      } catch (err) { console.error(err); }
+    }
+    items = items.filter(Boolean).filter((it, i, arr) => !(it.separator && (i === 0 || arr[i - 1]?.separator || i === arr.length - 1)));
+    this._popup({ clientX: x, clientY: y }, items, title);
   }
 
   // ---------- viewport header ----------
@@ -630,7 +740,8 @@ export class UI {
     K('Space | C', 'Up / down');
     K('Hold Mouse Wheel / Right Mouse', 'Look around (drag)');
     K('Scroll', 'Dolly forward / back (while looking: change speed)');
-    K('Shift | Alt', 'Fast / slow movement');
+    K('Shift | Left Ctrl', 'Fast / slow movement (Ctrl shortcuts still work when not moving)');
+    K('Right click (no drag)', 'Context menu (merge faces, extrude, separate, shading …)');
     K('Alt + Left drag', 'Orbit around last clicked point / selection');
     K('F | Num .', 'Frame selection');
     K('Num7 | Num1 | Num3', 'Top / front / right view');

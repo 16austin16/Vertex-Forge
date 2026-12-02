@@ -310,7 +310,10 @@ export class App {
       const run = (fn) => { e.preventDefault(); fn(); };
       // extension shortcuts first
       if (this.extensions.handleKey(e)) { e.preventDefault(); return; }
+      if (ctrl && fly.isMoving()) return; // Ctrl = slow movement while flying
       if (ctrl) {
+        if (this.mode === 'edit' && k === 'KeyD') return run(() => this.edit.duplicateFaces());
+        if (this.mode === 'edit' && k === 'KeyT') return run(() => this.edit.triangulate());
         if (k === 'KeyZ' && e.shiftKey) return run(() => this.redo());
         if (k === 'KeyZ') return run(() => this.undo());
         if (k === 'KeyY') return run(() => this.redo());
@@ -347,7 +350,9 @@ export class App {
         if (k === 'KeyE') return run(() => this.edit.extrude());
         if (k === 'KeyI') return run(() => this.ui.prompt('Inset amount (0-1)', '0.2').then((v) => v != null && this.edit.inset(parseFloat(v))));
         if (k === 'KeyF' && e.shiftKey) return run(() => this.edit.fill());
+        if (k === 'KeyM' && e.altKey) return run(() => this.edit.mergeFaces());
         if (k === 'KeyM') return run(() => this.edit.merge());
+        if (k === 'KeyP') return run(() => this.edit.separate());
         if (k === 'KeyN' && e.shiftKey) return run(() => this.edit.recalcNormals());
       }
     });

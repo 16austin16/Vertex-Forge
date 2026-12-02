@@ -4,7 +4,7 @@
 //   Space / C       up / down (always)
 //   Hold Mouse Wheel (middle button) or Right mouse + drag  → look around
 //   Mouse wheel scroll → dolly forward/back   (while looking: change fly speed)
-//   Shift = fast, Alt = slow
+//   Shift = fast, Left Ctrl (or Alt) = slow
 //   Alt + Left drag → orbit around the pivot (selection or point under cursor)
 //   F → frame selection
 import * as THREE from 'three';
@@ -88,9 +88,11 @@ export class FlyCamera {
       if (!this.enabled) return;
       if (e.button === 1 || e.button === 2) {
         e.preventDefault();
+        e.stopImmediatePropagation(); // look buttons belong to the camera, not the gizmo
         this.looking = true;
         this._lookButton = e.button;
         this._moved = 0;
+        this._downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
         dom.requestPointerLock?.();
       } else if (e.button === 0 && e.altKey) {
         e.preventDefault();
@@ -103,6 +105,11 @@ export class FlyCamera {
       if (this.looking && e.button === this._lookButton) {
         this.looking = false;
         if (document.pointerLockElement === dom) document.exitPointerLock();
+        // a right click without dragging opens the context menu instead of looking
+        if (e.button === 2 && this._moved < 4 && this._downAt) {
+          const at = this._downAt;
+          setTimeout(() => this.onContextClick?.(at.x, at.y), 0);
+        }
       }
       if (this.orbiting && e.button === 0) {
         this.orbiting = false;
@@ -146,8 +153,10 @@ export class FlyCamera {
 
     window.addEventListener('keydown', (e) => {
       if (isTyping(e)) return;
-      if (e.ctrlKey || e.metaKey) return;
       const k = e.code;
+      if (k === 'ControlLeft' || k === 'ControlRight') { this.keys.add(k); return; }
+      // Ctrl+key is a shortcut unless we're already flying or holding a look button
+      if ((e.ctrlKey || e.metaKey) && !this.looking && !this.isMoving() && !CTRL_FREE.has(k)) return;
       if (MOVE_KEYS.has(k)) {
         if ((k === 'KeyQ' || k === 'KeyE') && !this.looking && !this.allowQE()) return;
         this.keys.add(k);
@@ -158,9 +167,16 @@ export class FlyCamera {
     window.addEventListener('blur', () => { this.keys.clear(); this.looking = false; this.orbiting = false; });
   }
 
+  /** True while any movement key is held. */
+  isMoving() {
+    for (const k of this.keys) if (FLY_KEYS.has(k)) return true;
+    return false;
+  }
+
   /** True if a key is currently consumed by camera movement. */
   consumes(e) {
-    if (e.ctrlKey || e.metaKey || isTyping(e)) return false;
+    if (isTyping(e)) return false;
+    if ((e.ctrlKey || e.metaKey) && !this.looking && !this.isMoving() && !CTRL_FREE.has(e.code)) return false;
     if (this.looking) return MOVE_KEYS.has(e.code) || e.code.startsWith('Shift');
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC'].includes(e.code)) return true;
     if ((e.code === 'KeyQ' || e.code === 'KeyE') && this.allowQE()) return true;
@@ -184,8 +200,9 @@ export class FlyCamera {
     );
     let mult = 1;
     if (k.has('ShiftLeft') || k.has('ShiftRight')) mult = 3.5;
-    if (k.has('AltLeft') || k.has('AltRight')) mult = 0.25;
+    if (k.has('AltLeft') || k.has('AltRight') || k.has('ControlLeft') || k.has('ControlRight') || this.slowToggle) mult = 0.25;
     const target = new THREE.Vector3();
+    if (this.looking && input.lengthSq() > 0) this._moved = 999; // flew while holding → not a click
     if (input.lengthSq() > 0) {
       input.normalize();
       const fwd = this.forward();
@@ -205,6 +222,9 @@ export class FlyCamera {
   }
 }
 
+// Ctrl+these have no shortcut, so they start slow flight even from standstill
+const CTRL_FREE = new Set(['KeyW', 'KeyQ', 'Space', 'KeyC']);
+const FLY_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyC']);
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyC', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']);
 
 export function isTyping(e) {

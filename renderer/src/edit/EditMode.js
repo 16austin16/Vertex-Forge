@@ -362,6 +362,67 @@ export class EditMode {
     this._afterTopologyChange('Subdivide', { keepFaces: new Set(), keepVerts: new Set() });
   }
 
+  mergeFaces() {
+    const fs = this.selectedFaceSet();
+    if (fs.size < 2) { this.app.toast('Select 2+ connected faces to merge', 'warn'); return; }
+    const r = this.mesh.dissolveFaces(fs);
+    const why = [r.nonPlanar && `${r.nonPlanar} not flat (faces point different ways)`, r.skipped && `${r.skipped} with holes or a pinched outline`].filter(Boolean).join(', ');
+    if (!r.merged) { this.app.toast('Could not merge: ' + (why || 'selection must be connected') + '. Only flat, connected faces with one outline can be merged.', 'warn', 6000); return; }
+    if (why) this.app.toast(`Merged ${r.merged} region(s); skipped ${why}`, 'warn', 5000);
+    else this.app.toast(`Merged into ${r.merged} face${r.merged > 1 ? 's' : ''}`);
+    this._afterTopologyChange('Merge faces', { keepFaces: r.faces, keepVerts: new Set(r.faces.size ? [...r.faces].flatMap((fi) => this.mesh.faces[fi]) : []) });
+  }
+
+  triangulate() {
+    const fs = this.selectedFaceSet();
+    const out = this.mesh.triangulateFaces(fs.size ? fs : null);
+    this._afterTopologyChange('Triangulate', { keepFaces: out, keepVerts: this.selectedVertSet() });
+  }
+
+  /** Move selected faces into a new object (like Blender's Separate → Selection). */
+  separate() {
+    const fs = this.selectedFaceSet();
+    if (!fs.size) { this.app.toast('Select faces to separate', 'warn'); return; }
+    const obj = this.obj;
+    const part = this.mesh.extractFaces(fs);
+    this.mesh.deleteFaces(fs);
+    this.app.sm.updateGeometry(obj);
+    const vf = obj.userData.vf;
+    const n = this.app.sm.addMesh(part, { name: obj.name + '_part', mat: structuredClone(vf.mat), props: vf.props });
+    n.position.copy(obj.position); n.quaternion.copy(obj.quaternion); n.scale.copy(obj.scale);
+    this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: new Set() });
+    this.app.commit('Separate');
+    this.app.toast(`Separated ${fs.size} face(s) into "${n.name}"`);
+  }
+
+  duplicateFaces() {
+    const fs = this.selectedFaceSet();
+    if (!fs.size) return;
+    const part = this.mesh.extractFaces(fs);
+    const off = this.mesh.positions.length, first = this.mesh.faces.length;
+    this.mesh.append(part);
+    const newFaces = new Set(part.faces.map((_, i) => first + i));
+    const newVerts = new Set(part.positions.map((_, i) => off + i));
+    this.selectMode === 'face' ? (this.selFaces = newFaces) : (this.selVerts = newVerts);
+    this._afterTopologyChange(null);
+    this.app.toast('Duplicated faces — move them with the gizmo');
+    this.app.commit('Duplicate faces');
+  }
+
+  selectFacing(tolDeg = 5) {
+    // select faces facing the same way as the current selection (coplanar-ish helper)
+    const fs = this.selectedFaceSet();
+    if (!fs.size) return;
+    const ref = this.mesh.faceNormal([...fs][0]);
+    const cos = Math.cos(THREE.MathUtils.degToRad(tolDeg));
+    const n = new THREE.Vector3();
+    this.mesh.faces.forEach((_, i) => { if (this.mesh.faceNormal(i, n).dot(ref) >= cos) fs.add(i); });
+    if (this.selectMode === 'face') this.selFaces = fs;
+    else { this.selVerts = new Set(); for (const fi of fs) this.mesh.faces[fi].forEach((v) => this.selVerts.add(v)); }
+    this.rebuildOverlay();
+    this.app.events.emit('editSelection');
+  }
+
   flip() {
     const fs = this.selectedFaceSet();
     this.mesh.flipFaces(fs.size ? fs : new Set(this.mesh.faces.keys()));

@@ -50,7 +50,8 @@ export function registerCoreCommands(app) {
     run: (a, p) => {
       const m = need(a, p.object).userData.vf.editMesh;
       const max = p.max ?? 5000;
-      return { vertices: m.positions.slice(0, max), faces: m.faces.slice(0, max * 2), truncated: m.positions.length > max || m.faces.length > max * 2, vertexCount: m.vertexCount, faceCount: m.faceCount };
+      const faces = m.faces.filter((f) => f.every((v) => v < max)).slice(0, max * 2);
+      return { vertices: m.positions.slice(0, max), faces, truncated: m.positions.length > max || faces.length < m.faces.length, vertexCount: m.vertexCount, faceCount: m.faceCount };
     } });
 
   // ----- creation -----
@@ -93,7 +94,7 @@ export function registerCoreCommands(app) {
   R({ name: 'rename_object', params: { object: 'string', name: 'string' }, description: 'Rename an object.',
     run: (a, p) => { const o = need(a, p.object); a.sm.rename(o, p.name); a.commit('Rename'); return objInfo(o); } });
   R({ name: 'set_visibility', params: { objects: 'string[]', visible: 'bool' }, description: 'Show/hide objects.',
-    run: (a, p) => { p.objects.forEach((r) => (need(a, r).visible = !!p.visible)); a.events.emit('scene'); a.viewport.requestRender(); return { ok: true }; } });
+    run: (a, p) => { p.objects.forEach((r) => (need(a, r).visible = !!p.visible)); a.events.emit('scene'); a.viewport.requestRender(); a.commit('Visibility'); return { ok: true }; } });
   R({ name: 'set_material', description: 'Set material: color (#hex), roughness, metalness, opacity, double_sided, name, texture_path (image file, embedded).', params: { object: 'string|string[]', color: '#hex?', roughness: 'number?', metalness: 'number?', opacity: 'number?', double_sided: 'bool?', name: 'string?', texture_path: 'string?' },
     run: async (a, p) => {
       const patch = {};
@@ -128,7 +129,7 @@ export function registerCoreCommands(app) {
     run: (a, p) => { const o = need(a, p.object); const m = o.userData.vf.editMesh; m.smooth = !!p.smooth; if (p.angle != null) m.autoSmoothAngle = p.angle; a.sm.updateGeometry(o); a.commit('Shading'); return { ok: true }; } });
 
   // ----- mesh editing (structured, no edit-mode needed) -----
-  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset)',
+  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | separate(faces) → new object',
     params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?' },
     run: (a, p) => {
       const o = need(a, p.object);
@@ -148,6 +149,14 @@ export function registerCoreCommands(app) {
         case 'fill': extra = { face: m.fillFromVerts([...(p.verts || [])]) }; break;
         case 'merge': m.mergeVerts(verts); break;
         case 'translate': m.translateVerts(verts, p.offset || [0, 0, 0]); break;
+        case 'merge_faces': { const r = m.dissolveFaces(faces, { force: !!p.force, maxAngle: p.max_angle ?? 5 }); if (!r.merged) throw new Error(`Faces could not be merged (${r.nonPlanar} region(s) not flat, ${r.skipped} with holes/pinched outline). Faces must be connected, roughly coplanar (max_angle, default 5°) with one outline; pass force:true to merge non-flat faces.`); extra = { merged: r.merged, skipped: r.skipped, nonPlanar: r.nonPlanar, newFaces: [...r.faces] }; break; }
+        case 'triangulate': extra = { faces: m.triangulateFaces(faces.size ? faces : null).size }; break;
+        case 'separate': {
+          const part = m.extractFaces(faces); m.deleteFaces(faces);
+          const n = a.sm.addMesh(part, { name: o.name + '_part', mat: structuredClone(o.userData.vf.mat), props: o.userData.vf.props });
+          n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(o.scale);
+          extra = { newObject: n.name }; break;
+        }
         default: throw new Error('Unknown op ' + p.op);
       }
       a.sm.updateGeometry(o);
@@ -200,7 +209,7 @@ export function registerCoreCommands(app) {
       a.viewport.requestRender();
       return a.viewport.fly.getPose();
     } });
-  R({ name: 'render_view', description: 'Render the viewport to a PNG (base64). Optional camera position+target, hide_except (only these objects visible), width/height, wireframe. Camera and visibility are restored afterwards.',
+  R({ name: 'render_view', description: 'Render the viewport to a PNG (base64). Optional camera position+target, hide_except (only these objects visible), width/height. Camera and visibility are restored afterwards.',
     params: { position: '[x,y,z]?', target: '[x,y,z]?', hide_except: 'string[]?', width: 'number?', height: 'number?', show_grid: 'bool?', hide_overlays: 'bool?' },
     run: (a, p) => renderView(a, p) });
 
@@ -251,7 +260,7 @@ function renderView(a, p) {
     if (p.position) vp.camera.position.fromArray(p.position);
     if (p.target) f.lookAt(p.target);
     if (p.hide_except?.length) {
-      const keep = new Set(p.hide_except.map((r) => a.sm.resolve(r)).filter(Boolean));
+      const keep = new Set(p.hide_except.map((r) => need(a, r)));
       a.sm.objects.forEach((o) => (o.visible = keep.has(o)));
     }
     if (p.show_grid != null) vp.grid.visible = !!p.show_grid;

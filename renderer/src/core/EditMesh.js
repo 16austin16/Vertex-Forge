@@ -489,6 +489,120 @@ export class EditMesh {
     }
   }
 
+  /**
+   * Merge (dissolve) selected faces: every connected region of selected faces whose
+   * outline is a single closed loop becomes one n-gon. Returns { merged, skipped, faces:Set(new face indices) }.
+   */
+  dissolveFaces(faceSet, { maxAngle = 5, force = false } = {}) {
+    const sel = [...faceSet].filter((fi) => fi >= 0 && fi < this.faces.length);
+    const selSet = new Set(sel);
+    // edge -> faces map (selected only) to find connected regions
+    const ek = (a, b) => (a < b ? a + '_' + b : b + '_' + a);
+    const edgeFaces = new Map();
+    for (const fi of sel) {
+      const f = this.faces[fi];
+      for (let i = 0; i < f.length; i++) {
+        const k = ek(f[i], f[(i + 1) % f.length]);
+        if (!edgeFaces.has(k)) edgeFaces.set(k, []);
+        edgeFaces.get(k).push(fi);
+      }
+    }
+    const seen = new Set(), regions = [];
+    for (const s of sel) {
+      if (seen.has(s)) continue;
+      const comp = [], stack = [s]; seen.add(s);
+      while (stack.length) {
+        const fi = stack.pop(); comp.push(fi);
+        const f = this.faces[fi];
+        for (let i = 0; i < f.length; i++) for (const o of edgeFaces.get(ek(f[i], f[(i + 1) % f.length]))) if (!seen.has(o)) { seen.add(o); stack.push(o); }
+      }
+      regions.push(comp);
+    }
+    const remove = new Set(), added = [];
+    let merged = 0, skipped = 0, nonPlanar = 0;
+    const cosMax = Math.cos(THREE.MathUtils.degToRad(maxAngle));
+    for (const comp of regions) {
+      if (comp.length < 2) continue;
+      if (!force) {
+        // refuse to build bent n-gons: all faces must face (almost) the same way
+        const avg = new THREE.Vector3(), n = new THREE.Vector3();
+        for (const fi of comp) avg.addScaledVector(this.faceNormal(fi, n), this.faceArea(fi) + 1e-12);
+        avg.normalize();
+        if (comp.some((fi) => this.faceNormal(fi, n).dot(avg) < cosMax)) { nonPlanar++; continue; }
+      }
+      // directed boundary edges: edges whose reverse is not in the region
+      const dir = new Set();
+      for (const fi of comp) { const f = this.faces[fi]; for (let i = 0; i < f.length; i++) dir.add(f[i] + '>' + f[(i + 1) % f.length]); }
+      const next = new Map();
+      let ok = true;
+      for (const d of dir) {
+        const [a, b] = d.split('>').map(Number);
+        if (dir.has(b + '>' + a)) continue; // interior edge
+        if (next.has(a)) { ok = false; break; } // pinched outline
+        next.set(a, b);
+      }
+      if (!ok || next.size < 3) { skipped++; continue; }
+      const start = next.keys().next().value;
+      const loop = [start];
+      let cur = next.get(start), guard = 0;
+      while (cur !== start && guard++ < next.size + 1) { loop.push(cur); cur = next.get(cur); }
+      if (cur !== start || loop.length !== next.size) { skipped++; continue; } // holes / several loops
+      // drop collinear points so straight edges stay clean
+      const clean = loop.filter((v, i) => {
+        const p = this.positions[loop[(i - 1 + loop.length) % loop.length]], q = this.positions[v], r = this.positions[loop[(i + 1) % loop.length]];
+        _a.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]); _b.set(r[0] - q[0], r[1] - q[1], r[2] - q[2]);
+        const la = _a.length(), lb = _b.length();
+        return !(la > 1e-9 && lb > 1e-9 && _a.cross(_b).length() / (la * lb) < 1e-5 && _a.dot(_b) > 0 && !this._usedOutside(v, comp));
+      });
+      comp.forEach((fi) => remove.add(fi));
+      added.push(clean.length >= 3 ? clean : loop);
+      merged++;
+    }
+    if (!merged) return { merged, skipped, nonPlanar, faces: new Set() };
+    const nf = [], nuv = [];
+    this.faces.forEach((f, i) => { if (!remove.has(i)) { nf.push(f); nuv.push(this.uvs[i]); } });
+    const first = nf.length;
+    for (const f of added) { nf.push(f); nuv.push(null); }
+    this.faces = nf; this.uvs = nuv;
+    // removeUnusedVerts keeps face order, so the new faces are still at the end
+    this.removeUnusedVerts();
+    return { merged, skipped, nonPlanar, faces: new Set(added.map((_, i) => first + i)) };
+  }
+
+  _usedOutside(v, comp) {
+    const c = new Set(comp);
+    return this.faces.some((f, i) => !c.has(i) && f.includes(v));
+  }
+
+  /** Split selected faces (or all) into triangles. Returns Set of resulting face indices. */
+  triangulateFaces(faceSet = null) {
+    const sel = faceSet || new Set(this.faces.keys());
+    const nf = [], nuv = [], out = new Set();
+    this.faces.forEach((f, fi) => {
+      if (!sel.has(fi) || f.length <= 3) { if (sel.has(fi)) out.add(nf.length); nf.push(f); nuv.push(this.uvs[fi]); return; }
+      const uv = this.uvs[fi];
+      for (const t of this.triangulateCorners(fi)) {
+        out.add(nf.length);
+        nf.push(t.map((c) => f[c]));
+        nuv.push(uv ? t.map((c) => uv[c].slice()) : null);
+      }
+    });
+    this.faces = nf; this.uvs = nuv;
+    return out;
+  }
+
+  /** Copy selected faces into a new EditMesh (vertices compacted). */
+  extractFaces(faceSet) {
+    const remap = new Map(), pos = [], faces = [], uvs = [];
+    for (const fi of [...faceSet].sort((a, b) => a - b)) {
+      faces.push(this.faces[fi].map((v) => { if (!remap.has(v)) { remap.set(v, pos.length); pos.push(this.positions[v].slice()); } return remap.get(v); }));
+      uvs.push(this.uvs[fi] ? this.uvs[fi].map((u) => u.slice()) : null);
+    }
+    const m = new EditMesh(pos, faces, uvs);
+    m.smooth = this.smooth; m.autoSmoothAngle = this.autoSmoothAngle;
+    return m;
+  }
+
   /** Append another mesh (with an optional transform). */
   append(other, m4 = null) {
     const off = this.positions.length;

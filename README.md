@@ -41,7 +41,8 @@ npm start
 | `Q` / `E`, `Space` / `C` | Down / up (in Edit mode, `E` is extrude unless a look button is held) |
 | Hold **mouse wheel** or **right mouse** + drag | Look around |
 | Scroll | Move forward / back (while looking: change fly speed) |
-| `Shift` / `Alt` | Fast / slow |
+| `Shift` / `Left Ctrl` | Fast / slow (or toggle **Slow** on screen) |
+| Right click (no drag) | Context menu: merge faces, extrude, separate, shading … |
 | `Alt` + left drag | Orbit around the last clicked point |
 | `F` | Frame selection |
 | Numpad `7` `1` `3` | Top / front / right view |
@@ -50,13 +51,17 @@ The fly speed, sensitivity, invert-Y, scroll behaviour and level-flight mode are
 
 ## Modelling shortcuts
 
+You don't have to memorise these: every shortcut also has an on-screen button. The action bar at the bottom of the viewport changes with the mode, the quick bar in the menubar has file/undo buttons, and the view buttons are top-right. Each button shows its hotkey.
+
+
 | Key | Action |
 |---|---|
 | Click / Shift+click / drag | Select / toggle / box select |
 | `G` `R` `T` `V` | Move / rotate / scale gizmo / select only (hold `Ctrl` while dragging to snap) |
 | `Tab` | Toggle Edit mode |
 | `1` `2` `3` | Vertex / edge / face (Edit mode) |
-| `E` `I` `Shift+F` `M` | Extrude / inset / fill / merge |
+| `E` `I` `Shift+F` `M` | Extrude / inset / fill / merge vertices |
+| `Alt+M` `Ctrl+T` `P` | Merge faces / triangulate / separate to new object |
 | `X` / `Del` | Delete |
 | `Ctrl+D` / `Ctrl+J` | Duplicate / join |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |

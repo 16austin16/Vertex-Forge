@@ -190,14 +190,16 @@ command('set_shading', 'Flat or smooth shading, with optional auto-smooth angle 
 
 // ----- mesh editing
 command('mesh_edit',
-  'Structured mesh operation on face/vertex indices (no edit mode needed). op: extrude(faces, distance) | inset(faces, amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces? — all if omitted) | flip(faces? — all if omitted) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts — creates a face) | merge(verts) | translate(verts, offset). Use find_faces / get_mesh_data to get indices. Indices may change after topology edits.',
+  'Structured mesh operation on face/vertex indices (no edit mode needed). op: extrude(faces, distance) | inset(faces, amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces? — all if omitted) | flip(faces? — all if omitted) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts — creates a face) | merge(verts) | translate(verts, offset) | merge_faces(faces — dissolve connected faces into one n-gon) | triangulate(faces? — all if omitted) | separate(faces → new object). Use find_faces / get_mesh_data to get indices. Indices may change after topology edits.',
   {
     object: ObjRef,
-    op: z.enum(['extrude', 'inset', 'delete_faces', 'delete_verts', 'subdivide', 'flip', 'recalc_normals', 'merge_by_distance', 'fill', 'merge', 'translate']),
+    op: z.enum(['extrude', 'inset', 'delete_faces', 'delete_verts', 'subdivide', 'flip', 'recalc_normals', 'merge_by_distance', 'fill', 'merge', 'translate', 'merge_faces', 'triangulate', 'separate']),
     faces: z.array(z.number().int()).optional(),
     verts: z.array(z.number().int()).optional(),
     distance: z.number().optional().describe('extrude distance (default 1) / merge distance (default 0.0001)'),
     amount: z.number().optional().describe('inset amount (default 0.2)'),
+    force: z.boolean().optional().describe('merge_faces: allow merging faces that are not flat'),
+    max_angle: z.number().optional().describe('merge_faces: max normal deviation in degrees (default 5)'),
     offset: Vec3('[x,y,z] local-space offset for translate').optional(),
   });
 command('find_faces',
