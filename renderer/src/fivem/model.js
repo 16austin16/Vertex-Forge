@@ -11,7 +11,7 @@
  */
 /**
  * @typedef {Object} FivemObjectData
- * @property {'drawable'|'collision'|'room'|'portal'|'entity'|'lod'} type
+ * @property {'drawable'|'collision'|'room'|'portal'|'entity'|'lod'|'exterior'|'exterior_col'} type
  * @property {string} [room]                 room object name this drawable/entity belongs to
  * @property {'default'|'decal'|'decal_dirt'|'glass_env'|'emissivenight'|'terrain_cb_w_4lyr'} [shader]
  * @property {number} [emissiveMultiplier]   for emissivenight
@@ -44,9 +44,10 @@
  * @property {string[]} itypDeps      extra ityp dependencies for _manifest.ymf
  */
 
-export const FIVEM_TYPES = ['drawable', 'collision', 'room', 'portal', 'entity', 'lod'];
+// exterior / exterior_col: the outside shell of an MLO (own ytyp + ymap + world-space ybn), see exportResource.js
+export const FIVEM_TYPES = ['drawable', 'collision', 'room', 'portal', 'entity', 'lod', 'exterior', 'exterior_col'];
 /** Types that are editor helpers and never go into generic OBJ/GLB exports. */
-export const HELPER_TYPES = ['room', 'portal', 'collision', 'entity'];
+export const HELPER_TYPES = ['room', 'portal', 'collision', 'entity', 'exterior_col'];
 export const LOD_LEVELS = ['HIGH', 'MED', 'LOW', 'VLOW'];
 
 /** GTA V collision (bounds) material names. */

@@ -9,6 +9,7 @@ const DEFAULTS = {
   flyMode: 'free',          // 'free' (fly where you look) | 'horizontal'
   smoothing: true,
   gridSize: 1,              // snap / grid cell (m)
+  gridHeight: 0,            // height (Y) of the floor grid / ground plane for placing objects
   rotateSnap: 15,           // degrees
   showGrid: true,
   showWireframe: false,

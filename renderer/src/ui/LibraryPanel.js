@@ -507,7 +507,7 @@ export class LibraryPanel {
       vp.raycaster.setFromCamera(vp.ndc(e), vp.camera);
       const hit = vp.raycaster.intersectObjects(a.sm.objects.filter((o) => o.visible), false)[0];
       let p = hit?.point;
-      if (!p) p = vp.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      if (!p) p = vp.raycaster.ray.intersectPlane(vp.groundPlane(), new THREE.Vector3());
       if (!p) p = a.library.defaultDropPoint();
       const g = a.settings.get('gridSize');
       if (e.ctrlKey) { p.x = Math.round(p.x / g) * g; p.z = Math.round(p.z / g) * g; }

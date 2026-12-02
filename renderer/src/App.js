@@ -80,10 +80,10 @@ export class App {
       const f = vp.fly.forward();
       const p = vp.camera.position.clone().addScaledVector(f, 6);
       const ray = new THREE.Ray(vp.camera.position, f);
-      const hit = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      const hit = ray.intersectPlane(vp.groundPlane(), new THREE.Vector3());
       if (hit && hit.distanceTo(vp.camera.position) < 40) p.copy(hit);
       const bb = em.boundingBox();
-      p.y = Math.max(p.y, -bb.min.y);
+      p.y = Math.max(p.y, (+this.settings.get('gridHeight') || 0) - bb.min.y);
       const g = this.settings.get('gridSize');
       position = [Math.round(p.x / g) * g, p.y, Math.round(p.z / g) * g];
     }
@@ -319,6 +319,18 @@ export class App {
     this.viewport.fly.frame(box);
   }
 
+  /** Move the floor grid to the bottom of the selection (or all visible objects). */
+  gridToSelection() {
+    const objs = this.sm.selection.length ? this.sm.selection : this.sm.objects.filter((o) => o.visible);
+    if (!objs.length) { this.settings.set('gridHeight', 0); return 0; }
+    const box = new THREE.Box3();
+    objs.forEach((o) => box.expandByObject(o));
+    const y = Math.round(box.min.y * 1000) / 1000;
+    this.settings.set('gridHeight', y);
+    this.toast(`Grid moved to height ${y} m`);
+    return y;
+  }
+
   // ---------- keyboard ----------
   _wireKeys() {
     window.addEventListener('keydown', (e) => {
@@ -398,6 +410,7 @@ export class App {
     if (!p) return null;
     const data = this.sm.serialize();
     data.camera = this.viewport.fly.getPose();
+    data.gridHeight = +this.settings.get('gridHeight') || 0;
     data.extensions = this.extensions.serialize();
     await this.native.writeFile(p, JSON.stringify(data));
     this.filePath = p;
@@ -414,6 +427,7 @@ export class App {
     if (this.mode === 'edit') this.setMode('object');
     this.sm.deserialize(data);
     if (data.camera) this.viewport.fly.setPose(data.camera.position, data.camera.yaw, data.camera.pitch);
+    this.settings.set('gridHeight', +data.gridHeight || 0);
     this.extensions.deserialize(data.extensions || {});
     this.filePath = p;
     this.sm.history.reset();

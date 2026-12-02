@@ -267,9 +267,9 @@ export function registerFivemCommands(app) {
   R({
     name: 'fivem_make_collision',
     description: 'Make a collision copy (world space, type collision) of source objects; holes/openings are kept because the real geometry is copied. join (default true) merges all sources into one object. material default CONCRETE.',
-    params: { objects: 'string[]', material: 'string?', name: 'string?', join: 'bool?', weld: 'number? (default 0.001)' },
+    params: { objects: 'string[]', material: 'string?', name: 'string?', join: 'bool?', weld: 'number? (default 0.001)', exterior: 'bool? (exterior_col: world-space static collision for the outside shell)' },
     run: (a, p) => {
-      const src = list(p.objects).map((r) => need(a, r)).filter((o) => ['drawable', 'lod', 'collision'].includes(fivemType(o)) || !getFivem(o));
+      const src = list(p.objects).map((r) => need(a, r)).filter((o) => ['drawable', 'lod', 'collision', 'exterior', 'exterior_col'].includes(fivemType(o)) || !getFivem(o));
       if (!src.length) throw new Error('no drawable source objects');
       const material = normMaterial(p.material) || 'CONCRETE';
       const groups = p.join === false ? src.map((o) => [o]) : [src];
@@ -283,7 +283,8 @@ export function registerFivemCommands(app) {
         em.positions.forEach((q) => { q[0] -= centre.x; q[1] -= centre.y; q[2] -= centre.z; });
         const base = p.name || (g.length === 1 ? g[0].name + '_col' : `${sceneData(a).prefix}_col`);
         const room = getFivem(g[0])?.room;
-        const o = a.sm.addMesh(em, { name: base, position: centre.toArray(), props: { fivem: { type: 'collision', collisionMaterial: material, ...(room ? { room } : {}) } } });
+        const ctype = p.exterior || g.every((x) => fivemType(x) === 'exterior') ? 'exterior_col' : 'collision';
+        const o = a.sm.addMesh(em, { name: base, position: centre.toArray(), props: { fivem: { type: ctype, collisionMaterial: material, ...(room && ctype === 'collision' ? { room } : {}) } } });
         applyStyle(a, o);
         made.push(o);
       }
@@ -294,6 +295,65 @@ export function registerFivemCommands(app) {
         const tris = o.userData.vf.editMesh.triangleCount();
         return { ...gtaInfo(a, o), warning: tris > 4000 ? `${tris} tris is heavy for collision (budget ~4000); simplify with fivem_generate_lod on a copy or rebuild with boxes` : null };
       });
+    },
+  });
+
+  R({
+    name: 'fivem_make_exterior_shell',
+    description: 'Build the MLO exterior shell: copy every face of the source objects (default: all drawables) whose front side points out of all rooms (outer walls, roof) into one "exterior" object, pushed `offset` m outward (default 0.002). Exported as a normal map (own ytyp/ymap) so the building is visible from outside. include_bottom adds downward faces; collision:true also makes an exterior_col copy.',
+    params: { objects: 'string[]?', offset: 'number?', include_bottom: 'bool?', name: 'string?', collision: 'bool?' },
+    run: (a, p) => {
+      const roomsW = a.sm.objects.filter((o) => fivemType(o) === 'room').map((r) => new THREE.Box3().setFromObject(r).expandByScalar(0.01));
+      if (!roomsW.length) throw new Error('no rooms: create the MLO rooms first (the shell is every face pointing out of them)');
+      const src = p.objects ? list(p.objects).map((r) => need(a, r)) : a.sm.objects.filter((o) => o.visible && fivemType(o) === 'drawable');
+      if (!src.length) throw new Error('no source drawables');
+      const off = p.offset ?? 0.002;
+      const shell = new EditMesh();
+      const mats = [];
+      const n = new THREE.Vector3(), c = new THREE.Vector3(), front = new THREE.Vector3();
+      let faces = 0, used = 0;
+      for (const o of src) {
+        o.updateMatrixWorld();
+        const em = o.userData.vf.editMesh;
+        const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+        const pick = new Set();
+        em.faces.forEach((_, fi) => {
+          em.faceNormal(fi, n).applyMatrix3(nm).normalize();
+          if (!p.include_bottom && n.y < -0.7) return;
+          em.faceCenter(fi, c).applyMatrix4(o.matrixWorld);
+          front.copy(c).addScaledVector(n, 0.1);
+          if (!roomsW.some((b) => b.containsPoint(front))) pick.add(fi);
+        });
+        if (!pick.size) continue;
+        used++; faces += pick.size;
+        const part = em.extractFaces(pick);
+        // keep this object's material slots (re-using identical ones)
+        const remap = o.userData.vf.mats.map((m) => { const i = mats.findIndex((x) => JSON.stringify(x) === JSON.stringify(m)); if (i >= 0) return i; mats.push(structuredClone(m)); return mats.length - 1; });
+        part.faceMat = part.faceMat.map((s) => remap[s] ?? 0);
+        shell.append(part, o.matrixWorld);
+      }
+      if (!faces) throw new Error('no outward-facing faces found (are the rooms around the walls?)');
+      // push outward along the averaged normals so the shell never z-fights the interior's outer faces
+      if (off) {
+        const acc = shell.positions.map(() => new THREE.Vector3());
+        shell.faces.forEach((f, fi) => { shell.faceNormal(fi, n); f.forEach((v) => acc[v].add(n)); });
+        shell.positions = shell.positions.map((q, i) => { const d = acc[i].lengthSq() ? acc[i].normalize() : acc[i]; return [q[0] + d.x * off, q[1] + d.y * off, q[2] + d.z * off]; });
+      }
+      const centre = shell.boundingBox().getCenter(new THREE.Vector3());
+      shell.positions.forEach((q) => { q[0] -= centre.x; q[1] -= centre.y; q[2] -= centre.z; });
+      const name = p.name || `${sceneData(a).prefix}_ext`;
+      const o = a.sm.addMesh(shell, { name, position: centre.toArray(), mats: mats.length ? mats : undefined, props: { fivem: { type: 'exterior' } } });
+      let col = null;
+      if (p.collision) {
+        const cm = shell.clone();
+        cm.uvs = cm.faces.map(() => null);
+        col = a.sm.addMesh(cm, { name: name + '_col', position: centre.toArray(), props: { fivem: { type: 'exterior_col', collisionMaterial: 'CONCRETE' } } });
+        applyStyle(a, col);
+      }
+      refreshStyles(a);
+      a.sm.select([o]);
+      a.commit('Exterior shell');
+      return { name: o.name, faces, sources: used, collision: col?.name || null };
     },
   });
 

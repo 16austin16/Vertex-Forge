@@ -65,7 +65,7 @@ export async function run(app, name, params = {}, okMsg = null) {
   }
 }
 
-const BADGE = { room: 'ROOM', portal: 'PORTAL', collision: 'COL', entity: 'ENT', lod: 'LOD' };
+const BADGE = { room: 'ROOM', portal: 'PORTAL', collision: 'COL', entity: 'ENT', lod: 'LOD', exterior: 'EXT', exterior_col: 'EXT COL' };
 export const badgeFor = (obj) => BADGE[getFivem(obj)?.type] || null;
 
 // ───────── panel ─────────
@@ -91,7 +91,12 @@ function objectSection(app, o, sel) {
   const roomNames = rooms(app).map((r) => r.name);
   const roomSel = () => row('Room', select([['', '(none / auto)'], ...roomNames], f.room || '', (v) => setType({ room: v || null })));
 
-  if (type === 'drawable' || type === 'lod') {
+  if (type === 'exterior') {
+    s.append(hint('Exterior shell: rendered from outside the building (interior rooms only draw through portals). Exported to its own ytyp/ymap, placed with the MLO origin and heading.'));
+    s.append(row('Shader', select(Object.keys(SHADER_PRESETS), f.shader || 'default', (v) => setType({ shader: v }))));
+    s.append(row('LOD dist', input(f.lodDist ?? '', (v) => setType({ lod_dist: v }), 'number', { step: 5, placeholder: 'auto' })));
+    s.append(budgetRow(tris, BUDGETS.drawableTris));
+  } else if (type === 'drawable' || type === 'lod') {
     s.append(row('Shader', select(Object.keys(SHADER_PRESETS), f.shader || 'default', (v) => setType({ shader: v }))));
     if (f.shader === 'emissivenight') s.append(row('Emissive ×', input(f.emissiveMultiplier ?? 1, (v) => setType({ emissive_multiplier: v }), 'number', { step: 0.1 })));
     if (f.shader) s.append(hint(SHADER_PRESETS[f.shader]?.description || ''));
@@ -102,7 +107,8 @@ function objectSection(app, o, sel) {
       s.append(row('LOD of', h('span', { class: 'grow' }, f.lodOf || '?')));
     }
     s.append(budgetRow(tris, BUDGETS.drawableTris));
-  } else if (type === 'collision') {
+  } else if (type === 'collision' || type === 'exterior_col') {
+    if (type === 'exterior_col') s.append(hint('Exterior collision: static world-space .ybn for outside parts (steps, ledges, roof edges). Interior walls already collide through the MLO collision.'));
     s.append(row('Material', select(COLLISION_MATERIALS, f.collisionMaterial || 'DEFAULT', (v) => run(app, 'fivem_set_collision_material', { object: o.name, material: v }))));
     const nFace = Object.keys(f.faceCollisionMaterials || {}).length;
     if (nFace) {
@@ -179,6 +185,7 @@ function toolsSection(app, sel) {
     tipped("Turns the selected 4-corner face/object into a portal between two rooms (or a room and the outside). The winding is checked and fixed so the portal faces the right way.", btn('Portal from quad', needSel(() => portalFromQuadDialog(app, app.sm.active)))),
     tipped("Places a prop marker (e.g. prop_chair_01a) with archetype name, heading and flags. Can snap to the ground. Static furniture uses flags 1572896, doors must be 0.", btn('Place entity…', () => placeEntityDialog(app))),
     tipped("Builds a solid wall from start/end, height and thickness, with rectangular holes for doors and windows. All quads, no T-junctions, with world-aligned UVs.", btn('Wall with openings…', () => wallDialog(app))),
+    tipped("Builds the outside shell of the MLO: copies every face that faces out of the rooms (outer walls, roof) from the selected objects, or all MLO drawables, into one 'exterior' object 2 mm outward. It's exported as a normal map so the building looks solid from the street.", btn('Exterior shell from rooms', () => run(app, 'fivem_make_exterior_shell', { objects: names.length ? names : undefined }, (r) => `Exterior shell "${r.name}": ${r.faces} faces from ${r.sources} object(s)`))),
     tipped("Creates simplified copies of the selected object (MED / LOW / VLOW detail) for distance rendering. They are hidden by default and folded into the same .ydr on export.", btn('Generate LODs', needSel(() => lodDialog(app, app.sm.active)))),
     tipped("Scans the selected object for problems that show up in game: open edges, T-junction cracks, flipped faces, degenerate triangles, duplicate vertices and z-fighting. Results use GTA coordinates.", btn('Check mesh (GTA)', needSel(() => checkMeshDialog(app, app.sm.active)))),
     tipped("Finds faces that overlap another face on the same plane (flickering in game) and pushes the smaller one out by 2 mm along its normal.", btn('Nudge z-fighting', needSel(() => run(app, 'nudge_coplanar', { object: app.sm.active.name }, (r) => `Moved ${r.moved_faces} faces (${r.pairs} coplanar pairs)`)))),

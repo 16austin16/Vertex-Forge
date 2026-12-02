@@ -85,21 +85,28 @@ export class Viewport {
     axes.geometry.setAttribute('color', new THREE.Float32BufferAttribute([0.85, 0.25, 0.3, 0.85, 0.25, 0.3, 0.3, 0.5, 0.95, 0.3, 0.5, 0.95], 3));
     axes.position.y = 0.0005;
     axes.frustumCulled = false;
+    this.gridAxes = axes;
     this.grid.add(this.gridMove, axes);
     this.grid.renderOrder = -1;
     this.scene.add(this.grid);
     this.grid.visible = this.app.settings.get('showGrid');
     this.app.settings.on('change:showGrid', (v) => { this.grid.visible = v; this.requestRender(); });
+    this.app.settings.on('change:gridHeight', () => this.requestRender());
   }
+
+  /** Ground plane at the grid height (for placing objects). */
+  groundPlane() { return new THREE.Plane(new THREE.Vector3(0, 1, 0), -(+this.app.settings.get('gridHeight') || 0)); }
 
   /** Keep the grid under the camera; cell size 1 m near the ground, 10 m / 100 m … higher up. */
   _updateGrid() {
     const c = this.camera.position;
-    const h = Math.abs(c.y);
+    const gy = +this.app.settings.get('gridHeight') || 0;
+    const h = Math.abs(c.y - gy);
     const scale = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, h / 25)))));
     const step = 10 * scale; // major cell
     this.gridMove.scale.setScalar(scale);
-    this.gridMove.position.set(Math.round(c.x / step) * step, 0, Math.round(c.z / step) * step);
+    this.gridMove.position.set(Math.round(c.x / step) * step, gy, Math.round(c.z / step) * step);
+    this.gridAxes.position.y = gy + 0.0005;
   }
 
   _setupResize() {

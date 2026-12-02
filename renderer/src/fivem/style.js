@@ -8,6 +8,7 @@ export const STYLE = {
   room: { color: '#4aa3ff', opacity: 0.12, doubleSided: false, roughness: 1, metalness: 0 },
   portal: { color: '#00e5ff', opacity: 0.4, doubleSided: true, roughness: 1, metalness: 0 },
   collision: { color: '#ff9a2e', opacity: 0.35, doubleSided: false, roughness: 1, metalness: 0 },
+  exterior_col: { color: '#7ed957', opacity: 0.35, doubleSided: false, roughness: 1, metalness: 0 },
   entity: { color: '#e040fb', opacity: 0.85, doubleSided: false, roughness: 0.5, metalness: 0 },
 };
 const STYLE_KEYS = ['color', 'opacity', 'doubleSided', 'roughness', 'metalness'];
@@ -46,9 +47,9 @@ export function refreshStyles(app) {
       // back faces only: rooms never block clicks on the geometry inside them
       if (m.side !== THREE.BackSide || m.depthWrite) { m.side = THREE.BackSide; m.depthWrite = false; m.needsUpdate = true; changed = true; }
       if (o.renderOrder !== 2) { o.renderOrder = 2; o.castShadow = o.receiveShadow = false; changed = true; }
-    } else if (t === 'portal' || t === 'collision') {
+    } else if (t === 'portal' || t === 'collision' || t === 'exterior_col') {
       if (m.depthWrite) { m.depthWrite = false; m.needsUpdate = true; changed = true; }
-      if (t === 'collision' && m.polygonOffsetFactor !== -1) { m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; m.needsUpdate = true; changed = true; }
+      if ((t === 'collision' || t === 'exterior_col') && m.polygonOffsetFactor !== -1) { m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; m.needsUpdate = true; changed = true; }
       if (o.renderOrder !== 3) { o.renderOrder = 3; o.castShadow = o.receiveShadow = false; changed = true; }
     }
     }

@@ -117,10 +117,10 @@ export class AssetLibrary extends Events {
     const rc = new THREE.Raycaster(vp.camera.position.clone(), f);
     const hit = rc.intersectObjects(this.app.sm.objects.filter((o) => o.visible), false)[0];
     if (hit && hit.distance < 60) return hit.point;
-    const g = new THREE.Ray(vp.camera.position, f).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const g = new THREE.Ray(vp.camera.position, f).intersectPlane(vp.groundPlane(), new THREE.Vector3());
     if (g && g.distanceTo(vp.camera.position) < 60) return g;
     const p = vp.camera.position.clone().addScaledVector(f, 6);
-    p.y = Math.max(0, p.y);
+    p.y = Math.max(+this.app.settings.get('gridHeight') || 0, p.y);
     return p;
   }
 

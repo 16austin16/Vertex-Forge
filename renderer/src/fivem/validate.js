@@ -30,9 +30,9 @@ export function objectIssues(app, o) {
   const type = f?.type || 'drawable';
   const tris = o.userData.vf.editMesh.triangleCount();
   if (!FIVEM_TYPES.includes(type)) add('error', 'bad_type', `unknown FiveM type "${type}"`);
-  const exported = ['drawable', 'collision', 'lod', 'room', 'portal'].includes(type);
+  const exported = ['drawable', 'collision', 'lod', 'room', 'portal', 'exterior', 'exterior_col'].includes(type);
   if (exported && o.visible !== false) {
-    const np = nameProblems(o.name, type === 'drawable' || type === 'collision' || type === 'lod' ? sd.prefix : '');
+    const np = nameProblems(o.name, ['drawable', 'collision', 'lod', 'exterior', 'exterior_col'].includes(type) ? sd.prefix : '');
     if (np.length) add('warn', 'name', `name "${o.name}" ${np.join(', ')} → suggest "${fixName(o.name, type === 'room' || type === 'portal' ? '' : sd.prefix)}"`);
   }
   if (type === 'drawable' && tris > BUDGETS.drawableTris) add('warn', 'poly_budget', `${tris} tris > ${BUDGETS.drawableTris} drawable budget (split it or add LODs)`);

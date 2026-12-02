@@ -56,7 +56,7 @@ export default {
   menu(app) {
     return [
       { label: 'Set Type', submenu: [
-        ...['drawable', 'collision', 'room', 'portal', 'entity', 'lod'].map((t) => ({ label: t[0].toUpperCase() + t.slice(1), action: needSel(app, () => run(app, 'fivem_set_type', { objects: sel(app), type: t })) })),
+        ...['drawable', 'collision', 'room', 'portal', 'entity', 'lod', 'exterior', 'exterior_col'].map((t) => ({ label: t[0].toUpperCase() + t.slice(1), action: needSel(app, () => run(app, 'fivem_set_type', { objects: sel(app), type: t })) })),
         { separator: true },
         { label: 'Clear FiveM data', action: needSel(app, () => run(app, 'fivem_clear', { objects: sel(app) })) },
       ] },
@@ -74,6 +74,7 @@ export default {
         ...COMMON_MATERIALS.filter((m) => COLLISION_MATERIALS.includes(m)).map((m) => ({ label: m, action: needSel(app, () => Promise.all(sel(app).map((o) => run(app, 'fivem_set_collision_material', { object: o, material: m }))).then(() => app.toast(`Material ${m}`, 'ok'))) })),
       ] },
       { label: 'Generate LODs…', action: needSel(app, () => lodDialog(app, app.sm.active)) },
+      { label: 'Exterior Shell from Rooms', action: () => run(app, 'fivem_make_exterior_shell', { objects: sel(app).length ? sel(app) : undefined }, (r) => `Exterior shell "${r.name}": ${r.faces} faces`) },
       { separator: true },
       { label: 'Check Mesh (GTA coords)…', action: needSel(app, () => checkMeshDialog(app, app.sm.active)) },
       { label: 'Nudge Z-fighting Faces', action: needSel(app, () => run(app, 'nudge_coplanar', { object: app.sm.active.name }, (r) => `Moved ${r.moved_faces} faces (${r.pairs} pairs)`)) },
@@ -81,7 +82,8 @@ export default {
       { label: 'Snap Boundary to Neighbours', action: needSel(app, () => run(app, 'snap_boundary', { object: app.sm.active.name }, (r) => `Snapped ${r.snapped_to_vertex}, split ${r.split_edges}, projected ${r.projected_to_edge}`)) },
       { separator: true },
       { label: 'Show/Hide Rooms & Portals', action: () => toggleVisible(app, ['room', 'portal']) },
-      { label: 'Show/Hide Collision', action: () => toggleVisible(app, ['collision']) },
+      { label: 'Show/Hide Collision', action: () => toggleVisible(app, ['collision', 'exterior_col']) },
+      { label: 'Show/Hide Exterior Shell', action: () => toggleVisible(app, ['exterior']) },
       { label: 'Show/Hide Entity Markers', action: () => toggleVisible(app, ['entity']) },
       { label: 'Show/Hide LODs', action: () => toggleVisible(app, ['lod']) },
       { separator: true },

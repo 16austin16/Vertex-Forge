@@ -48,6 +48,7 @@ npm start
 | Right click (no drag) | Context menu: merge faces, extrude, separate, shading … |
 | `Alt` + left drag | Orbit around the last clicked point |
 | `F` | Frame selection |
+| **Grid ↥ Selection** / View → Grid Height | Move the floor grid up to your model, e.g. when building at real GTA coordinates. The grid always follows the camera. |
 | Numpad `7` `1` `3` | Top / front / right view |
 
 The fly speed, sensitivity, invert-Y, scroll behaviour and level-flight mode are in **File → Settings**.
@@ -78,6 +79,7 @@ Turn it on with the **FiveM Mode** toggle in the top-right corner. It adds a **F
 - **Object types:** drawable, collision (per-face materials such as CONCRETE or METAL_SOLID_SMALL), room, portal, entity (prop marker with archetype and flags) and LOD.
 - **MLO tools:** rooms fitted to geometry, portals with automatic winding checks, entity placement with snap-to-ground, walls with door/window openings, collision from selection, LOD generation.
 - **Mesh checks:** open edges, T-junctions, flipped normals, degenerate faces, duplicate vertices and z-fighting (coplanar overlaps), reported with coordinates. Includes a one-click z-fighting nudge and terrain seam snapping.
+- **Exterior shell:** in-game, interior rooms only draw through portals, so from outside a building looks broken without a shell. **Exterior shell from rooms** copies every outward-facing face (outer walls, roof) into an `exterior` object. It's exported as its own normal map (`<prefix>_ext` ytyp + ymap) placed with the MLO origin and heading, and `exterior_col` objects become its world-space collision.
 - **Validation:** poly budgets, naming (lowercase plus resource prefix) and missing exit portals.
 - **Export Resource:** writes **binary** `.ydr` / `.ybn` / `.ytyp` / `.ymap` files that FiveM streams directly, using the bundled CodeWalker-based converter (`tools/gta-textures`, built by GitHub Actions; install it via Settings → GTA tools). Without the converter it writes CodeWalker XML (`.ydr.xml`, `.ybn.xml`, `.ytyp.xml`, `.ymap.xml`, `_manifest.ymf.xml`) plus `fxmanifest.lua` (with `this_is_a_map`), Z-up and relative to the MLO origin. Convert the XML to binary in CodeWalker; the generated `README.txt` lists the steps. Textures are written as PNGs with `.ytd.xml` stubs, which need converting to DDS.
 

@@ -186,7 +186,12 @@ export async function collectFiveMResource(app, opts = {}) {
   };
 
   // ---------- drawables (+ in-drawable LODs) ----------
-  const drawObjs = byType('drawable');
+  // Exterior shell (MLO mode): drawables + collision that render/collide from outside, in their own
+  // non-interior ytyp + ymap + world-space static ybn. In plain-map mode they are ordinary drawables.
+  const extObjs = isMlo ? byType('exterior') : [];
+  const extColObjs = isMlo ? byType('exterior_col') : [];
+  const extArchetypes = [], extEntities = [];
+  const drawObjs = [...byType('drawable'), ...(isMlo ? [] : byType('exterior'))];
   const lodObjs = byType('lod');
   const lodsByTarget = new Map();
   const extraDraw = [];
@@ -279,7 +284,7 @@ export async function collectFiveMResource(app, opts = {}) {
     const f = getF(ob);
     const room = isMlo ? roomOf(f.room, null) : 0;
     // inside an MLO everything gets the interior ambient (0,140,0) unless it is explicitly placed in limbo/exterior
-    const explicitlyOutside = f.room && isExterior(f.room);
+    const explicitlyOutside = (f.room && isExterior(f.room)) || typeOf(ob) === 'exterior';
     const defaultColour0 = isMlo && (room > 0 || !explicitlyOutside) ? o.interiorColour0 : o.exteriorColour0;
     const em = buildExportMesh(ob, { ...meshOpts, defaultColour0 });
     const mats = Array.isArray(em.mats) && em.mats.length ? em.mats : [em.mat || {}];
@@ -302,8 +307,9 @@ export async function collectFiveMResource(app, opts = {}) {
     return { meshes, tris: em.indices.length / 3, room, defaultColour0 };
   };
 
-  for (const ob of [...drawObjs, ...extraDraw]) {
+  for (const ob of [...drawObjs, ...extraDraw, ...extObjs]) {
     const f = getF(ob);
+    const isExt = extObjs.includes(ob);
     const name = assetName(ob.name);
     const state = { list: [], byKey: new Map(), embedded: new Map(), vanillaYtds: [] };
     const hi = await prepMesh(ob, name, state);
@@ -344,16 +350,16 @@ export async function collectFiveMResource(app, opts = {}) {
     }
     const radius = ydr.sphere.radius;
     const lodD = Number(f.lodDist ?? Math.max(150, Math.ceil(radius * 3)));
-    archetypes.push({
+    (isExt ? extArchetypes : archetypes).push({
       name, lodDist: lodD, flags: f.archetypeFlags ?? 0, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max,
       bsCentre: ydr.sphere.center, bsRadius: radius, hdTextureDist: Math.min(lodD, 100),
       textureDictionary: txd, assetName: name,
     });
-    drawEntities.push({ archetypeName: name, obj: ob, room: hi.room, roomName: f.room, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max, lodDist: lodD, flags: f.flags ?? STATIC_FLAGS });
+    (isExt ? extEntities : drawEntities).push({ archetypeName: name, obj: ob, room: hi.room, roomName: f.room, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max, lodDist: lodD, flags: f.flags ?? STATIC_FLAGS });
   }
 
   // ---------- collision ----------
-  const colObjs = byType('collision');
+  const colObjs = [...byType('collision'), ...(isMlo ? [] : byType('exterior_col'))];
   let collisionInfo = null;
   if (colObjs.length) {
     const offset = colSpace === 'local' ? [0, 0, 0] : originGta;
@@ -461,6 +467,41 @@ export async function collectFiveMResource(app, opts = {}) {
     add(`stream/${ymapName}.ymap.xml`, ymapRes.xml);
   }
 
+  // ---------- exterior shell (MLO) ----------
+  let exterior = null;
+  if (isMlo && (extArchetypes.length || extColObjs.length)) {
+    const extName = sanitizeName(o.exteriorName || `${prefix}_ext`);
+    exterior = { ytyp: extArchetypes.length ? extName : null, ymap: extArchetypes.length ? extName : null, collision: null, drawables: extArchetypes.length };
+    if (extArchetypes.length) {
+      add(`stream/${extName}.ytyp.xml`, buildYtyp({ name: extName, archetypes: extArchetypes }).xml);
+      // same origin + heading as the MLO instance, so the shell lines up with the interior
+      const ents = extEntities.map((d) => ({ archetypeName: d.archetypeName, position: originGta, rotation: mloRotation, flags: d.flags, lodDist: d.lodDist, bbMin: d.bbMin, bbMax: d.bbMax }));
+      add(`stream/${extName}.ymap.xml`, buildYmap({ name: extName, entities: ents }).xml);
+    }
+    if (extColObjs.length) {
+      // static .ybn files are world space: rotate local geometry by the MLO heading, then move to the origin
+      const q = new THREE.Quaternion(mloRotation[1], mloRotation[2], mloRotation[3], mloRotation[0]);
+      const v = new THREE.Vector3();
+      const meshes = extColObjs.map((c) => {
+        const m = collisionMeshFor(c, originGta, [0, 0, 0]);
+        for (let i = 0; i < m.positions.length; i += 3) {
+          v.set(m.positions[i], m.positions[i + 1], m.positions[i + 2]).applyQuaternion(q);
+          m.positions[i] = v.x + originGta[0]; m.positions[i + 1] = v.y + originGta[1]; m.positions[i + 2] = v.z + originGta[2];
+        }
+        m.roomId = 0;
+        return m;
+      });
+      const extCol = sanitizeName(`${extName}_col`);
+      const ybn = buildYbn({ name: extCol, meshes });
+      warnings.push(...ybn.warnings);
+      add(`stream/${extCol}.ybn.xml`, ybn.xml);
+      exterior.collision = extCol;
+    }
+    notes.push(`Exterior shell: ${exterior.drawables} drawable(s) in ${exterior.ymap || '-'}.ymap / ${exterior.ytyp || '-'}.ytyp${exterior.collision ? `, collision ${exterior.collision}.ybn (world space)` : ''}. It renders from outside, where interior rooms are culled.`);
+  } else if (isMlo) {
+    warnings.push('MLO has no exterior shell: from outside the building, walls are only drawn through portals. Use FiveM → Exterior shell from rooms, or tag outside geometry as "exterior".');
+  }
+
   const writeYmf = o.writeYmf ?? isMlo;
   if (writeYmf) {
     add('stream/_manifest.ymf.pso.xml', buildYmfXml({
@@ -472,12 +513,13 @@ export async function collectFiveMResource(app, opts = {}) {
   }
 
   // Interior ytyps must load only via _manifest.ymf: force-loading one with DLC_ITYP_REQUEST crashes the game.
-  add('fxmanifest.lua', buildFxmanifest({ description: `${prefix} ${isMlo ? 'MLO' : 'map'} (Vertex Forge export)`, ytyps: isMlo ? [] : [ytypName] }));
+  add('fxmanifest.lua', buildFxmanifest({ description: `${prefix} ${isMlo ? 'MLO' : 'map'} (Vertex Forge export)`, ytyps: isMlo ? (exterior?.ytyp ? [exterior.ytyp] : []) : [ytypName] }));
 
   const report = {
     mode: isMlo ? 'mlo' : 'map',
     textureMode: o.includeTextures ? o.textureMode : 'none',
     prefix, originGta, ytyp: ytypName, ymap: ymapName, mlo: isMlo ? mloName : null,
+    exterior,
     mloEntityRotations: o.mloEntityRotations === 'raw' ? 'raw' : 'inverted',
     counts: {
       drawables: archetypes.length, lods: lodObjs.length, collisionObjects: colObjs.length,
