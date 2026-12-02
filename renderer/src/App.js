@@ -10,6 +10,7 @@ import { isTyping } from './viewport/FlyCamera.js';
 import { EditMode } from './edit/EditMode.js';
 import { exportObjects, EXPORT_FORMATS } from './io/exporters.js';
 import { importFile } from './io/importers.js';
+import { importGtaXml, isGtaXml } from './io/gtaXmlImport.js';
 import { CommandRegistry } from './api/commands.js';
 import { registerCoreCommands } from './api/coreCommands.js';
 import { startRpc } from './api/rpc.js';
@@ -443,17 +444,39 @@ export class App {
   }
 
   async importDialog() {
-    const p = (await this.native.openDialog({ title: 'Import', filters: [{ name: '3D models', extensions: ['obj', 'glb', 'gltf', 'fbx', 'stl', 'ply'] }] }))?.[0];
+    const p = (await this.native.openDialog({ title: 'Import', filters: [{ name: '3D models', extensions: ['obj', 'glb', 'gltf', 'fbx', 'stl', 'ply', 'xml'] }, { name: 'GTA V model XML (CodeWalker)', extensions: ['xml'] }] }))?.[0];
     if (p) return this.importPath(p, { upAxis: /\.(obj|fbx|stl|ply)$/i.test(p) ? this.settings.get('exportUpAxis') : 'Y' });
   }
 
   async importPath(p, opts = {}) {
     if (this.mode === 'edit') this.setMode('object');
+    if (isGtaXml(p)) return this.importGtaXmlPath(p);
     const items = await importFile(p, this.native, opts);
     const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mats: it.mats, mat: it.mat }));
     this.sm.select(objs);
     this.commit('Import');
     this.toast(`Imported ${objs.length} object(s) from ${p.replace(/^.*[\\/]/, '')}`);
+    return objs;
+  }
+
+  /** GTA V model XML (CodeWalker .ydr/.yft/.ydd .xml): meshes + materials, textures pulled automatically. */
+  async importGtaXmlPath(p) {
+    this.toast('Importing ' + p.replace(/^.*[\\/]/, '') + ' and pulling its textures…', 'info', 2500);
+    const { items, report } = await importGtaXml(this, p, { progress: (m) => this.status(m) });
+    this.status('');
+    const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mats: it.mats }));
+    this.sm.select(objs);
+    this.commit('Import GTA model');
+    const t = report.textures;
+    const parts = [`${objs.length} object(s)`];
+    if (t.folder.length) parts.push(`${t.folder.length} texture(s) from the export folder`);
+    if (t.game.length) parts.push(`${t.game.length} from GTA V`);
+    if (t.missing.length) parts.push(`${t.missing.length} missing`);
+    this.toast('Imported ' + parts.join(', '), t.missing.length ? 'warn' : 'ok', 7000);
+    if (t.missing.length) {
+      const why = this.gtaTextures?.toolOk ? 'not in the export folder and not found in the GTA V texture catalog' : 'not in the export folder; link your GTA V folder (Library → GTA V Textures) to pull vanilla textures';
+      this.ui.dialog({ title: 'Some textures were not found', body: Object.assign(document.createElement('pre'), { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto', textContent: `${t.missing.join('\n')}\n\n(${why})` }) });
+    }
     return objs;
   }
 

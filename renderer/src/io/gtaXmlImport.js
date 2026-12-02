@@ -1,0 +1,176 @@
+// Import GTA V model XML (CodeWalker / Sollumz: .ydr.xml, .yft.xml, .ydd.xml) as editable meshes,
+// and pull every texture the materials use:
+//   1. the .dds CodeWalker exported next to the XML (folder named after the file), else
+//   2. the texture straight from the linked GTA V install (found by name in the texture catalog), else
+//   3. reported as missing.
+import { EditMesh } from '../core/EditMesh.js';
+import { decodeDDS, rgbaToPngDataURL } from '../gta/ddsDecode.js';
+
+export const isGtaXml = (p) => /\.(ydr|yft|ydd)\.xml$/i.test(p);
+
+const COMP_WIDTH = { Position: 3, Normal: 3, Colour0: 4, Colour1: 4, Tangent: 4, Binormal: 4, BlendWeights: 4, BlendIndices: 4 };
+const width = (n) => COMP_WIDTH[n] ?? (/^TexCoord/.test(n) ? 2 : 4);
+const kids = (el, tag) => (el ? [...el.children].filter((c) => c.tagName === tag) : []);
+const kid = (el, tag) => kids(el, tag)[0] || null;
+const text = (el) => (el?.textContent || '').trim();
+const b64ToBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, '');
+const sep = (p) => (p.includes('\\') ? '\\' : '/');
+
+/** GTA shader file -> our shader key. */
+function shaderKey(fileName) {
+  const f = String(fileName || '').toLowerCase().replace(/\.sps$/, '');
+  if (/^glass/.test(f)) return 'glass_env';
+  if (/decal_dirt/.test(f)) return 'decal_dirt';
+  if (/decal/.test(f)) return 'decal';
+  if (/emissive/.test(f)) return 'emissivenight';
+  if (/terrain/.test(f)) return 'terrain_cb_w_4lyr';
+  if (/alpha|cutout|cloth/.test(f)) return 'alpha';
+  return 'default';
+}
+
+/** Parse one <Drawable>-like element into { name, editMesh, shaders }. */
+function parseDrawable(d, fallbackName) {
+  const name = text(kid(d, 'Name')) || fallbackName;
+  const sg = kid(d, 'ShaderGroup');
+  const embedded = new Map(); // texture name (lower) -> FileName
+  for (const it of kids(kid(sg, 'TextureDictionary'), 'Item')) embedded.set(text(kid(it, 'Name')).toLowerCase(), text(kid(it, 'FileName')) || text(kid(it, 'Name')) + '.dds');
+  const shaders = kids(kid(sg, 'Shaders'), 'Item').map((s) => {
+    const params = {};
+    for (const p of kids(kid(s, 'Parameters'), 'Item')) {
+      const n = p.getAttribute('name');
+      if (p.getAttribute('type') === 'Texture') params[n] = { texture: text(kid(p, 'Name')) || null };
+      else params[n] = { x: +p.getAttribute('x') || 0, y: +p.getAttribute('y') || 0, z: +p.getAttribute('z') || 0, w: +p.getAttribute('w') || 0 };
+    }
+    return { name: text(kid(s, 'Name')), fileName: text(kid(s, 'FileName')), params };
+  });
+
+  const positions = [], faces = [], uvs = [], faceMat = [], col0 = [];
+  let hasColour = false;
+  const models = kid(d, 'DrawableModelsHigh') || kid(d, 'DrawableModelsMedium') || kid(d, 'DrawableModels');
+  for (const m of kids(models, 'Item')) {
+    for (const g of kids(kid(m, 'Geometries'), 'Item')) {
+      const shaderIndex = +kid(g, 'ShaderIndex')?.getAttribute('value') || 0;
+      const vb = kid(g, 'VertexBuffer');
+      const layout = [...(kid(vb, 'Layout')?.children || [])].map((c) => c.tagName);
+      const data = [...(vb?.children || [])].find((c) => /^Data\d?$/.test(c.tagName));
+      const idx = text(kid(kid(g, 'IndexBuffer'), 'Data')).split(/\s+/).filter(Boolean).map(Number);
+      if (!data || !layout.includes('Position') || !idx.length) continue;
+      const pi = layout.indexOf('Position'), ti = layout.indexOf('TexCoord0'), ci = layout.indexOf('Colour0');
+      const base = positions.length;
+      const vUV = [], vCol = [];
+      for (const line of text(data).split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const comps = line.trim().split(/\s{2,}/).map((c) => c.trim().split(/\s+/).map(Number));
+        if (comps.length < layout.length) {
+          // fallback: one flat list, split by known component widths
+          const flat = line.trim().split(/\s+/).map(Number);
+          comps.length = 0;
+          let o = 0;
+          for (const n of layout) { comps.push(flat.slice(o, o + width(n))); o += width(n); }
+        }
+        const p = comps[pi];
+        positions.push([p[0], p[2], -p[1]]); // GTA Z-up -> app Y-up
+        const t = ti >= 0 ? comps[ti] : null;
+        vUV.push(t ? [t[0], 1 - t[1]] : [0, 0]); // DirectX V -> OpenGL V
+        if (ci >= 0) { hasColour = true; vCol.push(comps[ci].slice(0, 4).map((x) => Math.round(x))); } else vCol.push(null);
+      }
+      for (let i = 0; i + 2 < idx.length; i += 3) {
+        const f = [idx[i], idx[i + 1], idx[i + 2]];
+        if (f.some((v) => v >= vUV.length)) continue;
+        faces.push(f.map((v) => v + base));
+        uvs.push(f.map((v) => vUV[v].slice()));
+        col0.push(f.map((v) => vCol[v] || [255, 255, 255, 255]));
+        faceMat.push(shaderIndex);
+      }
+    }
+  }
+  const em = new EditMesh(positions, faces, uvs, faceMat, hasColour ? { 0: col0 } : null);
+  em.mergeByDistance(1e-5); // GTA splits vertices at UV seams; weld so the mesh is editable (corner UVs kept)
+  return { name, editMesh: em, shaders, embedded };
+}
+
+/**
+ * @returns {Promise<{items:Array<{name, editMesh, mats}>, report:{textures:{folder:[],game:[],missing:[]}, drawables}}>}
+ * opts.progress(msg) is called while textures are pulled.
+ */
+export async function importGtaXml(app, filePath, opts = {}) {
+  const xml = await app.native.readFile(filePath, 'utf8');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const err = doc.querySelector('parsererror');
+  if (err) throw new Error('Not valid XML: ' + err.textContent.slice(0, 200));
+  const root = doc.documentElement;
+  const base = filePath.replace(/^.*[\\/]/, '').replace(/\.(ydr|yft|ydd)\.xml$/i, '');
+  let drawables = [];
+  if (root.tagName === 'Drawable') drawables = [root];
+  else if (root.tagName === 'Fragment') drawables = [root.querySelector('Drawable')].filter(Boolean);
+  else if (root.tagName === 'DrawableDictionary') drawables = kids(root, 'Item');
+  else drawables = [...root.getElementsByTagName('Drawable')];
+  if (!drawables.length) throw new Error(`No drawable found in ${base} (root <${root.tagName}>)`);
+
+  const texDir = dirOf(filePath) + sep(filePath) + base; // CodeWalker: textures in a folder named after the file
+  const gt = app.gtaTextures;
+  const cache = new Map();
+  const report = { folder: [], game: [], missing: [] };
+  const pull = async (name, embeddedFile) => {
+    const k = name.toLowerCase();
+    if (cache.has(k)) return cache.get(k);
+    let res = null;
+    // 1. dds next to the xml
+    const candidates = [embeddedFile, name + '.dds'].filter(Boolean).map((f) => texDir + sep(filePath) + f);
+    for (const c of candidates) {
+      if (!(await app.native.exists(c))) continue;
+      try {
+        const d = decodeDDS(b64ToBytes(await app.native.readFile(c, 'base64')));
+        res = { dataURL: rgbaToPngDataURL(d.data, d.width, d.height), hasAlpha: !!d.hasAlpha, source: 'folder', gta: null };
+        report.folder.push(name);
+        break;
+      } catch { /* try the next candidate */ }
+    }
+    // 2. from the game
+    if (!res && gt?.entries) {
+      const entry = gt.entries().find((x) => x._name === k);
+      if (entry && gt.toolOk) {
+        opts.progress?.(`Pulling ${name} from GTA V…`);
+        try {
+          const info = await gt.previewInfo(entry);
+          res = { dataURL: info.dataURL, hasAlpha: !!info.hasAlpha, source: 'game', gta: { ytd: entry.ytd, name: entry.name, embed: false } };
+          report.game.push(name);
+        } catch { /* fall through to missing */ }
+      }
+    }
+    if (!res) report.missing.push(name);
+    cache.set(k, res);
+    return res;
+  };
+
+  const items = [];
+  for (let di = 0; di < drawables.length; di++) {
+    const d = parseDrawable(drawables[di], drawables.length > 1 ? `${base}_${di}` : base);
+    if (!d.editMesh.faces.length) continue;
+    const mats = [];
+    for (let si = 0; si < Math.max(1, d.shaders.length); si++) {
+      const s = d.shaders[si] || { params: {}, fileName: 'default.sps', name: 'default' };
+      const diff = s.params.DiffuseSampler?.texture || s.params.DiffuseSampler2?.texture;
+      const bump = s.params.BumpSampler?.texture;
+      const spec = s.params.SpecSampler?.texture;
+      const mat = { name: diff || `${s.name || 'shader'}_${si}`, shader: shaderKey(s.fileName), uv: { mode: 'stored', scale: 1 }, color: '#bfbfbf', roughness: 0.7, metalness: 0 };
+      if (mat.shader === 'emissivenight') mat.emissive = s.params.emissiveMultiplier?.x || 1;
+      if (mat.shader === 'glass_env') mat.opacity = 0.35;
+      for (const [key, tex] of [['map', diff], ['normalMap', bump], ['specMap', spec]]) {
+        if (!tex) continue;
+        const r = await pull(tex, d.embedded.get(tex.toLowerCase()));
+        if (!r) continue;
+        mat[key] = r.dataURL;
+        if (key === 'map') {
+          mat.color = '#ffffff';
+          if (r.gta) mat.gta = r.gta;
+          if (r.hasAlpha && mat.shader === 'default') mat.shader = 'alpha';
+        }
+      }
+      mats.push(mat);
+    }
+    items.push({ name: d.name, editMesh: d.editMesh, mats });
+  }
+  return { items, report: { textures: report, drawables: items.length } };
+}
