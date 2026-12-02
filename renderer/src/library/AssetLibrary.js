@@ -97,7 +97,7 @@ export class AssetLibrary extends Events {
     const data = JSON.parse(await a.native.readFile(join(this.dir, meta.id + '.vfasset'), 'utf8'));
     const target = position ? new THREE.Vector3().fromArray(position) : this.defaultDropPoint();
     const created = data.objects.map((j) => {
-      const o = a.sm.addMesh(EditMesh.fromJSON(j.mesh), { name: j.name, kind: j.kind, mat: j.mat, props: j.props, locked: false });
+      const o = a.sm.addMesh(EditMesh.fromJSON(j.mesh), { name: j.name, kind: j.kind, mats: j.mats, mat: j.mat, props: j.props, locked: false });
       o.position.fromArray(j.position).add(target);
       o.quaternion.fromArray(j.quaternion);
       o.scale.fromArray(j.scale);

@@ -47,9 +47,9 @@ function fromObject3D(root, unitScale = 1) {
     g.applyMatrix4(o.matrixWorld);
     if (unitScale !== 1) g.scale(unitScale, unitScale, unitScale);
     const em = EditMesh.fromBufferGeometry(g);
-    const m = Array.isArray(o.material) ? o.material[0] : o.material;
-    const mat = m && m.color ? { name: m.name || 'Material', color: '#' + m.color.getHexString(), roughness: m.roughness ?? 0.6, metalness: m.metalness ?? 0 } : undefined;
-    out.push({ name: o.name || 'Mesh', editMesh: em, mat });
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    const mats = list.map((m, i) => (m && m.color ? { name: m.name || 'Material.' + i, color: '#' + m.color.getHexString(), roughness: m.roughness ?? 0.6, metalness: m.metalness ?? 0 } : { name: 'Material.' + i }));
+    out.push({ name: o.name || 'Mesh', editMesh: em, mats });
   });
   return out;
 }

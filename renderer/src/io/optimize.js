@@ -17,15 +17,29 @@ export const DEFAULT_OPT = {
 
 /**
  * @param {THREE.Mesh} obj  app object (userData.vf.editMesh)
- * @returns {{name, positions:Float32Array, normals:Float32Array, uvs:Float32Array, indices:Uint32Array, mat, matrix:THREE.Matrix4, report}}
+ * @returns {{name, positions, normals, uvs, indices, groups:[{mat,start,count}], mats, colours:{0:Uint8Array RGBA,...}|null, mat, matrix, report}}
+ * Indices are sorted by material slot; see docs/MATERIALS_SPEC.md §2.
  */
 export function buildExportMesh(obj, opts = {}) {
   const o = { ...DEFAULT_OPT, ...opts };
   const vf = obj.userData.vf;
   const m = vf.editMesh.clone();
+  m._sync();
   const report = { name: obj.name, before: { verts: m.vertexCount, faces: m.faceCount, tris: m.triangleCount() }, welded: 0, degenerate: 0, duplicates: 0 };
 
   obj.updateMatrixWorld(true);
+  // freeze projected (world/box) UVs exactly as the viewport shows them, before any transform baking
+  vf.mats.forEach((mat, s) => {
+    if (mat.uv?.mode && mat.uv.mode !== 'stored') {
+      const faces = new Set(m.faceMat.map((fm, i) => (fm === s ? i : -1)).filter((i) => i >= 0));
+      m.bakeUVs(faces, mat.uv, obj.matrixWorld);
+    } else {
+      // stored mode: faces without UVs still need box UVs at this slot's scale
+      const faces = new Set(m.faceMat.map((fm, i) => (fm === s && !m.uvs[i] ? i : -1)).filter((i) => i >= 0));
+      if (faces.size) m.bakeUVs(faces, { mode: 'box', scale: mat.uv?.scale || 1 }, obj.matrixWorld);
+    }
+  });
+
   let matrix = obj.matrixWorld.clone();
   if (o.applyTransforms) {
     const bake = new THREE.Matrix4().makeTranslation(-o.origin[0], -o.origin[1], -o.origin[2]).multiply(obj.matrixWorld);
@@ -35,10 +49,10 @@ export function buildExportMesh(obj, opts = {}) {
 
   if (o.weld) report.welded = m.mergeByDistance(o.weldDistance);
 
-  // remove degenerate (zero-area) & duplicate faces
-  const keep = [], keepUV = [];
+  // remove degenerate (zero-area) & duplicate faces (keeping per-face attributes in step)
   const seen = new Set();
   const areaEps = Math.max(1e-12, o.weldDistance * o.weldDistance * 1e-3);
+  const recs = [];
   m.faces.forEach((f, fi) => {
     if (o.removeDegenerate && (new Set(f).size < 3 || m.faceArea(fi) <= areaEps)) { report.degenerate++; return; }
     if (o.removeDuplicateFaces) {
@@ -46,21 +60,28 @@ export function buildExportMesh(obj, opts = {}) {
       if (seen.has(key)) { report.duplicates++; return; }
       seen.add(key);
     }
-    keep.push(f); keepUV.push(m.uvs[fi]);
+    recs.push(m._rec(fi));
   });
-  m.faces = keep; m.uvs = keepUV;
+  m._setRecs(recs);
   m.removeUnusedVerts();
   if (o.smoothNormals != null) m.smooth = o.smoothNormals;
 
-  // triangulate & build a de-duplicated indexed vertex buffer
-  const g = m.toBufferGeometry(); // non-indexed, already triangulated with normals/uvs
+  // triangulate (sorted by material) & build a de-duplicated indexed vertex buffer
+  const g = m.toBufferGeometry({ allColors: true });
   const P = g.getAttribute('position').array, N = g.getAttribute('normal').array, U = g.getAttribute('uv').array;
+  const chans = Object.keys(m.colors).map(Number).sort();
+  const C = Object.fromEntries(chans.map((c) => [c, g.getAttribute('vfcolor' + c).array]));
   const n = P.length / 3;
+  // which material each corner belongs to (from draw groups)
+  const cornerMat = new Int32Array(n);
+  for (const gr of g.groups) cornerMat.fill(gr.materialIndex, gr.start, gr.start + gr.count);
   const map = new Map();
   const pos = [], nor = [], uv = [], idx = new Uint32Array(n);
+  const cols = Object.fromEntries(chans.map((c) => [c, []]));
   const q = (x) => Math.round(x * 1e5);
   for (let i = 0; i < n; i++) {
-    const k = `${q(P[3 * i])},${q(P[3 * i + 1])},${q(P[3 * i + 2])},${q(N[3 * i] * 10)},${q(N[3 * i + 1] * 10)},${q(N[3 * i + 2] * 10)},${q(U[2 * i])},${q(U[2 * i + 1])}`;
+    let k = `${cornerMat[i]}|${q(P[3 * i])},${q(P[3 * i + 1])},${q(P[3 * i + 2])},${q(N[3 * i] * 10)},${q(N[3 * i + 1] * 10)},${q(N[3 * i + 2] * 10)},${q(U[2 * i])},${q(U[2 * i + 1])}`;
+    for (const c of chans) k += `|${C[c][4 * i]},${C[c][4 * i + 1]},${C[c][4 * i + 2]},${C[c][4 * i + 3]}`;
     let id = map.get(k);
     if (id === undefined) {
       id = pos.length / 3;
@@ -68,9 +89,11 @@ export function buildExportMesh(obj, opts = {}) {
       pos.push(P[3 * i], P[3 * i + 1], P[3 * i + 2]);
       nor.push(N[3 * i], N[3 * i + 1], N[3 * i + 2]);
       uv.push(U[2 * i], U[2 * i + 1]);
+      for (const c of chans) cols[c].push(C[c][4 * i], C[c][4 * i + 1], C[c][4 * i + 2], C[c][4 * i + 3]);
     }
     idx[i] = id;
   }
+  const groups = g.groups.map((gr) => ({ mat: gr.materialIndex, start: gr.start, count: gr.count }));
   g.dispose();
 
   // axis conversion & scale
@@ -83,11 +106,28 @@ export function buildExportMesh(obj, opts = {}) {
   }
   if (o.scale !== 1) for (let i = 0; i < positions.length; i++) positions[i] *= o.scale;
 
+  // vertex-cache optimisation per material group
   let indices = idx;
-  if (o.optimizeVertexCache) indices = optimizeVertexCache(idx, positions.length / 3);
+  if (o.optimizeVertexCache) {
+    indices = new Uint32Array(idx.length);
+    for (const gr of groups) indices.set(optimizeVertexCache(idx.subarray(gr.start, gr.start + gr.count), positions.length / 3), gr.start);
+  }
 
-  report.after = { verts: positions.length / 3, tris: indices.length / 3 };
-  return { name: obj.name, positions, normals, uvs: new Float32Array(uv), indices, mat: { ...vf.mat }, matrix, props: vf.props, report };
+  // vertex colours: RGBA bytes per vertex; unset corners (-1) get the channel default
+  let colours = null;
+  if (chans.length) {
+    colours = {};
+    for (const c of chans) {
+      const def = c === 0 ? (o.defaultColour0 || [255, 255, 255, 255]) : [0, 0, 0, 255];
+      const src = cols[c], out = new Uint8Array(src.length);
+      for (let i = 0; i < src.length; i++) out[i] = src[i] < 0 ? def[i % 4] : src[i];
+      colours[c] = out;
+    }
+  }
+
+  const mats = vf.mats.map((x) => structuredClone(x));
+  report.after = { verts: positions.length / 3, tris: indices.length / 3, materials: groups.length };
+  return { name: obj.name, positions, normals, uvs: new Float32Array(uv), indices, groups, mats, colours, mat: mats[0], matrix, props: vf.props, report };
 }
 
 /**

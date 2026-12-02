@@ -11,6 +11,8 @@ A Blender-style 3D modeler built with Electron and Three.js. Its camera works li
 - **Object tools.** Move/rotate/scale gizmo with grid and angle snapping, duplicate, join, apply transforms, set origin, materials and textures, and undo/redo.
 - **Primitives.** Cube, plane, grid, cylinder, cone, UV sphere, torus.
 - **Import.** OBJ (keeps n-gons), glTF/GLB, FBX, STL, PLY.
+- **Materials.** An object can have several materials, assigned per face. Material types (wall, ext_wall, floor, glass, grime, signlit…) carry real FiveM tile sizes and shaders. World-aligned UVs keep textures seamless across objects, and each material can hold diffuse, normal and specular maps. There's also a decal tool and vertex-colour painting (Color0 interior ambient, Color2 terrain blend).
+- **Collections.** Blender-style folders in the outliner: nest them, show or hide everything inside at once, drag objects and collections between them, or press `M` to move the selection.
 - **Asset library.** Save any object, or several together, as a reusable asset with a thumbnail. Press `L` (or the Library button) to open the library in any project; click an asset to drop it where you're looking, or drag it onto a surface. Assets live in `Documents/Vertex Forge Library` by default; the folder can be changed in the library panel.
 - **Export with automatic optimisation.** OBJ+MTL, GLB, glTF, STL and PLY. Every export:
   - triangulates all quads and n-gons (ear clipping, safe for concave faces)
@@ -77,7 +79,9 @@ Turn it on with the **FiveM Mode** toggle in the top-right corner. It adds a **F
 - **MLO tools:** rooms fitted to geometry, portals with automatic winding checks, entity placement with snap-to-ground, walls with door/window openings, collision from selection, LOD generation.
 - **Mesh checks:** open edges, T-junctions, flipped normals, degenerate faces, duplicate vertices and z-fighting (coplanar overlaps), reported with coordinates. Includes a one-click z-fighting nudge and terrain seam snapping.
 - **Validation:** poly budgets, naming (lowercase plus resource prefix) and missing exit portals.
-- **Export Resource:** writes CodeWalker XML (`.ydr.xml`, `.ybn.xml`, `.ytyp.xml`, `.ymap.xml`, `_manifest.ymf.xml`) plus `fxmanifest.lua` (with `this_is_a_map`), Z-up and relative to the MLO origin. Convert the XML to binary in CodeWalker; the generated `README.txt` lists the steps. Textures are written as PNGs with `.ytd.xml` stubs, which need converting to DDS.
+- **Export Resource:** writes **binary** `.ydr` / `.ybn` / `.ytyp` / `.ymap` files that FiveM streams directly, using the bundled CodeWalker-based converter (`tools/gta-textures`, built by GitHub Actions; install it via Settings → GTA tools). Without the converter it writes CodeWalker XML (`.ydr.xml`, `.ybn.xml`, `.ytyp.xml`, `.ymap.xml`, `_manifest.ymf.xml`) plus `fxmanifest.lua` (with `this_is_a_map`), Z-up and relative to the MLO origin. Convert the XML to binary in CodeWalker; the generated `README.txt` lists the steps. Textures are written as PNGs with `.ytd.xml` stubs, which need converting to DDS.
+
+- **GTA V libraries:** the Library panel has tabs for the **GTA V Textures** catalog (298k textures, sorted into Brick, Concrete, Wood, Glass…) and the **GTA V Props** catalog (24k props). Link your game folder to pull textures straight from the game files, or click a prop to place it.
 
 FiveM commands use GTA coordinates (Z up). With FiveM mode off, its helper objects are never included in normal exports.
 

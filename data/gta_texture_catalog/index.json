@@ -1,0 +1,173 @@
+{
+ "version": 1,
+ "kind": "textures",
+ "game": "GTA V",
+ "name": "GTA V Textures",
+ "generated": "2026-12-02T04:01:49+00:00",
+ "categories": [
+  "Doors",
+  "Grime/Dirt overlays",
+  "Signs/Decals",
+  "Brick",
+  "Roof",
+  "Asphalt/Road",
+  "Pavement",
+  "Concrete",
+  "Tile",
+  "Wood",
+  "Glass",
+  "Metal",
+  "Fabric/Carpet",
+  "Stone/Rock",
+  "Water",
+  "Grass/Foliage",
+  "Ground/Dirt",
+  "Plaster/Wall",
+  "Interior",
+  "Buildings",
+  "Props",
+  "LOD",
+  "Vehicle",
+  "Characters",
+  "Weapons",
+  "UI",
+  "Misc"
+ ],
+ "parts": [
+  {
+   "category": "Doors",
+   "file": "doors.json",
+   "count": 4220
+  },
+  {
+   "category": "Grime/Dirt overlays",
+   "file": "grime_dirt_overlays.json",
+   "count": 5751
+  },
+  {
+   "category": "Signs/Decals",
+   "file": "signs_decals.json",
+   "count": 6219
+  },
+  {
+   "category": "Brick",
+   "file": "brick.json",
+   "count": 1307
+  },
+  {
+   "category": "Roof",
+   "file": "roof.json",
+   "count": 3350
+  },
+  {
+   "category": "Asphalt/Road",
+   "file": "asphalt_road.json",
+   "count": 8477
+  },
+  {
+   "category": "Pavement",
+   "file": "pavement.json",
+   "count": 1371
+  },
+  {
+   "category": "Concrete",
+   "file": "concrete.json",
+   "count": 6458
+  },
+  {
+   "category": "Tile",
+   "file": "tile.json",
+   "count": 2108
+  },
+  {
+   "category": "Wood",
+   "file": "wood.json",
+   "count": 6285
+  },
+  {
+   "category": "Glass",
+   "file": "glass.json",
+   "count": 4086
+  },
+  {
+   "category": "Metal",
+   "file": "metal.json",
+   "count": 12938
+  },
+  {
+   "category": "Fabric/Carpet",
+   "file": "fabric_carpet.json",
+   "count": 1342
+  },
+  {
+   "category": "Stone/Rock",
+   "file": "stone_rock.json",
+   "count": 14189
+  },
+  {
+   "category": "Water",
+   "file": "water.json",
+   "count": 3395
+  },
+  {
+   "category": "Grass/Foliage",
+   "file": "grass_foliage.json",
+   "count": 13714
+  },
+  {
+   "category": "Ground/Dirt",
+   "file": "ground_dirt.json",
+   "count": 17933
+  },
+  {
+   "category": "Plaster/Wall",
+   "file": "plaster_wall.json",
+   "count": 9972
+  },
+  {
+   "category": "Interior",
+   "file": "interior.json",
+   "count": 11219
+  },
+  {
+   "category": "Buildings",
+   "file": "buildings.json",
+   "count": 3890
+  },
+  {
+   "category": "Props",
+   "file": "props.json",
+   "count": 11355
+  },
+  {
+   "category": "LOD",
+   "file": "lod.json",
+   "count": 6350
+  },
+  {
+   "category": "Vehicle",
+   "file": "vehicle.json",
+   "count": 15114
+  },
+  {
+   "category": "Characters",
+   "file": "characters.json",
+   "count": 87732
+  },
+  {
+   "category": "Weapons",
+   "file": "weapons.json",
+   "count": 5251
+  },
+  {
+   "category": "UI",
+   "file": "ui.json",
+   "count": 14486
+  },
+  {
+   "category": "Misc",
+   "file": "misc.json",
+   "count": 19716
+  }
+ ]
+}

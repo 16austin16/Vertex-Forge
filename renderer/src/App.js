@@ -17,6 +17,7 @@ import { UI } from './ui/UI.js';
 import { Extensions } from './core/Extensions.js';
 import { registerAnalysisCommands } from './core/analysis.js';
 import { AssetLibrary, registerLibraryCommands } from './library/AssetLibrary.js';
+import { Materials, registerMaterialCommands } from './core/Materials.js';
 
 export class App {
   constructor() {
@@ -43,6 +44,8 @@ export class App {
     this._wireKeys();
     registerCoreCommands(this);
     registerAnalysisCommands(this);
+    this.materials = new Materials(this);
+    registerMaterialCommands(this);
     this.library = new AssetLibrary(this);
     registerLibraryCommands(this);
     try { await this.library.init(); } catch (e) { console.error('[library]', e); }
@@ -116,9 +119,20 @@ export class App {
     for (const o of sel) {
       if (o === target) continue;
       o.updateMatrixWorld();
-      target.userData.vf.editMesh.append(o.userData.vf.editMesh, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+      // bring the other object's material slots along (re-using identical ones)
+      const tm = target.userData.vf.mats;
+      const remap = o.userData.vf.mats.map((m) => {
+        const same = tm.findIndex((x) => JSON.stringify(x) === JSON.stringify(m));
+        if (same >= 0) return same;
+        tm.push(structuredClone(m));
+        return tm.length - 1;
+      });
+      const src = o.userData.vf.editMesh.clone();
+      src.faceMat = src.faceMat.map((s) => remap[s] ?? 0);
+      target.userData.vf.editMesh.append(src, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       this.sm.remove(o);
     }
+    this.sm._rebuildMaterials(target);
     this.sm.updateGeometry(target);
     this.sm.select([target]);
     this.commit('Join');
@@ -233,7 +247,7 @@ export class App {
     });
     g.addEventListener('mouseUp', () => {
       if (this.mode === 'edit') { this.edit.endTransform(); return; }
-      if (start) { start = null; this.commit(this.tool === 'move' ? 'Move' : this.tool === 'rotate' ? 'Rotate' : 'Scale'); this.events.emit('transform'); }
+      if (start) { start = null; this.sm.transformsCommitted(this.sm.selection); this.commit(this.tool === 'move' ? 'Move' : this.tool === 'rotate' ? 'Rotate' : 'Scale'); this.events.emit('transform'); }
     });
     // Ctrl = snapping while dragging
     const updateSnap = (e) => {
@@ -350,6 +364,7 @@ export class App {
       if (k === 'Numpad1') return run(() => this.viewFrom(e.ctrlKey ? 'back' : 'front'));
       if (k === 'Numpad3') return run(() => this.viewFrom('right'));
       if (k === 'NumpadDecimal') return run(() => this.frameSelection());
+      if (k === 'KeyM' && this.mode === 'object' && !e.shiftKey && !e.altKey) return run(() => this.ui.showMoveToCollection());
       if (this.mode === 'edit') {
         if (k === 'Digit1') return run(() => this.edit.setSelectMode('vertex'));
         if (k === 'Digit2') return run(() => this.edit.setSelectMode('edge'));
@@ -415,7 +430,7 @@ export class App {
   async importPath(p, opts = {}) {
     if (this.mode === 'edit') this.setMode('object');
     const items = await importFile(p, this.native, opts);
-    const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mat: it.mat }));
+    const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mats: it.mats, mat: it.mat }));
     this.sm.select(objs);
     this.commit('Import');
     this.toast(`Imported ${objs.length} object(s) from ${p.replace(/^.*[\\/]/, '')}`);

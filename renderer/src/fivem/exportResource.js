@@ -1,5 +1,16 @@
 // FiveM resource exporter: scene → CodeWalker XML (.ydr.xml / .ybn.xml / .ytyp.xml / .ymap.xml),
-// _manifest.ymf (XML), texture PNGs + .ytd.xml stubs, fxmanifest.lua and README.txt.
+// _manifest.ymf (XML), embedded DDS textures, fxmanifest.lua and README.txt.
+//
+// Textures (textureMode 'embed', the default): every drawable embeds its textures in the ydr
+// (<ShaderGroup><TextureDictionary>, Sollumz "embedded" textures); the DDS files go to
+// stream/<ydr name>/<texture>.dds, the folder CodeWalker's XML import reads them from. The archetype
+// textureDictionary stays empty, except for materials that reference a vanilla texture without
+// embedding (mat.gta && !mat.gta.embed): then it is the vanilla ytd name. textureMode 'png-stubs' is the
+// old behaviour (PNG + .ytd.xml stub per drawable, converted by hand).
+//
+// Multi-material: buildExportMesh(...).groups [{mat, start, count}] + mats[] → one Geometry per group
+// (split again at 65535 vertices), shaders de-duplicated by identical material. Without `groups`
+// the whole mesh is one group using `mat`.
 //
 // The user converts the XML to binary in CodeWalker (see README.txt written next to the files).
 //
@@ -20,13 +31,14 @@ import { buildExportMesh } from '../io/optimize.js';
 import * as model from './model.js';
 import { toGta, quatToGta } from './coords.js';
 import { sanitizeName, aabb } from './xml/xmlUtil.js';
-import { buildYdr, INTERIOR_COLOUR0, EXTERIOR_COLOUR0, SHADER_DEFS } from './xml/ydr.js';
+import { buildYdr, INTERIOR_COLOUR0, EXTERIOR_COLOUR0, SHADER_DEFS, SHADER_NAMES } from './xml/ydr.js';
 import { buildYbn } from './xml/ybn.js';
 import { buildYtyp } from './xml/ytyp.js';
 import { buildYmap } from './xml/ymap.js';
 import { buildFxmanifest } from './xml/fxmanifest.js';
 import { buildYmfXml } from './xml/ymf.js';
-import { parseDataUrl, pngInfo, solidColourPng, buildYtdXml } from './xml/texture.js';
+import { parseDataUrl, pngInfo, solidColourPng, buildYtdXml, bytesToBase64 } from './xml/texture.js';
+import { encodeDDS, parseDDSHeader, resizeToPowerOfTwo, pickFormat, hasAlphaChannel, decodeImage } from '../io/dds.js';
 
 const STATIC_FLAGS = 1572896;
 const BUDGETS = model.BUDGETS || { drawableTris: 25000, collisionTris: 4000, maxNameLength: 63 };
@@ -92,12 +104,20 @@ const camelKeys = (opts) => Object.fromEntries(Object.entries(opts || {}).map(([
 const centre = (b) => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
 
 /**
- * Build every file of the resource in memory (no I/O). Exposed for tests / previews.
- * @returns {{ files: Array<{path:string, data:string, encoding?:'base64'}>, report:Object }}
+ * Build every file of the resource in memory (no I/O). Exposed for tests / previews. Async (image decoding).
+ * @returns {Promise<{ files: Array<{path:string, data:string, encoding?:'base64'}>, report:Object }>}
  */
-export function collectFiveMResource(app, opts = {}) {
+export async function collectFiveMResource(app, opts = {}) {
   const o = {
     includeTextures: true,
+    textureMode: 'embed',        // 'embed' (DDS embedded in each ydr) | 'png-stubs' (old: PNG + .ytd.xml stub)
+    alphaFormat: 'A8R8G8B8',     // alpha decals / glass / alpha: 'A8R8G8B8' (FiveM convention) | 'DXT5'
+    maxTextureSize: 2048,        // textures are resampled to powers of two, at most this size
+    autoNormalSpec: true,        // 'default' material with normalMap/specMap → normal_spec.sps
+    getGameTextureDDS: null,     // async ({ytd, name}) => Uint8Array|null  (original DDS for gta.embed)
+    imageDecoder: null,          // async (bytes, mime) => {rgba,width,height}|null  (dds.decodeImage env.decode)
+    vanillaTextureNames: null,   // Set|Array of vanilla texture names (exact clash check)
+    isVanillaTextureName: null,  // (name) => boolean
     solidColourTextures: true,   // untextured materials get an 8×8 PNG of their colour
     collisionSpace: 'world',     // 'world' | 'local'
     mloEntityRotations: 'inverted', // 'inverted' (CodeWalker/Sollumz) | 'raw' (wishlist)
@@ -107,6 +127,7 @@ export function collectFiveMResource(app, opts = {}) {
     exteriorColour0: EXTERIOR_COLOUR0,
     ...camelKeys(opts),
   };
+  if (o.textureMode !== 'png-stubs') o.textureMode = 'embed';
   const warnings = [];
   const notes = [];
   const files = [];
@@ -183,73 +204,144 @@ export function collectFiveMResource(app, opts = {}) {
   const drawEntities = []; // {archetypeName, room, bbMin, bbMax, lodDist, flags}
   const texReport = [];
   const meshOpts = { upAxis: 'Z', applyTransforms: true, origin: originApp };
+  const tex = makeTextureManager({ o, prefix, warnings, notes });
 
-  const prepMesh = (ob, ydrName, texState) => {
-    const em = buildExportMesh(ob, meshOpts);
-    const f = getF(ob);
-    const mat = em.mat || {};
-    const shader = SHADER_DEFS[f.shader] ? f.shader : 'default';
-    if (f.shader && !SHADER_DEFS[f.shader]) warnings.push(`${ob.name}: unknown shader "${f.shader}" → default`);
-    let textureName = null, alpha = (mat.opacity ?? 1) < 1;
+  /** Legacy (textureMode 'png-stubs'): diffuse PNG + per-drawable .ytd.xml stub. */
+  const legacyDiffuse = (mat, shader, ydrName, state) => {
     const texKey = mat.map ? `map:${mat.map}` : `col:${mat.color}`;
-    if (o.includeTextures && texState.byKey.has(texKey)) {
-      textureName = texState.byKey.get(texKey); // same image/colour already in this drawable's ytd
-    } else if (o.includeTextures) {
-      const du = mat.map ? parseDataUrl(mat.map) : null;
-      if (du) {
-        textureName = sanitizeName(`${ydrName}_d${texState.list.length || ''}`);
-        const info = du.mime === 'image/png' ? pngInfo(du.base64) : null;
-        // An alpha channel alone does not switch the shader: 'default' stays opaque unless the
-        // material opacity < 1 (→ alpha.sps); decals use decal.sps. The ytd format follows the alpha.
-        texState.list.push({ name: textureName, ext: du.ext, base64: du.base64, width: info?.width, height: info?.height, alpha: !!info?.hasAlpha || shader.startsWith('decal'), mime: du.mime });
-      } else if (o.solidColourTextures) {
-        textureName = sanitizeName(`${ydrName}_c${texState.list.length || ''}`);
-        texState.list.push({ name: textureName, ext: 'png', base64: solidColourPng(mat.color || '#bfbfbf', 1), width: 8, height: 8, alpha: false, mime: 'image/png', solid: true });
-      }
-      if (textureName) texState.byKey.set(texKey, textureName);
+    if (state.byKey.has(texKey)) return state.byKey.get(texKey);
+    let textureName = null;
+    const du = mat.map ? parseDataUrl(mat.map) : null;
+    if (du) {
+      textureName = sanitizeName(`${ydrName}_d${state.list.length || ''}`);
+      const info = du.mime === 'image/png' ? pngInfo(du.base64) : null;
+      state.list.push({ name: textureName, ext: du.ext, base64: du.base64, width: info?.width, height: info?.height, alpha: !!info?.hasAlpha || shader.startsWith('decal'), mime: du.mime });
+    } else if (o.solidColourTextures) {
+      textureName = sanitizeName(`${ydrName}_c${state.list.length || ''}`);
+      state.list.push({ name: textureName, ext: 'png', base64: solidColourPng(mat.color || '#bfbfbf', 1), width: 8, height: 8, alpha: false, mime: 'image/png', solid: true });
     }
+    if (textureName) state.byKey.set(texKey, textureName);
+    return textureName;
+  };
+
+  /** Shader + textures + params for one material slot. */
+  const resolveMaterial = async (mat, f, ob, ydrName, state) => {
+    // a slot's own non-default shader wins; slots default to 'default', so the object's FiveM shader is the fallback
+    let shader = (mat.shader && mat.shader !== 'default' ? mat.shader : null) || f.shader || mat.shader || 'default';
+    if (!SHADER_NAMES.includes(shader)) { warnings.push(`${ob.name}: unknown shader "${shader}" → default`); shader = 'default'; }
+    const opacity = Number(mat.opacity ?? 1);
+    if (shader === 'default' && o.autoNormalSpec && o.textureMode === 'embed' && o.includeTextures && (mat.normalMap || mat.specMap)) shader = 'normal_spec';
+    const alpha = opacity < 1 && (shader === 'default' || shader === 'emissivenight' || shader === 'normal_spec');
+    const def = SHADER_DEFS[shader === 'alpha' ? 'default' : shader];
+    const fmtShader = alpha || shader === 'alpha' ? 'alpha' : shader; // what pickFormat sees
+    const out = { shader, alpha, textures: {}, params: {} };
+    const what = `${ob.name}/${mat.name || 'material'}`;
+    if (o.includeTextures) {
+      if (o.textureMode === 'png-stubs') {
+        const n = legacyDiffuse(mat, shader, ydrName, state);
+        if (n) out.textures[def.diffuse] = n;
+      } else {
+        const stem = tex.stem(mat.name || ob.name);
+        const d = await tex.diffuse(mat, fmtShader, stem, what, state);
+        if (d) out.textures[def.diffuse] = d;
+        if (def.normal) {
+          const n = mat.normalMap ? await tex.image(mat.normalMap, { kind: 'normal', stem, suffix: 'n', state, what: `${what} normalMap` }) : null;
+          out.textures[def.normal] = n || tex.flat('n', state);
+        }
+        if (def.spec) {
+          const s = mat.specMap ? await tex.image(mat.specMap, { kind: 'linear', stem, suffix: 's', state, what: `${what} specMap` }) : null;
+          out.textures[def.spec] = s || tex.flat('s', state);
+          if (!s && shader === 'normal_spec') out.params.specularIntensityMult = Math.round(Math.max(0, Math.min(1, 1 - Number(mat.roughness ?? 0.6))) * 100) / 100;
+        }
+        if (shader === 'terrain_cb_w_4lyr') { // single-layer terrain: repeat layer 0, same bump
+          for (let l = 1; l < 4; l++) {
+            if (out.textures.TextureSampler_layer0) out.textures[`TextureSampler_layer${l}`] = out.textures.TextureSampler_layer0;
+            out.textures[`BumpSampler_layer${l}`] = out.textures.BumpSampler_layer0;
+          }
+        }
+      }
+    }
+    if (shader === 'emissivenight') {
+      const e = Number(mat.emissive);
+      if (e > 0) out.emissiveMultiplier = e;
+      else if (f.emissiveMultiplier != null) out.emissiveMultiplier = Number(f.emissiveMultiplier);
+      else { out.emissiveMultiplier = 1; warnings.push(`${what}: emissivenight with emissive 0 → emissiveMultiplier 1`); }
+    }
+    if (!Object.keys(out.params).length) delete out.params;
+    return out;
+  };
+
+  const prepMesh = async (ob, ydrName, state) => {
+    const f = getF(ob);
     const room = isMlo ? roomOf(f.room, null) : 0;
-    return {
-      mesh: {
-        positions: em.positions, normals: em.normals, uvs: em.uvs, indices: em.indices,
-        shader, textureName, emissiveMultiplier: f.emissiveMultiplier, alpha,
-        colours0: isMlo && room > 0 ? o.interiorColour0 : o.exteriorColour0,
-      },
-      tris: em.indices.length / 3,
-      room,
-    };
+    const defaultColour0 = isMlo && room > 0 ? o.interiorColour0 : o.exteriorColour0;
+    const em = buildExportMesh(ob, { ...meshOpts, defaultColour0 });
+    const mats = Array.isArray(em.mats) && em.mats.length ? em.mats : [em.mat || {}];
+    const groups = Array.isArray(em.groups) && em.groups.length ? em.groups : [{ mat: 0, start: 0, count: em.indices.length }];
+    const colours = em.colours || {};
+    const meshes = [];
+    for (const g of groups) {
+      if (!g || !(g.count > 0)) continue;
+      const mat = mats[g.mat] || mats[0] || {};
+      const sh = await resolveMaterial(mat, f, ob, ydrName, state);
+      const indices = typeof em.indices.subarray === 'function' ? em.indices.subarray(g.start, g.start + g.count) : em.indices.slice(g.start, g.start + g.count);
+      meshes.push({
+        positions: em.positions, normals: em.normals, uvs: em.uvs, indices,
+        shader: sh.shader, textures: sh.textures, emissiveMultiplier: sh.emissiveMultiplier, alpha: sh.alpha, params: sh.params,
+        colours0: colours[0] || defaultColour0,
+        // terrain blend weights: spec channel 2 ("Color2") → the layout's Colour1 (GTAV1 has no Colour2)
+        colours1: (sh.shader === 'terrain_cb_w_4lyr' ? colours[2] || colours[1] : colours[1]) || undefined,
+      });
+    }
+    return { meshes, tris: em.indices.length / 3, room, defaultColour0 };
   };
 
   for (const ob of [...drawObjs, ...extraDraw]) {
     const f = getF(ob);
     const name = assetName(ob.name);
-    const texState = { list: [], byKey: new Map() };
-    const hi = prepMesh(ob, name, texState);
+    const state = { list: [], byKey: new Map(), embedded: new Map(), vanillaYtds: [] };
+    const hi = await prepMesh(ob, name, state);
     if (!hi.tris) { warnings.push(`${ob.name}: no triangles, skipped`); continue; }
     if (hi.tris > BUDGETS.drawableTris) warnings.push(`${ob.name}: ${hi.tris} triangles (budget ${BUDGETS.drawableTris})`);
     const lodSets = lodsByTarget.get(ob) || { med: [], low: [], vlow: [] };
     const lods = {}, lodDist = { high: f.lodDist };
     for (const k of ['med', 'low', 'vlow']) {
-      lods[k] = lodSets[k].map((l) => prepMesh(l, name, texState).mesh);
+      lods[k] = [];
+      for (const l of lodSets[k]) lods[k].push(...(await prepMesh(l, name, state)).meshes);
       if (lodSets[k][0]) lodDist[k] = getF(lodSets[k][0]).lodDist;
     }
-    const ydr = buildYdr({ name, meshes: [hi.mesh], lods, lodDist, defaultColour0: hi.mesh.colours0 });
+    const embedded = [...state.embedded.values()];
+    const ydr = buildYdr({
+      name, meshes: hi.meshes, lods, lodDist, defaultColour0: hi.defaultColour0,
+      embeddedTextures: embedded.map((t) => ({ name: t.name, width: t.width, height: t.height, mipLevels: t.mips, format: t.format, usage: t.usage, usageFlags: t.usageFlags })),
+    });
     add(`stream/${name}.ydr.xml`, ydr.xml);
-    const hasTex = texState.list.length > 0;
-    if (hasTex) {
-      add(`stream/${name}.ytd.xml`, buildYtdXml(texState.list));
-      for (const t of texState.list) {
+    let txd = '';
+    if (o.textureMode === 'png-stubs' && state.list.length) {
+      txd = name;
+      add(`stream/${name}.ytd.xml`, buildYtdXml(state.list));
+      for (const t of state.list) {
         add(`stream/${name}/${t.name}.${t.ext}`, t.base64, 'base64');
-        texReport.push({ ytd: name, texture: t.name, file: `stream/${name}/${t.name}.${t.ext}`, format: t.alpha ? 'A8R8G8B8 (alpha, with mips)' : 'DXT1', solidColour: !!t.solid, width: t.width, height: t.height });
+        texReport.push({ ytd: name, texture: t.name, file: `stream/${name}/${t.name}.${t.ext}`, format: t.alpha ? 'A8R8G8B8 (alpha, with mips)' : 'DXT1', solidColour: !!t.solid, width: t.width, height: t.height, mode: 'png-stubs' });
         if (t.mime !== 'image/png') notes.push(`${t.name}: source is ${t.mime}; convert to DDS before importing the ytd`);
       }
+    }
+    for (const t of embedded) {
+      const file = `stream/${name}/${t.name}.dds`;
+      add(file, tex.base64(t), 'base64');
+      texReport.push({ ydr: name, texture: t.name, file, format: t.format, width: t.width, height: t.height, mips: t.mips, bytes: t.dds.length, source: t.source, usage: t.usage, mode: 'embed' });
+    }
+    if (state.vanillaYtds.length) {
+      txd = state.vanillaYtds[0];
+      if (state.vanillaYtds.length > 1) warnings.push(`${ob.name}: materials reference ${state.vanillaYtds.length} vanilla texture dictionaries (${state.vanillaYtds.join(', ')}); an archetype has only one textureDictionary → "${txd}" is used; set gta.embed on the others`);
+      for (const y of state.vanillaYtds) texReport.push({ ydr: name, ytd: y, mode: 'vanilla-reference' });
     }
     const radius = ydr.sphere.radius;
     const lodD = Number(f.lodDist ?? Math.max(150, Math.ceil(radius * 3)));
     archetypes.push({
       name, lodDist: lodD, flags: f.archetypeFlags ?? 0, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max,
       bsCentre: ydr.sphere.center, bsRadius: radius, hdTextureDist: Math.min(lodD, 100),
-      textureDictionary: hasTex ? name : '', assetName: name,
+      textureDictionary: txd, assetName: name,
     });
     drawEntities.push({ archetypeName: name, obj: ob, room: hi.room, roomName: f.room, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max, lodDist: lodD, flags: f.flags ?? STATIC_FLAGS });
   }
@@ -374,6 +466,7 @@ export function collectFiveMResource(app, opts = {}) {
 
   const report = {
     mode: isMlo ? 'mlo' : 'map',
+    textureMode: o.includeTextures ? o.textureMode : 'none',
     prefix, originGta, ytyp: ytypName, ymap: ymapName, mlo: isMlo ? mloName : null,
     mloEntityRotations: o.mloEntityRotations === 'raw' ? 'raw' : 'inverted',
     counts: {
@@ -390,6 +483,156 @@ export function collectFiveMResource(app, opts = {}) {
   add('README.txt', buildReadme(report, files));
   report.files = files.map((f) => f.path);
   return { files, report };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Embedded textures (textureMode 'embed')
+
+/**
+ * Prefixes vanilla GTA V texture names commonly start with (map-area codes, DLC packs, props). A texture
+ * named "<prefix>_…" with one of these could shadow/clash with a vanilla texture, so we warn.
+ * Not exhaustive: pass opts.vanillaTextureNames (Set/Array from data/gta_texture_catalog.json) or
+ * opts.isVanillaTextureName(name) for an exact check.
+ */
+const VANILLA_PREFIXES = new Set(['v', 'vb', 'vfx', 'prop', 'p', 'hei', 'ch', 'sm', 'im', 'cs', 'cs1', 'cs2', 'cs3', 'cs4', 'cs5', 'cs6',
+  'dt1', 'po1', 'id1', 'id2', 'ap1', 'bh1', 'ss1', 'sc1', 'hw1', 'kt1', 'sp1', 'vb', 'ch1', 'ch2', 'ch3', 'mp', 'apa', 'bkr', 'ex', 'imp',
+  'gr', 'xm', 'sf', 'h4', 'tr', 'ba', 'xs', 'vw', 'reh', 'lr', 'sum', 'int', 'des', 'ng', 'lux', 'dlc', 'gen', 'prologue', 'po', 'rt',
+  'hd', 'lod', 'slod', 'w', 'veh', 'vehicle', 'ped', 'mp_m', 'mp_f', 'ma', 'cj', 'tunnel', 'yacht']);
+
+const fnv1a = (s) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16) + ':' + s.length;
+};
+const hexRgb = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '#bfbfbf').trim()) || [null, 'bfbfbf'];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const ALPHA_SHADER = /decal|alpha|glass|cutout/i;
+const USAGE = { d: 'DIFFUSE', n: 'NORMAL', s: 'SPECULAR' };
+const ytdBase = (p) => String(p || '').split(/[\\/]/).pop().replace(/\.ytd$/i, '').toLowerCase();
+const yieldToUi = () => new Promise((r) => setTimeout(r, 0));
+
+/**
+ * Texture cache shared by the whole resource: identical sources encode once; names are unique across
+ * the resource (same name ⇒ same content), and each ydr embeds the entries it uses (state.embedded).
+ */
+function makeTextureManager({ o, prefix, warnings, notes }) {
+  const cache = new Map();   // content key → entry
+  const names = new Map();   // texture name → content key
+  const env = { decode: o.imageDecoder || undefined };
+  const vanillaSet = o.vanillaTextureNames ? new Set([...o.vanillaTextureNames].map((x) => String(x).toLowerCase())) : null;
+  let warnedPrefix = false;
+
+  const checkVanilla = (name) => {
+    if (vanillaSet?.has(name) || o.isVanillaTextureName?.(name)) warnings.push(`texture "${name}" has the same name as a vanilla GTA texture; rename the material or change the prefix`);
+    if (!warnedPrefix && (VANILLA_PREFIXES.has(prefix) || prefix.length < 3)) {
+      warnedPrefix = true;
+      warnings.push(`texture names start with "${prefix}_", a prefix vanilla GTA textures may use; a unique prefix (3+ letters) avoids name clashes with vanilla textures`);
+    }
+  };
+  const uniqueName = (stem, suffix, key) => {
+    for (let i = 1; ; i++) {
+      const n = sanitizeName(`${stem}${i > 1 ? `_${i}` : ''}_${suffix}`);
+      const k = names.get(n);
+      if (k === undefined) { names.set(n, key); checkVanilla(n); return n; }
+      if (k === key) return n;
+    }
+  };
+  const use = (entry, state) => { state.embedded.set(entry.name, entry); return entry.name; };
+  const make = (key, stem, suffix, dds, source, extra = {}) => {
+    const hd = parseDDSHeader(dds);
+    const entry = { key, name: uniqueName(stem, suffix, key), dds, width: hd.w, height: hd.h, mips: hd.mips, format: hd.fmt,
+      usage: USAGE[suffix] || 'DEFAULT', usageFlags: 'UNK24', source, ...extra };
+    cache.set(key, entry);
+    return entry;
+  };
+  const encode = (rgba, width, height, format, kind) => {
+    const r = resizeToPowerOfTwo(rgba, width, height, { max: o.maxTextureSize, min: 4 });
+    return { dds: encodeDDS({ rgba: r.rgba, width: r.width, height: r.height, format, mips: true, kind }), resized: r.resized ? `${width}x${height} → ${r.width}x${r.height}` : null };
+  };
+  const solid = (rgbaPx, fmt, kind = 'srgb') => {
+    const px = new Uint8Array(8 * 8 * 4);
+    for (let i = 0; i < 64; i++) px.set(rgbaPx, i * 4);
+    return encodeDDS({ rgba: px, width: 8, height: 8, format: fmt, mips: true, kind });
+  };
+
+  return {
+    stem: (matName) => sanitizeName(`${prefix}_${sanitizeName(matName || 'mat')}`),
+    base64: (entry) => (entry.b64 ??= bytesToBase64(entry.dds)),
+
+    /** Image data URL → embedded DDS name (or null on failure, with a warning). */
+    async image(dataURL, { kind = 'srgb', stem, suffix, state, what, shader = 'default', opacity = 1 }) {
+      const bake = ALPHA_SHADER.test(shader) && opacity < 1;
+      const key = `img|${suffix}|${kind}|${ALPHA_SHADER.test(shader) ? 'a' : 'o'}|${bake ? opacity : 1}|${fnv1a(String(dataURL))}`;
+      if (cache.has(key)) return use(cache.get(key), state);
+      let img;
+      try { img = await decodeImage(dataURL, env); } catch (e) { warnings.push(`${what}: image could not be decoded (${e.message || e}); texture skipped`); return null; }
+      let { rgba } = img;
+      if (bake) { rgba = new Uint8Array(rgba); for (let i = 3; i < rgba.length; i += 4) rgba[i] = Math.round(rgba[i] * opacity); }
+      const format = suffix === 'd' ? pickFormat({ hasAlpha: hasAlphaChannel(rgba), shader, alphaFormat: o.alphaFormat }) : 'DXT1';
+      const { dds, resized } = encode(rgba, img.width, img.height, format, kind);
+      if (resized) notes.push(`${what}: resized ${resized} (power of two)`);
+      await yieldToUi();
+      return use(make(key, stem, suffix, dds, suffix === 'd' ? 'map' : suffix === 'n' ? 'normalMap' : 'specMap'), state);
+    },
+
+    /** Shared flat normal (128,128,255) / flat white spec texture. */
+    flat(kind, state) {
+      const key = `flat|${kind}`;
+      if (!cache.has(key)) make(key, `${prefix}_flat`, kind, kind === 'n' ? solid([128, 128, 255, 255], 'DXT1', 'normal') : solid([255, 255, 255, 255], 'DXT1', 'linear'), 'flat');
+      return use(cache.get(key), state);
+    },
+
+    /**
+     * Diffuse for a material: vanilla reference (gta && !embed) → returns gta.name and records the ytd;
+     * gta.embed → original DDS from opts.getGameTextureDDS (as-is), else the map PNG preview; map → encode;
+     * no map → solid colour (opts.solidColourTextures).
+     */
+    async diffuse(mat, shader, stem, what, state) {
+      const gta = mat.gta && mat.gta.name ? mat.gta : null;
+      if (gta && !gta.embed) {
+        const y = ytdBase(gta.ytd);
+        if (!y) warnings.push(`${what}: game texture "${gta.name}" has no ytd; not referenced`);
+        else {
+          if (!state.vanillaYtds.includes(y)) state.vanillaYtds.push(y);
+          return String(gta.name).toLowerCase();
+        }
+      }
+      const opacity = Number(mat.opacity ?? 1);
+      if (gta?.embed) {
+        const key = `gta|${String(gta.ytd).toLowerCase()}|${String(gta.name).toLowerCase()}`;
+        if (cache.has(key)) return use(cache.get(key), state);
+        let bytes = null;
+        if (typeof o.getGameTextureDDS === 'function') {
+          try { bytes = await o.getGameTextureDDS({ ytd: gta.ytd, name: gta.name }); } catch (e) { warnings.push(`${what}: game texture ${gta.name} could not be exported (${e.message || e})`); }
+        }
+        if (bytes && bytes.length) {
+          const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+          let hd = null;
+          try { hd = parseDDSHeader(u8); } catch (e) { warnings.push(`${what}: game texture ${gta.name}: ${e.message}`); }
+          if (hd && hd.fmt !== 'UNKNOWN') {
+            if (ALPHA_SHADER.test(shader) && hd.fmt === 'DXT1') notes.push(`${what}: game texture ${gta.name} is DXT1 (no alpha) but the shader uses alpha`);
+            return use(make(key, stem, 'd', u8, 'gta-dds', { gta: `${gta.ytd}:${gta.name}` }), state);
+          }
+          if (hd) warnings.push(`${what}: game texture ${gta.name} has an unsupported DDS format`);
+        }
+        warnings.push(`${what}: original DDS for game texture "${gta.name}" is not available (game-texture helper missing or failed) → embedded from the PNG preview instead (lower quality)`);
+      }
+      if (mat.map) {
+        const n = await this.image(mat.map, { kind: 'srgb', stem, suffix: 'd', state, what: `${what} map`, shader, opacity });
+        if (n) return n;
+      }
+      if (!o.solidColourTextures) return null;
+      const a = ALPHA_SHADER.test(shader) ? Math.round(Math.max(0, Math.min(1, opacity)) * 255) : 255;
+      const [r, g, b] = hexRgb(mat.color);
+      const key = `solid|${r},${g},${b},${a}`;
+      if (cache.has(key)) return use(cache.get(key), state);
+      const fmt = a < 255 ? pickFormat({ hasAlpha: true, shader, alphaFormat: o.alphaFormat }) : 'DXT1';
+      return use(make(key, stem, 'd', solid([r, g, b, a], fmt), 'solid'), state);
+    },
+  };
 }
 
 function mloBounds(entities) {
@@ -410,17 +653,24 @@ function buildReadme(r, files) {
   L.push('This folder is a FiveM resource. The game files are written as CodeWalker XML and must be');
   L.push('converted to binary before use:');
   L.push('');
-  L.push('1. TEXTURES (skip if none). For every <name>.ytd.xml in stream/ there is a folder stream/<name>/');
-  L.push('   with PNG images. Convert each PNG to DDS with the same base name in the same folder');
-  L.push('   (e.g. texconv, Paint.NET or GIMP DDS export; power-of-two sizes; generate mipmaps):');
-  L.push('     - opaque textures:  DXT1 (BC1)');
-  L.push('     - textures with alpha / decals:  uncompressed A8R8G8B8 WITH mips (DXT1 drops alpha)');
-  L.push('   CodeWalker reads the real size/format from the DDS files.');
+  if (r.textureMode === 'png-stubs') {
+    L.push('1. TEXTURES (skip if none). For every <name>.ytd.xml in stream/ there is a folder stream/<name>/');
+    L.push('   with PNG images. Convert each PNG to DDS with the same base name in the same folder');
+    L.push('   (e.g. texconv, Paint.NET or GIMP DDS export; power-of-two sizes; generate mipmaps):');
+    L.push('     - opaque textures:  DXT1 (BC1)');
+    L.push('     - textures with alpha / decals:  uncompressed A8R8G8B8 WITH mips (DXT1 drops alpha)');
+    L.push('   CodeWalker reads the real size/format from the DDS files.');
+  } else {
+    L.push('1. TEXTURES are embedded in the drawables: the DDS files of <name>.ydr.xml are in the folder');
+    L.push('   stream/<name>/ (ready to use, power of two, with mips; DXT1 opaque, A8R8G8B8 alpha).');
+    L.push('   Keep each folder next to its .ydr.xml while importing: CodeWalker reads the DDS files from it');
+    L.push('   and fails with "Texture file not found" if one is missing.');
+  }
   L.push('2. Convert every .xml in stream/ with CodeWalker: open its RPF Explorer, browse to (or create)');
   L.push('   a writable folder, enable Edit mode and use "Import XML", then export/copy the resulting');
   L.push('   binary files back into stream/ (exact menu names differ between CodeWalker versions):');
   for (const x of xmls) L.push(`     ${x}  ->  ${x.replace(/\.xml$/, '')}`);
-  L.push('   (.ytd.xml needs the folder of .dds files described in step 1.)');
+  L.push('   (.ydr.xml / .ytd.xml need the folder of .dds files described in step 1.)');
   L.push('3. Delete the .xml files, the texture folders and any PNG/DDS leftovers from stream/ — FiveM');
   L.push('   streams every file in stream/.');
   L.push('4. Copy the resource folder into your server resources and add `ensure <folder name>` to server.cfg.');
@@ -438,7 +688,11 @@ function buildReadme(r, files) {
   }
   if (r.textures.length) {
     L.push('Textures:');
-    for (const t of r.textures) L.push(`  ${t.file}  -> ${t.ytd}.ytd  [${t.format}]${t.solidColour ? ' (solid material colour)' : ''}`);
+    for (const t of r.textures) {
+      if (t.mode === 'embed') L.push(`  ${t.file}  -> embedded in ${t.ydr}.ydr  [${t.format}, ${t.width}x${t.height}, ${t.mips} mips, ${t.source}]`);
+      else if (t.mode === 'vanilla-reference') L.push(`  ${t.ydr}.ydr uses vanilla textures from ${t.ytd}.ytd (archetype textureDictionary)`);
+      else L.push(`  ${t.file}  -> ${t.ytd}.ytd  [${t.format}]${t.solidColour ? ' (solid material colour)' : ''}`);
+    }
     L.push('');
   }
   if (r.warnings.length) {
@@ -459,7 +713,14 @@ function buildReadme(r, files) {
  * @param {Object} options
  * @param {string} options.dir  target resource folder
  * @param {boolean} [options.includeTextures=true]
- * @param {boolean} [options.solidColourTextures=true]
+ * @param {boolean} [options.solidColourTextures=true]  untextured materials get a small solid-colour texture
+ * @param {'embed'|'png-stubs'} [options.textureMode='embed']  embed DDS in each ydr, or the old PNG + .ytd.xml stubs
+ * @param {'A8R8G8B8'|'DXT5'} [options.alphaFormat='A8R8G8B8']  format of diffuse textures with alpha on alpha shaders
+ * @param {number} [options.maxTextureSize=2048]
+ * @param {boolean} [options.autoNormalSpec=true]  'default' + normalMap/specMap → normal_spec
+ * @param {(q:{ytd:string,name:string})=>Promise<Uint8Array|null>} [options.getGameTextureDDS]  original DDS for mat.gta.embed
+ * @param {(bytes:Uint8Array, mime:string)=>Promise<{rgba,width,height}|null>} [options.imageDecoder]  extra image decoder
+ * @param {Set<string>|string[]} [options.vanillaTextureNames]  exact vanilla-name clash check
  * @param {'world'|'local'} [options.collisionSpace='world']
  * @param {'inverted'|'raw'} [options.mloEntityRotations='inverted']
  * @param {boolean|null} [options.writeYmf=null]  null = only for MLOs
@@ -471,7 +732,9 @@ export default async function exportFiveMResource(app, options = {}) {
   const { dir, native = app.native } = options;
   if (!dir) throw new Error('exportFiveMResource: options.dir is required');
   if (!native?.writeFile) throw new Error('exportFiveMResource: app.native.writeFile is not available');
-  const { files, report } = collectFiveMResource(app, options);
+  // original game DDS for vanilla textures set to "embed", when the game texture helper is linked
+  const getGameTextureDDS = options.getGameTextureDDS ?? (app.gtaTextures?.ddsFor ? (t) => app.gtaTextures.ddsFor(t).catch(() => null) : undefined);
+  const { files, report } = await collectFiveMResource(app, { ...options, getGameTextureDDS });
   const root = String(dir).replace(/[\\/]+$/, '');
   const written = [];
   for (const f of files) {
@@ -479,7 +742,25 @@ export default async function exportFiveMResource(app, options = {}) {
     await native.writeFile(p, f.data, f.encoding);
     written.push(p);
   }
-  return { ...report, dir: root, files: written };
+  // XML -> binary with the CodeWalker-based helper, so stream/ is ready for FiveM as-is
+  const binary = options.binary ?? true;
+  let conversion = null;
+  if (binary && native.gtatex?.convertResource) {
+    const toolPath = app.settings?.get?.('gtaToolPath') || null;
+    const ver = await native.gtatex.version(toolPath).catch(() => null);
+    if (!ver) {
+      conversion = { ok: false, skipped: true, error: 'Converter not installed (or too old to convert). Files are XML; install it via Settings → GTA tools, or convert in CodeWalker.' };
+    } else {
+      try {
+        conversion = await native.gtatex.convertResource(toolPath, root, { keepXml: true });
+      } catch (e) {
+        conversion = { ok: false, error: String(e.message || e) };
+      }
+    }
+    report.warnings = report.warnings || [];
+    if (!conversion.ok) report.warnings.push('Binary conversion: ' + (conversion.error || `${conversion.failed?.length || 0} file(s) failed — see conversion.failed`));
+  }
+  return { ...report, dir: root, files: written, binary: conversion?.ok === true, conversion };
 }
 
 export { exportFiveMResource };

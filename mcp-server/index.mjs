@@ -267,6 +267,21 @@ command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply). up_axis 
 });
 command('save_project', 'Save the scene as a .vforge project (path optional if already saved).', { path: z.string().optional() });
 
+// ----- collections (outliner folders)
+command('collection_list', 'List collections (outliner folders) with parent, visibility and their objects.', {});
+command('collection_create', 'Create a collection, optionally inside a parent, and optionally move objects into it.', {
+  name: z.string(), parent: z.string().optional(), objects: z.array(z.string()).optional(),
+});
+command('collection_move', 'Move objects into a collection (name or id). Omit collection to move them to the scene root.', {
+  objects: z.array(z.string()).min(1), collection: z.string().optional(),
+});
+command('collection_set', 'Rename, show/hide or re-parent a collection.', {
+  collection: z.string(), name: z.string().optional(), visible: z.boolean().optional(), parent: z.string().nullable().optional(),
+});
+command('collection_delete', 'Delete a collection; objects move to its parent unless delete_objects is true.', {
+  collection: z.string(), delete_objects: z.boolean().optional(),
+});
+
 // ----- asset library (reusable meshes shared by every project)
 command('library_list', 'List assets in the mesh library (shared across projects): name, category, tags, tris, size.', {
   search: z.string().optional().describe('Filter by name or tag'), category: z.string().optional(),

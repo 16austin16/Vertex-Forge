@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
+const gtaTextures = require('./native/gtaTextures.js');
 
 const BRIDGE_PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
 let win = null;
@@ -73,6 +74,7 @@ ipcMain.handle('app:info', async () => ({
   documents: app.getPath('documents'),
   version: app.getVersion(),
 }));
+gtaTextures.register(ipcMain, app); // GTA texture tool + external library IPC
 ipcMain.handle('win:title', async (_e, t) => { if (win) win.setTitle(t); });
 
 // Renderer answers RPC calls with this.

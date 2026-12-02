@@ -28,10 +28,19 @@
 //  - Unused texture samplers (e.g. BumpSampler on glass_env when no texture is given) are written
 //    as self-closing <Item name=".." type="Texture" /> (CodeWalker accepts this → null texture).
 //    In game a null sampler should fall back to a default texture, but this is not verified.
+//  - Embedded textures: <ShaderGroup><TextureDictionary><Item>…</Item></TextureDictionary><Shaders>… —
+//    TextureDictionary BEFORE Shaders, as ShaderGroup.WriteXml writes it (Drawable.cs) and as in Sollumz
+//    tests/assets/sollumz_cube.ydr.xml. The DDS files must be in "<ydr name>/" next to the .ydr.xml
+//    (CodeWalker import passes "<dir>/<file name without .ydr.xml>" as ddsfolder; Texture.ReadXml throws
+//    "Texture file not found" if a FileName is missing there).
+//  - Shader 'alpha' = Sollumz writes <Name>default</Name><FileName>alpha.sps</FileName> bucket 1 (sollumz_cube).
+//  - Vertex colours: GTAV1 layouts only have Colour0 and Colour1 (no Colour2 semantic in VertexSemantics);
+//    terrain_cb_w_4lyr's layout is Position Normal Colour0 Colour1 TexCoord0 Tangent (szio Shaders.xml).
 //  - FlagsHigh/Med/Low/Vlow: CodeWalker recomputes the render-mask flags on import
 //    (BuildRenderMasks), we write 1 for present LOD levels like the Sollumz samples.
 
 import { XmlWriter, num, aabb, aabbUnion, boundingSphere } from './xmlUtil.js';
+import { writeTextureItems } from './texture.js';
 
 const T = (name) => ({ name, type: 'Texture' });
 const V = (name, x = 0, y = 0, z = 0, w = 0) => ({ name, type: 'Vector', v: [x, y, z, w] });
@@ -66,7 +75,7 @@ export const SHADER_DEFS = {
   glass_env: {
     files: [['glass_env.sps', 1]],
     layout: ['Position', 'Normal', 'Colour0', 'TexCoord0', 'Tangent'],
-    diffuse: 'DiffuseSampler',
+    diffuse: 'DiffuseSampler', normal: 'BumpSampler', spec: 'SpecSampler',
     params: [T('DiffuseSampler'), T('BumpSampler'), T('SpecSampler'), V('useTessellation', 0), V('bumpiness', 0.1),
       V('specMapIntMask', 1, 0, 0), V('specularIntensityMult', 1), V('specularFalloffMult', 400), V('specularFresnel', 0.96),
       V('globalAnimUV1', 0, 1, 0), V('globalAnimUV0', 1, 0, 0)],
@@ -78,10 +87,18 @@ export const SHADER_DEFS = {
     params: [T('DiffuseSampler'), V('matMaterialColorScale', 1, 0, 0, 1), V('HardAlphaBlend', 1), V('useTessellation', 0),
       V('emissiveMultiplier', 1)],
   },
+  normal_spec: {
+    files: [['normal_spec.sps', 0]], alpha: ['normal_spec_alpha.sps', 1], cutout: ['normal_spec_cutout.sps', 3],
+    layout: ['Position', 'Normal', 'Colour0', 'TexCoord0', 'Tangent'],
+    diffuse: 'DiffuseSampler', normal: 'BumpSampler', spec: 'SpecSampler',
+    params: [T('DiffuseSampler'), T('BumpSampler'), T('SpecSampler'), V('HardAlphaBlend', 1), V('useTessellation', 0),
+      V('wetnessMultiplier', 1), V('bumpiness', 1), V('specMapIntMask', 1, 0, 0), V('specularIntensityMult', 1),
+      V('specularFalloffMult', 100), V('specularFresnel', 0.75)],
+  },
   terrain_cb_w_4lyr: {
     files: [['terrain_cb_w_4lyr.sps', 0]],
     layout: ['Position', 'Normal', 'Colour0', 'Colour1', 'TexCoord0', 'Tangent'],
-    diffuse: 'TextureSampler_layer0',
+    diffuse: 'TextureSampler_layer0', normal: 'BumpSampler_layer0',
     params: [T('TextureSampler_layer0'), T('BumpSampler_layer0'), T('TextureSampler_layer1'), T('BumpSampler_layer1'),
       T('TextureSampler_layer2'), T('BumpSampler_layer2'), T('TextureSampler_layer3'), T('BumpSampler_layer3'),
       V('materialWetnessMultiplier', 0.5, 0.7, 0.8, 0.6), V('bumpSelfShadowAmount', 0.3), V('bumpiness', 1),
@@ -170,11 +187,15 @@ function shaderKey(m) {
     !!m.alpha, m.params || null, m.fileName || null]);
 }
 
+/** Shader preset names accepted by buildYdr (SHADER_DEFS keys + 'alpha' = default/alpha.sps). */
+export const SHADER_NAMES = [...Object.keys(SHADER_DEFS), 'alpha'];
+
 function resolveShader(m) {
+  const isAlphaPreset = m.shader === 'alpha';
   const name = SHADER_DEFS[m.shader] ? m.shader : 'default';
   const def = SHADER_DEFS[name];
   let [fileName, bucket] = def.files[0];
-  if (m.alpha && def.alpha) [fileName, bucket] = def.alpha;
+  if ((m.alpha || isAlphaPreset) && def.alpha) [fileName, bucket] = def.alpha;
   if (m.fileName) fileName = m.fileName;
   if (m.renderBucket != null) bucket = m.renderBucket;
   const tex = { ...(m.textures || {}) };
@@ -301,6 +322,8 @@ function writeModels(w, tag, level) {
  * @param {{med?:Array, low?:Array, vlow?:Array}} [p.lods]  lower LOD meshes (same shape)
  * @param {{high?:number, med?:number, low?:number, vlow?:number}} [p.lodDist]
  * @param {{min:number[],max:number[],center?:number[],radius?:number}} [p.bounds]  override bounding volumes
+ * @param {Array<{name,width,height,mipLevels,format,usage?,usageFlags?}>} [p.embeddedTextures]  written as
+ *        <ShaderGroup><TextureDictionary>; the caller writes "<name>/<texture>.dds" next to the .ydr.xml
  * @param {number[]} [p.defaultColour0=INTERIOR_COLOUR0]  used where a mesh has no colours0
  * @param {boolean} [p.flipV=true]
  * @returns {{ xml:string, bbox, sphere, shaders, textures:string[], geometryCount:number, vertexCount:number, triCount:number }}
@@ -350,6 +373,12 @@ export function buildYdr(p) {
   w.ivalue('FlagsLow', hasLevel[2] ? 1 : 0);
   w.ivalue('FlagsVlow', hasLevel[3] ? 1 : 0);
   w.open('ShaderGroup');
+  const emb = p.embeddedTextures || [];
+  if (emb.length) {
+    w.open('TextureDictionary');
+    writeTextureItems(w, emb);
+    w.close('TextureDictionary');
+  }
   w.open('Shaders');
   for (const s of shaders) {
     w.open('Item');
@@ -382,7 +411,7 @@ export function buildYdr(p) {
   const textures = [...new Set(shaders.flatMap((s) => s.params.filter((x) => x.type === 'Texture' && x.texture).map((x) => x.texture)))];
   const all = levels.flatMap((l) => l.geometries);
   return {
-    xml: w.toString(), bbox, sphere, shaders, textures,
+    xml: w.toString(), bbox, sphere, shaders, textures, embeddedTextures: emb.map((t) => t.name),
     geometryCount: all.length,
     vertexCount: all.reduce((n, g) => n + g.vertexCount, 0),
     triCount: all.reduce((n, g) => n + g.triCount, 0),

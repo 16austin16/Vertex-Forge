@@ -13,7 +13,7 @@ export function objInfo(o, detail = false) {
   const bb = new THREE.Box3().setFromObject(o);
   const q = o.quaternion;
   const info = {
-    id: vf.id, name: o.name, kind: vf.kind, visible: o.visible,
+    id: vf.id, name: o.name, kind: vf.kind, visible: o.visible, collection: vf.collection ? a_path(o) : null,
     position: o.position.toArray().map(r6), rotation: [o.rotation.x, o.rotation.y, o.rotation.z].map((x) => r6(deg(x))),
     quaternion_wxyz: [q.w, q.x, q.y, q.z].map(r6), scale: o.scale.toArray().map(r6),
     bounds: { min: bb.min.toArray().map(r6), max: bb.max.toArray().map(r6) },
@@ -23,6 +23,9 @@ export function objInfo(o, detail = false) {
   return info;
 }
 const r6 = (x) => Math.round(x * 1e6) / 1e6;
+const a_path = (o) => { const sm = o.parent && findSM(o); return sm ? sm.collectionPath(o.userData.vf.collection) : o.userData.vf.collection; };
+let _sm = null;
+const findSM = () => _sm;
 
 function need(app, ref) {
   const o = app.sm.resolve(ref);
@@ -39,6 +42,19 @@ function applyTransformParams(o, p) {
 
 export function registerCoreCommands(app) {
   const R = (c) => app.commands.register(c);
+  _sm = app.sm;
+
+  // ----- collections -----
+  R({ name: 'collection_list', description: 'List collections (folders in the outliner) with parent, visibility and object names.',
+    run: (a) => a.sm.collections.map((c) => ({ ...c, path: a.sm.collectionPath(c.id), objects: a.sm.collectionObjects(c.id, false).map((o) => o.name) })) });
+  R({ name: 'collection_create', description: 'Create a collection (optionally inside parent) and optionally move objects into it.', params: { name: 'string', parent: 'string?', objects: 'string[]?' },
+    run: (a, p) => { const c = a.sm.createCollection(p.name, p.parent || null); if (p.objects?.length) a.sm.moveToCollection(p.objects.map((r) => need(a, r)), c.id); a.commit('New collection'); return c; } });
+  R({ name: 'collection_move', description: 'Move objects into a collection (name or id); null/empty = scene root.', params: { objects: 'string[]', collection: 'string|null' },
+    run: (a, p) => { a.sm.moveToCollection(p.objects.map((r) => need(a, r)), p.collection || null); a.commit('Move to collection'); return { ok: true }; } });
+  R({ name: 'collection_set', description: 'Rename, show/hide, or re-parent a collection.', params: { collection: 'string', name: 'string?', visible: 'bool?', parent: 'string|null?' },
+    run: (a, p) => { const patch = {}; if (p.name) patch.name = p.name; if (p.visible != null) patch.visible = p.visible; if (p.parent !== undefined) patch.parent = p.parent; const c = a.sm.updateCollection(p.collection, patch); a.commit('Collection'); return c; } });
+  R({ name: 'collection_delete', description: 'Delete a collection. Objects move to the parent unless delete_objects=true.', params: { collection: 'string', delete_objects: 'bool?' },
+    run: (a, p) => { a.sm.deleteCollection(p.collection, { deleteObjects: !!p.delete_objects }); a.commit('Delete collection'); return { ok: true }; } });
 
   // ----- scene queries -----
   R({ name: 'get_scene_info', description: 'List all objects with transforms, bounds and poly counts. Coordinates are Y-up metres.',
@@ -90,7 +106,7 @@ export function registerCoreCommands(app) {
   R({ name: 'duplicate_object', description: 'Duplicate an object, optionally with a new transform.', params: { object: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg]?' },
     run: (a, p) => { const c = a.sm.duplicate(need(a, p.object)); if (p.name) a.sm.rename(c, p.name); applyTransformParams(c, p); a.commit('Duplicate'); return objInfo(c); } });
   R({ name: 'set_transform', description: 'Set position / rotation (deg XYZ) or quaternion_wxyz / scale.', params: { object: 'string', position: '[x,y,z]?', rotation: '[deg]?', quaternion_wxyz: '[w,x,y,z]?', scale: 'number|[x,y,z]?' },
-    run: (a, p) => { const o = need(a, p.object); applyTransformParams(o, p); a.events.emit('transform'); a.viewport.requestRender(); a._attachGizmo(); a.commit('Transform'); return objInfo(o); } });
+    run: (a, p) => { const o = need(a, p.object); applyTransformParams(o, p); a.sm.transformsCommitted([o]); a.events.emit('transform'); a.viewport.requestRender(); a._attachGizmo(); a.commit('Transform'); return objInfo(o); } });
   R({ name: 'rename_object', params: { object: 'string', name: 'string' }, description: 'Rename an object.',
     run: (a, p) => { const o = need(a, p.object); a.sm.rename(o, p.name); a.commit('Rename'); return objInfo(o); } });
   R({ name: 'set_visibility', params: { objects: 'string[]', visible: 'bool' }, description: 'Show/hide objects.',
@@ -153,7 +169,7 @@ export function registerCoreCommands(app) {
         case 'triangulate': extra = { faces: m.triangulateFaces(faces.size ? faces : null).size }; break;
         case 'separate': {
           const part = m.extractFaces(faces); m.deleteFaces(faces);
-          const n = a.sm.addMesh(part, { name: o.name + '_part', mat: structuredClone(o.userData.vf.mat), props: o.userData.vf.props });
+          const n = a.sm.addMesh(part, { name: o.name + '_part', mats: structuredClone(o.userData.vf.mats), props: o.userData.vf.props });
           n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(o.scale);
           extra = { newObject: n.name }; break;
         }
@@ -255,7 +271,7 @@ function raycast(a, origin, direction, ignore = []) {
 function renderView(a, p) {
   const vp = a.viewport;
   const f = vp.fly;
-  const saved = { pos: vp.camera.position.clone(), yaw: f.yaw, pitch: f.pitch, vis: a.sm.objects.map((o) => [o, o.visible]), grid: vp.grid.visible, gizmo: vp.gizmoHelper.visible, overlays: vp.overlays.visible };
+  const saved = { pos: vp.camera.position.clone(), yaw: f.yaw, pitch: f.pitch, vis: a.sm.objects.map((o) => [o, o.userData.vf.selfVisible !== false]), grid: vp.grid.visible, gizmo: vp.gizmoHelper.visible, overlays: vp.overlays.visible };
   try {
     if (p.position) vp.camera.position.fromArray(p.position);
     if (p.target) f.lookAt(p.target);

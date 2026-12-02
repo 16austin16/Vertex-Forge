@@ -119,6 +119,7 @@ export class ActionBar {
         ['Hide', 'H', () => { a.sm.selection.forEach((o) => (o.visible = false)); a.sm.deselectAll(); a.events.emit('scene'); a.viewport.requestRender(); }, !sel],
         ['Show All', 'Alt+H', () => { a.sm.objects.forEach((o) => (o.visible = true)); a.events.emit('scene'); a.viewport.requestRender(); }],
         ['Apply Xform', '', () => a.applyTransforms(), !sel],
+        ['Collection', 'M', (ev) => ui.showMoveToCollection(ev), !sel],
       ] },
       { group: '', items: [['Delete', 'X', () => a.deleteSelected(), !sel, false, 'danger'], ['Edit Mesh', 'Tab', () => a.setMode('edit'), !sel, false, 'primary']] },
     ];

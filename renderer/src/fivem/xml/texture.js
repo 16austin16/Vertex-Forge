@@ -1,7 +1,10 @@
 // Texture helpers for the FiveM export (pure JS, no DOM): data-URL parsing, PNG header inspection,
 // a tiny solid-colour PNG encoder (for untextured materials), and a .ytd.xml writer.
 //
-// We do not encode DDS. The .ytd.xml written here references <name>.dds files in a folder named like
+// DDS encoding lives in renderer/src/io/dds.js. `writeTextureItems` writes the CodeWalker texture
+// <Item>s shared by the embedded ydr <ShaderGroup><TextureDictionary> and the .ytd.xml stubs.
+//
+// The .ytd.xml written here (legacy textureMode 'png-stubs') references <name>.dds files in a folder named like
 // the ytd (CodeWalker's XML import looks for textures in "<file name without .ytd.xml>/"; when the DDS
 // exists, CodeWalker takes width/height/mips/format from the DDS header — Texture.cs ReadXml). Verified
 // against CodeWalker Texture.cs and Sollumz tests/assets/cwxml/txd.ytd.xml.
@@ -13,6 +16,7 @@ const b64decode = (s) => {
   // eslint-disable-next-line no-undef
   return new Uint8Array(Buffer.from(s, 'base64'));
 };
+export const bytesToBase64 = (u8) => b64encode(u8);
 const b64encode = (u8) => {
   if (typeof btoa === 'function') { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   // eslint-disable-next-line no-undef
@@ -107,9 +111,37 @@ export function solidColourPng(hex, alpha = 1, size = 8) {
   return encodePngRGBA(size, size, rgba);
 }
 
+/** CodeWalker TextureFormat name for a dds.js / parseDDSHeader format ('DXT1' → 'D3DFMT_DXT1'). */
+export const d3dFormat = (fmt) => `D3DFMT_${String(fmt || 'DXT1').replace(/^D3DFMT_/, '')}`;
+
+/**
+ * Write texture <Item>s in the order CodeWalker's Texture.WriteXml uses (TextureBase: Name, Unk32, Usage,
+ * UsageFlags, ExtraFlags; Texture: Width, Height, MipLevels, Format, FileName). On import CodeWalker
+ * replaces Width/Height/MipLevels/Format with the values from the DDS file (Texture.ReadXml).
+ * @param {XmlWriter} w
+ * @param {Array<{name:string, width?:number, height?:number, mipLevels?:number, format?:string, alpha?:boolean,
+ *   usage?:string, usageFlags?:string}>} textures  format: 'DXT1'|'DXT5'|'A8R8G8B8'|... (default from alpha)
+ */
+export function writeTextureItems(w, textures) {
+  for (const t of textures) {
+    w.open('Item');
+    w.text('Name', t.name);
+    w.ivalue('Unk32', 0);
+    w.text('Usage', t.usage || 'UNKNOWN');
+    w.text('UsageFlags', t.usageFlags || '0');
+    w.ivalue('ExtraFlags', 0);
+    w.ivalue('Width', t.width || 256);
+    w.ivalue('Height', t.height || 256);
+    w.ivalue('MipLevels', t.mipLevels || 1);
+    w.text('Format', d3dFormat(t.format || (t.alpha ? 'A8R8G8B8' : 'DXT1')));
+    w.text('FileName', `${t.name}.dds`);
+    w.close('Item');
+  }
+}
+
 /**
  * .ytd.xml for a texture dictionary.
- * @param {Array<{name:string, width?:number, height?:number, alpha?:boolean, mipLevels?:number}>} textures
+ * @param {Array<{name:string, width?:number, height?:number, alpha?:boolean, mipLevels?:number, format?:string}>} textures
  *   Each expects `<name>.dds` in the folder next to the xml named like the ytd.
  *   Format is informative only (CodeWalker reads the real one from the DDS): DXT1 for opaque,
  *   A8R8G8B8 for alpha (DXT1 drops alpha — wishlist convention).
@@ -118,20 +150,7 @@ export function buildYtdXml(textures) {
   const w = new XmlWriter();
   if (!textures.length) { w.leaf('TextureDictionary'); return w.toString(); }
   w.open('TextureDictionary');
-  for (const t of textures) {
-    w.open('Item');
-    w.text('Name', t.name);
-    w.ivalue('Unk32', 0);
-    w.text('Usage', 'UNKNOWN');
-    w.text('UsageFlags', '0');
-    w.ivalue('ExtraFlags', 0);
-    w.ivalue('Width', t.width || 256);
-    w.ivalue('Height', t.height || 256);
-    w.ivalue('MipLevels', t.mipLevels || 1);
-    w.text('Format', t.alpha ? 'D3DFMT_A8R8G8B8' : 'D3DFMT_DXT1');
-    w.text('FileName', `${t.name}.dds`);
-    w.close('Item');
-  }
+  writeTextureItems(w, textures);
   w.close('TextureDictionary');
   return w.toString();
 }

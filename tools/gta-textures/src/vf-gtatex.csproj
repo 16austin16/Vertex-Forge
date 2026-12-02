@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    vf-gtatex: Vertex Forge's GTA V helper, built on CodeWalker.Core (MIT, https://github.com/dexyfex/CodeWalker).
+      convert                      CodeWalker XML -> binary .ydr/.ybn/.ytyp/.ymap/... (no game install needed)
+      check/index/props/export/... read textures and props from a GTA V install (keys come from the user's own exe)
+
+    CodeWalkerDir can be either
+      - a CodeWalker source checkout (contains CodeWalker.Core\CodeWalker.Core.csproj) -> built from source (CI does this), or
+      - a CodeWalker release folder with CodeWalker.Core.dll, SharpDX.dll, SharpDX.Mathematics.dll
+    e.g.  dotnet publish -c Release -p:CodeWalkerDir="C:\Tools\CodeWalker"
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>vf-gtatex</AssemblyName>
+    <RootNamespace>VfGtaTex</RootNamespace>
+    <Version>1.1.0</Version>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <CodeWalkerDir Condition="'$(CodeWalkerDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\external\CodeWalker</CodeWalkerDir>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(CodeWalkerDir)\CodeWalker.Core\CodeWalker.Core.csproj')">
+    <ProjectReference Include="$(CodeWalkerDir)\CodeWalker.Core\CodeWalker.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('$(CodeWalkerDir)\CodeWalker.Core\CodeWalker.Core.csproj')">
+    <Reference Include="CodeWalker.Core"><HintPath>$(CodeWalkerDir)\CodeWalker.Core.dll</HintPath></Reference>
+    <Reference Include="SharpDX"><HintPath>$(CodeWalkerDir)\SharpDX.dll</HintPath></Reference>
+    <Reference Include="SharpDX.Mathematics"><HintPath>$(CodeWalkerDir)\SharpDX.Mathematics.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

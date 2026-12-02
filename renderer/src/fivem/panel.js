@@ -174,14 +174,14 @@ function toolsSection(app, sel) {
   const s = section('Tools');
   const needSel = (fn) => () => (names.length ? fn() : app.toast('Select objects first', 'warn'));
   s.append(btns(
-    btn('Room from selection', needSel(() => createRoomDialog(app, names))),
-    btn('Collision from selection', needSel(() => run(app, 'fivem_make_collision', { objects: names }, (r) => `Collision: ${r.map((x) => x.name).join(', ')}`))),
-    btn('Portal from quad', needSel(() => portalFromQuadDialog(app, app.sm.active))),
-    btn('Place entity…', () => placeEntityDialog(app)),
-    btn('Wall with openings…', () => wallDialog(app)),
-    btn('Generate LODs', needSel(() => lodDialog(app, app.sm.active))),
-    btn('Check mesh (GTA)', needSel(() => checkMeshDialog(app, app.sm.active))),
-    btn('Nudge z-fighting', needSel(() => run(app, 'nudge_coplanar', { object: app.sm.active.name }, (r) => `Moved ${r.moved_faces} faces (${r.pairs} coplanar pairs)`))),
+    tipped("Creates an MLO room whose box fits around the selected objects (with optional padding) and assigns those objects to it. Every interior needs at least one room.", btn('Room from selection', needSel(() => createRoomDialog(app, names)))),
+    tipped("Makes a collision (.ybn) copy of the selected objects, joined into one mesh so door and window holes stay open. Set its material (CONCRETE, METAL\u2026) afterwards, per object or per face.", btn('Collision from selection', needSel(() => run(app, 'fivem_make_collision', { objects: names }, (r) => `Collision: ${r.map((x) => x.name).join(', ')}`)))),
+    tipped("Turns the selected 4-corner face/object into a portal between two rooms (or a room and the outside). The winding is checked and fixed so the portal faces the right way.", btn('Portal from quad', needSel(() => portalFromQuadDialog(app, app.sm.active)))),
+    tipped("Places a prop marker (e.g. prop_chair_01a) with archetype name, heading and flags. Can snap to the ground. Static furniture uses flags 1572896, doors must be 0.", btn('Place entity…', () => placeEntityDialog(app))),
+    tipped("Builds a solid wall from start/end, height and thickness, with rectangular holes for doors and windows. All quads, no T-junctions, with world-aligned UVs.", btn('Wall with openings…', () => wallDialog(app))),
+    tipped("Creates simplified copies of the selected object (MED / LOW / VLOW detail) for distance rendering. They are hidden by default and folded into the same .ydr on export.", btn('Generate LODs', needSel(() => lodDialog(app, app.sm.active)))),
+    tipped("Scans the selected object for problems that show up in game: open edges, T-junction cracks, flipped faces, degenerate triangles, duplicate vertices and z-fighting. Results use GTA coordinates.", btn('Check mesh (GTA)', needSel(() => checkMeshDialog(app, app.sm.active)))),
+    tipped("Finds faces that overlap another face on the same plane (flickering in game) and pushes the smaller one out by 2 mm along its normal.", btn('Nudge z-fighting', needSel(() => run(app, 'nudge_coplanar', { object: app.sm.active.name }, (r) => `Moved ${r.moved_faces} faces (${r.pairs} coplanar pairs)`)))),
   ));
   return s;
 }
@@ -190,12 +190,12 @@ function sceneSection(app) {
   const d = sceneData(app);
   const set = (patch) => run(app, 'fivem_set_scene', patch);
   const s = section('MLO / Scene');
-  s.append(row('Prefix', input(d.prefix, (v) => set({ prefix: v.trim() }))));
-  s.append(row('MLO name', input(d.mloName, (v) => set({ mlo_name: v.trim() }))));
-  s.append(row('Ymap name', input(d.ymapName, (v) => set({ ymap_name: v.trim() }))));
-  s.append(row('Origin (GTA)', vecInput(d.originGta, (v) => set({ origin: v }))));
-  s.append(btns(btn('Origin from rooms', () => set({ origin_from: 'rooms' }))));
-  s.append(row('ityp deps', input(d.itypDeps.join(', '), (v) => set({ ityp_deps: v.split(',').map((x) => x.trim()).filter(Boolean) }))));
+  s.append(tippedRow("Short lowercase resource prefix (e.g. bpd). Used to name every exported file: <prefix>_milo_, <prefix>_col, \u2026 Avoids clashes with vanilla names.", 'Prefix', input(d.prefix, (v) => set({ prefix: v.trim() }))));
+  s.append(tippedRow("Archetype name of the interior (MLO) in the .ytyp. Convention: <prefix>_milo_.", 'MLO name', input(d.mloName, (v) => set({ mlo_name: v.trim() }))));
+  s.append(tippedRow("Name of the .ymap that places the interior in the world. Convention: same as the MLO name.", 'Ymap name', input(d.ymapName, (v) => set({ ymap_name: v.trim() }))));
+  s.append(tippedRow("World position (GTA X, Y, Z) of the MLO origin. All interior geometry and collision is exported relative to this point, and the ymap places the MLO here.", 'Origin (GTA)', vecInput(d.originGta, (v) => set({ origin: v }))));
+  s.append(btns(tipped("Sets the MLO origin to the centre-bottom of all rooms. Use this once the rooms are built, before exporting.", btn('Origin from rooms', () => set({ origin_from: 'rooms' })))));
+  s.append(tippedRow("Comma-separated vanilla .ytyp names your props come from (e.g. v_int_1). Written into _manifest.ymf so the game loads them before your interior.", 'ityp deps', input(d.itypDeps.join(', '), (v) => set({ ityp_deps: v.split(',').map((x) => x.trim()).filter(Boolean) }))));
   return s;
 }
 
@@ -214,7 +214,7 @@ function validationSection(app) {
   }
   if (r.issues.length > shown.length) ul.append(h('li', {}, hint(`… ${r.issues.length - shown.length} more (fivem_validate)`)));
   s.append(ul);
-  s.append(btns(btn('Fix names', () => run(app, 'fivem_fix_names', {}, (x) => `Renamed ${x.renamed.length}`)), btn('Assign rooms', () => run(app, 'fivem_assign_rooms', {}, (x) => `Assigned ${x.assigned.length}`)), btn('Fix portals', () => run(app, 'fivem_fix_portals', {}, (x) => `Fixed ${x.fixed.length} portals`))));
+  s.append(btns(tipped("Renames objects to lowercase with the resource prefix (e.g. Cube -> bpd_cube). GTA asset names must be lowercase and unique.", btn('Fix names', () => run(app, 'fivem_fix_names', {}, (x) => `Renamed ${x.renamed.length}`))), tipped("Assigns every drawable, collision and entity to the room whose box contains it. Objects outside all rooms go to limbo (exterior).", btn('Assign rooms', () => run(app, 'fivem_assign_rooms', {}, (x) => `Assigned ${x.assigned.length}`))), tipped("Re-checks every portal and flips any whose winding points the wrong way between its from/to rooms.", btn('Fix portals', () => run(app, 'fivem_fix_portals', {}, (x) => `Fixed ${x.fixed.length} portals`)))));
   return s;
 }
 
@@ -337,6 +337,19 @@ export async function exportDialog(app) {
   const res = await app.native?.openDialog?.({ title: 'Export FiveM resource to folder', properties: ['openDirectory', 'createDirectory'] });
   const dir = Array.isArray(res) ? res[0] : res?.filePaths?.[0] || (typeof res === 'string' ? res : null);
   if (!dir) return;
+  app.toast('Exporting FiveM resource…', 'info', 2500);
   const r = await run(app, 'fivem_export_resource', { dir });
-  if (r) app.toast(`FiveM resource exported to ${r.dir || dir}`, 'ok', 6000);
+  if (!r) return;
+  const c = r.conversion;
+  const lines = [];
+  if (r.binary) lines.push(`✔ Binary files ready for FiveM: ${c.count} converted with CodeWalker (XML kept in xml_source/).`);
+  else if (c?.skipped) lines.push('⚠ Exported as XML only — the converter is not installed. Install it in Settings → GTA tools, or convert the stream/*.xml files in CodeWalker.');
+  else if (c) lines.push(`⚠ Conversion problems: ${c.error || (c.failed || []).map((f) => f.in.replace(/^.*[\\/]/, '') + ': ' + f.error).join('\n')}`);
+  for (const w of (r.warnings || []).slice(0, 12)) lines.push('• ' + w);
+  const pre = h('pre', { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto' }, `${r.dir}\n\n` + lines.join('\n'));
+  app.ui.dialog({ title: r.binary ? 'FiveM resource exported (binary)' : 'FiveM resource exported', body: pre, buttons: [{ label: 'Open folder', value: () => app.native.openPath?.(r.dir) }, { label: 'OK', value: true, primary: true }] });
 }
+
+/** Hover description (styled tooltip, see UI.js data-tip). */
+function tipped(text, node) { node.dataset.tip = text; return node; }
+function tippedRow(text, label, ...controls) { const r = row(label, ...controls); r.dataset.tip = text; return r; }

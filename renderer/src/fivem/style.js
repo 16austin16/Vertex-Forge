@@ -20,13 +20,13 @@ export function applyStyle(app, obj) {
   if (st) {
     const same = STYLE_KEYS.every((k) => vf.mat[k] === st[k]);
     if (!vf.props.fivemOrigMat) vf.props.fivemOrigMat = pick(vf.mat);
-    if (!same) { app.sm.setMaterial(obj, { ...st }); return true; }
+    if (!same) { app.sm.setMaterial(obj, { ...st }, 'all'); return true; }
     return false;
   }
   if (vf.props.fivemOrigMat) {
     const orig = vf.props.fivemOrigMat;
     delete vf.props.fivemOrigMat;
-    app.sm.setMaterial(obj, orig);
+    app.sm.setMaterial(obj, orig, 'all');
     return true;
   }
   return false;
@@ -39,7 +39,8 @@ export function refreshStyles(app) {
   let changed = false;
   for (const o of app.sm.objects) {
     const t = getFivem(o)?.type;
-    const m = o.material;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) {
     if (!m) continue;
     if (t === 'room') {
       // back faces only: rooms never block clicks on the geometry inside them
@@ -49,6 +50,7 @@ export function refreshStyles(app) {
       if (m.depthWrite) { m.depthWrite = false; m.needsUpdate = true; changed = true; }
       if (t === 'collision' && m.polygonOffsetFactor !== -1) { m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; m.needsUpdate = true; changed = true; }
       if (o.renderOrder !== 3) { o.renderOrder = 3; o.castShadow = o.receiveShadow = false; changed = true; }
+    }
     }
   }
   if (changed) app.viewport?.requestRender?.();

@@ -70,35 +70,40 @@ export function writeOBJ(meshes, mtlName) {
   const mtl = ['# Vertex Forge MTL'];
   const textures = [];
   const matNames = new Map();
+  const nameFor = (mat) => {
+    const key = JSON.stringify(mat);
+    let matName = matNames.get(key);
+    if (matName) return matName;
+    matName = sanitize(mat.name || 'Material');
+    while ([...matNames.values()].includes(matName)) matName += '_';
+    matNames.set(key, matName);
+    const c = new THREE.Color(mat.color);
+    mtl.push('', `newmtl ${matName}`, `Kd ${c.r.toFixed(4)} ${c.g.toFixed(4)} ${c.b.toFixed(4)}`, 'Ka 0 0 0', 'Ks 0.1 0.1 0.1', `d ${mat.opacity ?? 1}`, 'illum 2');
+    for (const [key2, stmt, suffix] of [['map', 'map_Kd', ''], ['normalMap', 'norm', '_n'], ['specMap', 'map_Ks', '_s']]) {
+      const mt = mat[key2] && /^data:image\/(\w+);base64,(.*)$/.exec(mat[key2]);
+      if (!mt) continue;
+      const file = `${matName}${suffix}.${mt[1] === 'jpeg' ? 'jpg' : mt[1]}`;
+      textures.push({ file, base64: mt[2] });
+      mtl.push(`${stmt} ${file}`);
+    }
+    return matName;
+  };
   let vOff = 1;
   for (const m of meshes) {
-    const key = JSON.stringify(m.mat);
-    let matName = matNames.get(key);
-    if (!matName) {
-      matName = sanitize(m.mat.name || 'Material');
-      while ([...matNames.values()].includes(matName)) matName += '_';
-      matNames.set(key, matName);
-      const c = new THREE.Color(m.mat.color);
-      mtl.push('', `newmtl ${matName}`, `Kd ${c.r.toFixed(4)} ${c.g.toFixed(4)} ${c.b.toFixed(4)}`, 'Ka 0 0 0', 'Ks 0.1 0.1 0.1', `d ${m.mat.opacity ?? 1}`, 'illum 2');
-      if (m.mat.map) {
-        const mt = /^data:image\/(\w+);base64,(.*)$/.exec(m.mat.map);
-        if (mt) {
-          const file = `${matName}.${mt[1] === 'jpeg' ? 'jpg' : mt[1]}`;
-          textures.push({ file, base64: mt[2] });
-          mtl.push(`map_Kd ${file}`);
-        }
-      }
-    }
     lines.push('', `o ${sanitize(m.name)}`);
     const P = m.positions, N = m.normals, U = m.uvs;
     for (let i = 0; i < P.length; i += 3) lines.push(`v ${fmt(P[i])} ${fmt(P[i + 1])} ${fmt(P[i + 2])}`);
     for (let i = 0; i < U.length; i += 2) lines.push(`vt ${fmt(U[i])} ${fmt(U[i + 1])}`);
     for (let i = 0; i < N.length; i += 3) lines.push(`vn ${fmt(N[i])} ${fmt(N[i + 1])} ${fmt(N[i + 2])}`);
-    lines.push(`usemtl ${matName}`, 's off');
+    lines.push('s off');
     const I = m.indices;
-    for (let i = 0; i < I.length; i += 3) {
-      const a = I[i] + vOff, b = I[i + 1] + vOff, c = I[i + 2] + vOff;
-      lines.push(`f ${a}/${a}/${a} ${b}/${b}/${b} ${c}/${c}/${c}`);
+    const groups = m.groups?.length ? m.groups : [{ mat: 0, start: 0, count: I.length }];
+    for (const gr of groups) {
+      lines.push(`usemtl ${nameFor((m.mats || [m.mat])[gr.mat] || m.mat)}`);
+      for (let i = gr.start; i < gr.start + gr.count; i += 3) {
+        const a = I[i] + vOff, b = I[i + 1] + vOff, c = I[i + 2] + vOff;
+        lines.push(`f ${a}/${a}/${a} ${b}/${b}/${b} ${c}/${c}/${c}`);
+      }
     }
     vOff += P.length / 3;
   }
@@ -111,18 +116,29 @@ const fmt = (x) => (Math.abs(x) < 1e-9 ? '0' : Number(x.toFixed(6)).toString());
 async function writeGLTF(meshes, binary) {
   const scene = new THREE.Scene();
   const texLoader = new THREE.TextureLoader();
-  for (const m of meshes) {
+  const makeMat = async (mm) => {
     const mat = new THREE.MeshStandardMaterial({
-      name: m.mat.name, color: new THREE.Color(m.mat.color), roughness: m.mat.roughness, metalness: m.mat.metalness,
-      transparent: (m.mat.opacity ?? 1) < 1, opacity: m.mat.opacity ?? 1, side: m.mat.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+      name: mm.name, color: new THREE.Color(mm.color), roughness: mm.roughness, metalness: mm.metalness,
+      transparent: (mm.opacity ?? 1) < 1, opacity: mm.opacity ?? 1, side: mm.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     });
-    if (m.mat.map) {
-      const tex = await texLoader.loadAsync(m.mat.map);
-      tex.colorSpace = THREE.SRGBColorSpace;
+    for (const [key, slot, srgb] of [['map', 'map', true], ['normalMap', 'normalMap', false]]) {
+      if (!mm[key]) continue;
+      const tex = await texLoader.loadAsync(mm[key]);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.flipY = false;
-      mat.map = tex;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      mat[slot] = tex;
     }
-    const mesh = new THREE.Mesh(exportMeshToGeometry(m), mat);
+    return mat;
+  };
+  for (const m of meshes) {
+    const mats = m.mats || [m.mat];
+    const geo = exportMeshToGeometry(m);
+    if (m.colours?.[0]) geo.setAttribute('color', new THREE.BufferAttribute(m.colours[0], 4, true));
+    for (const gr of m.groups || []) geo.addGroup(gr.start, gr.count, gr.mat);
+    const used = [...new Set((m.groups || [{ mat: 0 }]).map((g) => g.mat))];
+    const matList = await Promise.all(mats.map((mm, i) => (used.includes(i) ? makeMat(mm) : new THREE.MeshStandardMaterial())));
+    const mesh = new THREE.Mesh(geo, m.groups?.length > 1 ? matList : matList[m.groups?.[0]?.mat ?? 0]);
     mesh.name = m.name;
     m.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
     if (m.props && Object.keys(m.props).length) mesh.userData = { vertexForge: m.props };

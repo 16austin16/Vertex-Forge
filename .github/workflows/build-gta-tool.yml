@@ -39,7 +39,7 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Publish vf-gtatex
-        run: dotnet publish tools/gta-textures/vf-gtatex.csproj -c Release -o dist/vf-gtatex
+        run: dotnet publish tools/gta-textures/src/vf-gtatex.csproj -c Release -o dist/vf-gtatex
 
       - name: Smoke test — convert sample resource XML with CodeWalker
         shell: pwsh

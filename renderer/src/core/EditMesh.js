@@ -1,16 +1,21 @@
 // EditMesh — the app's editable polygon mesh (n-gons, like Blender).
 // positions: Array<[x,y,z]>   faces: Array<int[]> (CCW winding = front)
 // uvs: optional Array<Array<[u,v]>|null> parallel to faces (per face-corner)
+// faceMat: Array<int> parallel to faces — index into the object's material slots
+// colors: { [channel 0|1|2]: Array<Array<[r,g,b,a]>|null> } per face-corner (0-255)
+// Every operation keeps these per-face attributes in step via face "records" (_rec/_setRecs).
 // Rendering / export always goes through triangulation.
 import * as THREE from 'three';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 
 export class EditMesh {
-  constructor(positions = [], faces = [], uvs = null) {
+  constructor(positions = [], faces = [], uvs = null, faceMat = null, colors = null) {
     this.positions = positions;
     this.faces = faces;
     this.uvs = uvs || faces.map(() => null);
+    this.faceMat = faceMat || faces.map(() => 0);
+    this.colors = colors || {};
     this.smooth = false;
     this.autoSmoothAngle = 30; // degrees, used when smooth = true
   }
@@ -20,6 +25,8 @@ export class EditMesh {
       this.positions.map((p) => p.slice()),
       this.faces.map((f) => f.slice()),
       this.uvs.map((u) => (u ? u.map((x) => x.slice()) : null)),
+      this.faceMat.slice(),
+      cloneColors(this.colors),
     );
     m.smooth = this.smooth;
     m.autoSmoothAngle = this.autoSmoothAngle;
@@ -27,11 +34,16 @@ export class EditMesh {
   }
 
   toJSON() {
-    return { positions: this.positions, faces: this.faces, uvs: this.uvs, smooth: this.smooth, autoSmoothAngle: this.autoSmoothAngle };
+    this._sync();
+    const j = { positions: this.positions, faces: this.faces, uvs: this.uvs, smooth: this.smooth, autoSmoothAngle: this.autoSmoothAngle };
+    if (this.faceMat.some((m) => m)) j.faceMat = this.faceMat;
+    if (Object.keys(this.colors).length) j.colors = this.colors;
+    return j;
   }
 
   static fromJSON(j) {
-    const m = new EditMesh(j.positions || [], j.faces || [], j.uvs || null);
+    const m = new EditMesh(j.positions || [], j.faces || [], j.uvs || null, j.faceMat || null, j.colors || null);
+    m._sync();
     m.smooth = !!j.smooth;
     if (j.autoSmoothAngle != null) m.autoSmoothAngle = j.autoSmoothAngle;
     return m;
@@ -40,6 +52,54 @@ export class EditMesh {
   get vertexCount() { return this.positions.length; }
   get faceCount() { return this.faces.length; }
   triangleCount() { let n = 0; for (const f of this.faces) n += Math.max(0, f.length - 2); return n; }
+
+  // ---------- per-face attribute records ----------
+  /** Make uvs / faceMat / colour arrays exactly as long as faces (tolerates code that pushed faces directly). */
+  _sync() {
+    const n = this.faces.length;
+    const fit = (arr, fill) => { while (arr.length < n) arr.push(fill); if (arr.length > n) arr.length = n; return arr; };
+    fit(this.uvs, null);
+    fit(this.faceMat, 0);
+    for (const ch in this.colors) fit(this.colors[ch], null);
+  }
+  _rec(fi) {
+    const col = {};
+    for (const ch in this.colors) col[ch] = this.colors[ch][fi] || null;
+    return { f: this.faces[fi], mat: this.faceMat[fi] | 0, uv: this.uvs[fi] || null, col };
+  }
+  _newRec(f, mat = 0) { return { f, mat, uv: null, col: {} }; }
+  /** Record with corners picked/reordered (corner = index into the face). */
+  _pick(r, corners) {
+    const col = {};
+    for (const ch in r.col) col[ch] = r.col[ch] ? corners.map((c) => r.col[ch][c].slice()) : null;
+    return { f: corners.map((c) => r.f[c]), mat: r.mat, uv: r.uv ? corners.map((c) => r.uv[c].slice()) : null, col };
+  }
+  _setRecs(recs) {
+    this.faces = recs.map((r) => r.f);
+    this.uvs = recs.map((r) => r.uv || null);
+    this.faceMat = recs.map((r) => r.mat | 0);
+    const chans = new Set(Object.keys(this.colors));
+    for (const r of recs) for (const ch in r.col || {}) if (r.col[ch]) chans.add(ch);
+    const colors = {};
+    for (const ch of chans) colors[ch] = recs.map((r) => (r.col && r.col[ch]) || null);
+    this.colors = colors;
+  }
+  _pushRec(r) {
+    this._sync();
+    for (const ch in r.col || {}) if (r.col[ch] && !this.colors[ch]) this.colors[ch] = this.faces.map(() => null);
+    this.faces.push(r.f);
+    this.uvs.push(r.uv || null);
+    this.faceMat.push(r.mat | 0);
+    for (const ch in this.colors) this.colors[ch].push((r.col && r.col[ch]) || null);
+    return this.faces.length - 1;
+  }
+  setFaceMaterial(faceSet, mat) { this._sync(); for (const fi of faceSet) this.faceMat[fi] = mat; }
+  /** Indices of material slots actually used. */
+  usedMaterials() { return [...new Set(this.faceMat)].sort((a, b) => a - b); }
+  /** After removing slot `idx` from the object: faces on it move to `fallback`, higher indices shift down. */
+  removeMaterialSlot(idx, fallback = 0) {
+    this.faceMat = this.faceMat.map((m) => (m === idx ? fallback : m > idx ? m - 1 : m));
+  }
 
   // ---------- geometry queries ----------
   faceNormal(fi, out = new THREE.Vector3()) {
@@ -108,31 +168,63 @@ export class EditMesh {
     });
   }
 
-  /** UVs for a face: stored, or generated by box projection. */
-  faceUVs(fi) {
-    if (this.uvs[fi]) return this.uvs[fi];
+  /**
+   * UVs for a face. uvOpt = { mode: 'stored'|'box'|'world', scale (metres per tile) }, matrix = object world matrix.
+   * 'stored' uses stored UVs (falls back to box); 'box' projects in local space; 'world' in world space so
+   * textures line up across objects.
+   */
+  faceUVs(fi, uvOpt = null, matrix = null) {
+    const mode = uvOpt?.mode || 'stored';
+    if (mode === 'stored' && this.uvs[fi]) return this.uvs[fi];
+    const scale = uvOpt?.scale > 0 ? uvOpt.scale : 1;
+    const world = mode === 'world' && matrix;
     const nrm = this.faceNormal(fi, new THREE.Vector3());
+    if (world) nrm.applyMatrix3(new THREE.Matrix3().getNormalMatrix(matrix)).normalize();
     const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
+    const w = new THREE.Vector3();
     return this.faces[fi].map((vi) => {
       const p = this.positions[vi];
-      if (ax >= ay && ax >= az) return [p[2] * (nrm.x > 0 ? -1 : 1), p[1]];
-      if (ay >= ax && ay >= az) return [p[0], p[2] * (nrm.y > 0 ? -1 : 1)];
-      return [p[0] * (nrm.z > 0 ? 1 : -1), p[1]];
+      if (world) { w.fromArray(p).applyMatrix4(matrix); } else w.fromArray(p);
+      let u, v;
+      if (ax >= ay && ax >= az) { u = w.z * (nrm.x > 0 ? -1 : 1); v = w.y; }
+      else if (ay >= ax && ay >= az) { u = w.x; v = w.z * (nrm.y > 0 ? -1 : 1); }
+      else { u = w.x * (nrm.z > 0 ? 1 : -1); v = w.y; }
+      return [u / scale, v / scale];
     });
+  }
+
+  /** Bake the current projected UVs of faces into stored UVs. */
+  bakeUVs(faceSet, uvOpt, matrix) {
+    this._sync();
+    for (const fi of faceSet) this.uvs[fi] = this.faceUVs(fi, uvOpt, matrix).map((x) => x.slice());
   }
 
   /**
    * Build a non-indexed BufferGeometry (so flat shading & per-corner UVs work).
    * geometry.userData.triFace maps triangle index -> face index (for picking).
    */
-  toBufferGeometry() {
-    const pos = [], nor = [], uv = [], triFace = [];
+  toBufferGeometry(opts = {}) {
+    // opts: { uvOpts: [{mode, scale}] per material slot, matrix: object world matrix, colorChannel: 0|1|2|null }
+    this._sync();
+    const pos = [], nor = [], uv = [], col = [], triFace = [];
     const fn = this.faces.map((_, i) => this.faceNormal(i, new THREE.Vector3()));
     let vertexNormals = null;
     if (this.smooth) vertexNormals = this._smoothCornerNormals(fn);
-    for (let fi = 0; fi < this.faces.length; fi++) {
+    const ch = opts.colorChannel;
+    const allCh = opts.allColors ? Object.keys(this.colors).map(Number) : [];
+    const allCols = Object.fromEntries(allCh.map((c) => [c, []]));
+    const colLayer = ch != null ? this.colors[ch] : null;
+    const defCol = ch === 0 ? [255, 255, 255, 255] : [0, 0, 0, 255];
+    // faces grouped by material slot so each slot is one draw group
+    const order = this.faces.map((_, i) => i).sort((a, b) => (this.faceMat[a] - this.faceMat[b]) || (a - b));
+    const groups = [];
+    let vcount = 0;
+    for (const fi of order) {
       const f = this.faces[fi];
-      const fuv = this.faceUVs(fi);
+      const m = this.faceMat[fi] | 0;
+      const fuv = this.faceUVs(fi, opts.uvOpts?.[m], opts.matrix);
+      const fcol = colLayer ? colLayer[fi] : null;
+      const start = vcount;
       for (const t of this.triangulateCorners(fi)) {
         for (const c of t) {
           const p = this.positions[f[c]];
@@ -140,11 +232,21 @@ export class EditMesh {
           const nn = vertexNormals ? vertexNormals[fi][c] : fn[fi];
           nor.push(nn.x, nn.y, nn.z);
           uv.push(fuv[c][0], fuv[c][1]);
+          if (ch != null) { const cc = fcol ? fcol[c] : defCol; col.push(cc[0] / 255, cc[1] / 255, cc[2] / 255); }
+          for (const k of allCh) { const cs = this.colors[k][fi]; const cc = cs ? cs[c] : null; allCols[k].push(...(cc || [-1, -1, -1, -1])); }
+          vcount++;
         }
         triFace.push(fi);
       }
+      const last = groups[groups.length - 1];
+      if (last && last.materialIndex === m) last.count += vcount - start;
+      else groups.push({ start, count: vcount - start, materialIndex: m });
     }
     const g = new THREE.BufferGeometry();
+    for (const gr of groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+    if (ch != null) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    // -1 marks "unset" corners; the exporter fills them with the channel default
+    for (const k of allCh) g.setAttribute('vfcolor' + k, new THREE.Int16BufferAttribute(allCols[k], 4));
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -203,15 +305,20 @@ export class EditMesh {
       if (id === undefined) { id = positions.length; positions.push([x, y, z]); map.set(k, id); }
       remap[i] = id;
     }
-    const faces = [], uvs = [];
+    const faces = [], uvs = [], mats = [], cols = [];
+    const colAttr = geo.getAttribute('color');
+    const groupOf = (i) => { for (const gr of geo.groups || []) if (i >= gr.start && i < gr.start + gr.count) return gr.materialIndex | 0; return 0; };
+    const cc = (i) => { const sc = colAttr.normalized || colAttr.array instanceof Float32Array ? 255 : 1; return [Math.round(colAttr.getX(i) * sc), Math.round(colAttr.getY(i) * sc), Math.round(colAttr.getZ(i) * sc), colAttr.itemSize > 3 ? Math.round(colAttr.getW(i) * sc) : 255]; };
     for (let i = 0; i + 2 < count; i += 3) {
       const ia = index ? index[i] : i, ib = index ? index[i + 1] : i + 1, ic = index ? index[i + 2] : i + 2;
       const f = [remap[ia], remap[ib], remap[ic]];
       if (f[0] === f[1] || f[1] === f[2] || f[0] === f[2]) continue;
       faces.push(f);
+      mats.push(groupOf(i));
+      if (colAttr) cols.push([cc(ia), cc(ib), cc(ic)]);
       uvs.push(uvAttr ? [[uvAttr.getX(ia), uvAttr.getY(ia)], [uvAttr.getX(ib), uvAttr.getY(ib)], [uvAttr.getX(ic), uvAttr.getY(ic)]] : null);
     }
-    return new EditMesh(positions, faces, uvs);
+    return new EditMesh(positions, faces, uvs, mats, colAttr ? { 0: cols } : null);
   }
 
   // ---------- editing operations (all in local space) ----------
@@ -229,24 +336,23 @@ export class EditMesh {
   _flipFace(fi) {
     this.faces[fi].reverse();
     if (this.uvs[fi]) this.uvs[fi].reverse();
+    for (const ch in this.colors) if (this.colors[ch][fi]) this.colors[ch][fi].reverse();
   }
 
   flipFaces(faceSet) { for (const fi of faceSet) this._flipFace(fi); }
 
   /** Remove faces, then unused vertices. Returns old->new vertex map. */
   deleteFaces(faceSet) {
-    const keep = [], keepUV = [];
-    this.faces.forEach((f, i) => { if (!faceSet.has(i)) { keep.push(f); keepUV.push(this.uvs[i]); } });
-    this.faces = keep; this.uvs = keepUV;
+    this._sync();
+    this._setRecs(this.faces.map((_, i) => i).filter((i) => !faceSet.has(i)).map((i) => this._rec(i)));
     return this.removeUnusedVerts();
   }
 
   deleteVerts(vertSet) {
     const fs = new Set();
     this.faces.forEach((f, i) => { if (f.some((v) => vertSet.has(v))) fs.add(i); });
-    const keep = [], keepUV = [];
-    this.faces.forEach((f, i) => { if (!fs.has(i)) { keep.push(f); keepUV.push(this.uvs[i]); } });
-    this.faces = keep; this.uvs = keepUV;
+    this._sync();
+    this._setRecs(this.faces.map((_, i) => i).filter((i) => !fs.has(i)).map((i) => this._rec(i)));
     const used = new Set(); this.faces.forEach((f) => f.forEach((v) => used.add(v)));
     // keep loose verts that were not deleted
     const remap = new Int32Array(this.positions.length).fill(-1);
@@ -297,11 +403,11 @@ export class EditMesh {
       for (let i = 0; i < f.length; i++) {
         const a = f[i], b = f[(i + 1) % f.length];
         const k = a < b ? a + '_' + b : b + '_' + a;
-        if (edgeUse.get(k) === 1) sides.push([a, b]);
+        if (edgeUse.get(k) === 1) sides.push([a, b, this.faceMat[fi] | 0]);
       }
     }
     for (const fi of faceSet) this.faces[fi] = this.faces[fi].map(dupOf);
-    for (const [a, b] of sides) { this.faces.push([a, b, dupOf(b), dupOf(a)]); this.uvs.push(null); }
+    for (const [a, b, mt] of sides) this._pushRec(this._newRec([a, b, dupOf(b), dupOf(a)], mt));
     if (avgN.lengthSq() < 1e-12) avgN.set(0, 1, 0);
     avgN.normalize();
     return { verts: new Set(dup.values()), normal: [avgN.x, avgN.y, avgN.z] };
@@ -322,8 +428,7 @@ export class EditMesh {
       });
       for (let i = 0; i < f.length; i++) {
         const j = (i + 1) % f.length;
-        this.faces.push([f[i], f[j], inner[j], inner[i]]);
-        this.uvs.push(null);
+        this._pushRec(this._newRec([f[i], f[j], inner[j], inner[i]], this.faceMat[fi] | 0));
       }
       this.faces[fi] = inner;
       this.uvs[fi] = null;
@@ -345,9 +450,11 @@ export class EditMesh {
     const w = new THREE.Vector3().crossVectors(n, u);
     const order = vertList.map((v, i) => ({ v, ang: Math.atan2(_a.subVectors(pts[i], c).dot(w), _a.subVectors(pts[i], c).dot(u)) }))
       .sort((x, y) => x.ang - y.ang).map((o) => o.v);
-    this.faces.push(order);
-    this.uvs.push(null);
-    return this.faces.length - 1;
+    // new face takes the most common material of faces touching its vertices
+    const vf = new Map();
+    this.faces.forEach((f, fi) => { if (f.some((v) => vertList.includes(v))) { const m = this.faceMat[fi] | 0; vf.set(m, (vf.get(m) || 0) + 1); } });
+    const mat = [...vf].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+    return this._pushRec(this._newRec(order, mat));
   }
 
   /** Merge vertices into their centroid. */
@@ -386,19 +493,19 @@ export class EditMesh {
   }
 
   _collapseWithMap(map) {
-    const nf = [], nuv = [];
+    this._sync();
+    const recs = [];
     this.faces.forEach((f, fi) => {
-      const g = [], guv = [];
-      const uv = this.uvs[fi];
+      const g = [], corners = [];
       f.forEach((v, ci) => {
         const t = map.has(v) ? map.get(v) : v;
         if (g.length && g[g.length - 1] === t) return;
-        g.push(t); if (uv) guv.push(uv[ci]);
+        g.push(t); corners.push(ci);
       });
-      while (g.length > 1 && g[0] === g[g.length - 1]) { g.pop(); if (uv) guv.pop(); }
-      if (new Set(g).size >= 3) { nf.push(g); nuv.push(uv ? guv : null); }
+      while (g.length > 1 && g[0] === g[g.length - 1]) { g.pop(); corners.pop(); }
+      if (new Set(g).size >= 3) { const r = this._pick(this._rec(fi), corners); r.f = g; recs.push(r); }
     });
-    this.faces = nf; this.uvs = nuv;
+    this._setRecs(recs);
     this.removeUnusedVerts();
   }
 
@@ -415,21 +522,21 @@ export class EditMesh {
       }
       return mid.get(k);
     };
-    const nf = [], nuv = [];
+    this._sync();
+    const recs = [];
     this.faces.forEach((f, fi) => {
-      if (!sel.has(fi)) { nf.push(f); nuv.push(this.uvs[fi]); return; }
+      if (!sel.has(fi)) { recs.push(this._rec(fi)); return; }
       const c = this.faceCenter(fi);
       const ci = this.positions.length; this.positions.push([c.x, c.y, c.z]);
       const n = f.length;
       for (let i = 0; i < n; i++) {
         const prev = f[(i - 1 + n) % n], cur = f[i], next = f[(i + 1) % n];
-        nf.push([cur, midpoint(cur, next), ci, midpoint(prev, cur)]);
-        nuv.push(null);
+        recs.push(this._newRec([cur, midpoint(cur, next), ci, midpoint(prev, cur)], this.faceMat[fi] | 0));
       }
     });
     // Faces not selected but sharing a split edge now have T-junctions: insert midpoints into them.
-    for (let fi = 0; fi < nf.length; fi++) {
-      const f = nf[fi];
+    for (const r of recs) {
+      const f = r.f;
       const g = [];
       let changed = false;
       for (let i = 0; i < f.length; i++) {
@@ -438,9 +545,9 @@ export class EditMesh {
         const k = a < b ? a + '_' + b : b + '_' + a;
         if (mid.has(k) && !f.includes(mid.get(k))) { g.push(mid.get(k)); changed = true; }
       }
-      if (changed) { nf[fi] = g; nuv[fi] = null; }
+      if (changed) { r.f = g; r.uv = null; r.col = {}; }
     }
-    this.faces = nf; this.uvs = nuv;
+    this._setRecs(recs);
   }
 
   /** Make face windings consistent and pointing outward (for closed meshes). */
@@ -555,15 +662,15 @@ export class EditMesh {
         return !(la > 1e-9 && lb > 1e-9 && _a.cross(_b).length() / (la * lb) < 1e-5 && _a.dot(_b) > 0 && !this._usedOutside(v, comp));
       });
       comp.forEach((fi) => remove.add(fi));
-      added.push(clean.length >= 3 ? clean : loop);
+      added.push(this._newRec(clean.length >= 3 ? clean : loop, this.faceMat[comp[0]] | 0));
       merged++;
     }
     if (!merged) return { merged, skipped, nonPlanar, faces: new Set() };
-    const nf = [], nuv = [];
-    this.faces.forEach((f, i) => { if (!remove.has(i)) { nf.push(f); nuv.push(this.uvs[i]); } });
-    const first = nf.length;
-    for (const f of added) { nf.push(f); nuv.push(null); }
-    this.faces = nf; this.uvs = nuv;
+    this._sync();
+    const recs = this.faces.map((_, i) => i).filter((i) => !remove.has(i)).map((i) => this._rec(i));
+    const first = recs.length;
+    recs.push(...added);
+    this._setRecs(recs);
     // removeUnusedVerts keeps face order, so the new faces are still at the end
     this.removeUnusedVerts();
     return { merged, skipped, nonPlanar, faces: new Set(added.map((_, i) => first + i)) };
@@ -577,40 +684,46 @@ export class EditMesh {
   /** Split selected faces (or all) into triangles. Returns Set of resulting face indices. */
   triangulateFaces(faceSet = null) {
     const sel = faceSet || new Set(this.faces.keys());
-    const nf = [], nuv = [], out = new Set();
+    this._sync();
+    const recs = [], out = new Set();
     this.faces.forEach((f, fi) => {
-      if (!sel.has(fi) || f.length <= 3) { if (sel.has(fi)) out.add(nf.length); nf.push(f); nuv.push(this.uvs[fi]); return; }
-      const uv = this.uvs[fi];
-      for (const t of this.triangulateCorners(fi)) {
-        out.add(nf.length);
-        nf.push(t.map((c) => f[c]));
-        nuv.push(uv ? t.map((c) => uv[c].slice()) : null);
-      }
+      if (!sel.has(fi) || f.length <= 3) { if (sel.has(fi)) out.add(recs.length); recs.push(this._rec(fi)); return; }
+      const r = this._rec(fi);
+      for (const t of this.triangulateCorners(fi)) { out.add(recs.length); recs.push(this._pick(r, t)); }
     });
-    this.faces = nf; this.uvs = nuv;
+    this._setRecs(recs);
     return out;
   }
 
   /** Copy selected faces into a new EditMesh (vertices compacted). */
   extractFaces(faceSet) {
-    const remap = new Map(), pos = [], faces = [], uvs = [];
+    this._sync();
+    const remap = new Map(), pos = [], recs = [];
     for (const fi of [...faceSet].sort((a, b) => a - b)) {
-      faces.push(this.faces[fi].map((v) => { if (!remap.has(v)) { remap.set(v, pos.length); pos.push(this.positions[v].slice()); } return remap.get(v); }));
-      uvs.push(this.uvs[fi] ? this.uvs[fi].map((u) => u.slice()) : null);
+      const r = this._pick(this._rec(fi), this.faces[fi].map((_, c) => c));
+      r.f = this.faces[fi].map((v) => { if (!remap.has(v)) { remap.set(v, pos.length); pos.push(this.positions[v].slice()); } return remap.get(v); });
+      recs.push(r);
     }
-    const m = new EditMesh(pos, faces, uvs);
+    const m = new EditMesh(pos, []);
+    m._setRecs(recs);
     m.smooth = this.smooth; m.autoSmoothAngle = this.autoSmoothAngle;
     return m;
   }
 
   /** Append another mesh (with an optional transform). */
-  append(other, m4 = null) {
+  append(other, m4 = null, matOffset = 0) {
+    this._sync(); other._sync();
     const off = this.positions.length;
     for (const p of other.positions) {
       if (m4) { _a.fromArray(p).applyMatrix4(m4); this.positions.push([_a.x, _a.y, _a.z]); }
       else this.positions.push(p.slice());
     }
-    other.faces.forEach((f, i) => { this.faces.push(f.map((v) => v + off)); this.uvs.push(other.uvs[i] ? other.uvs[i].map((x) => x.slice()) : null); });
+    other.faces.forEach((f, i) => {
+      const r = other._pick(other._rec(i), f.map((_, c) => c));
+      r.f = f.map((v) => v + off);
+      r.mat = (r.mat | 0) + matOffset;
+      this._pushRec(r);
+    });
     if (m4 && m4.determinant() < 0) for (let i = this.faces.length - other.faces.length; i < this.faces.length; i++) this._flipFace(i);
   }
 }
@@ -619,4 +732,10 @@ function dist2(p, q) { const dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2
 function triOk(p, q, r, n) {
   _a.fromArray(p); _b.fromArray(q).sub(_a); _c.fromArray(r).sub(_a);
   return _b.cross(_c).dot(n) > 1e-12;
+}
+
+function cloneColors(colors) {
+  const out = {};
+  for (const ch in colors) out[ch] = colors[ch].map((c) => (c ? c.map((x) => x.slice()) : null));
+  return out;
 }

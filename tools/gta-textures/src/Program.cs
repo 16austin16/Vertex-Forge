@@ -1,0 +1,500 @@
+// vf-gtatex - GTA V texture / prop helper for Vertex Forge (built on CodeWalker.Core).
+// Every command prints exactly one JSON object to stdout; exit code 0 = ok, 1 = error ({ok:false, error}).
+// Anything CodeWalker writes to the console goes to stderr, so stdout stays clean.
+//   vf-gtatex check        --game <dir>
+//   vf-gtatex index        --game <dir> --out <file.json> [--models]
+//   vf-gtatex props        --game <dir> --out <file.json>
+//   vf-gtatex export       --game <dir> --ytd <path> --name <tex> --out <file> [--format dds|png]
+//   vf-gtatex export-batch --game <dir> --list <list.json> --outdir <dir> [--format dds|png]
+//   vf-gtatex convert      --in <file-or-folder> [--out <folder>]   (CodeWalker XML -> binary .ydr/.ybn/.ytyp/.ymap/...; no game needed)
+//   vf-gtatex serve        [--game <dir>]   (JSON lines on stdin/stdout, keeps the game archives loaded)
+//   vf-gtatex version
+// <path> is the container's path inside the game archives as CodeWalker gives it, e.g.
+// "x64a.rpf\textures\analogueoverlay.ytd" (forward slashes and any letter case are accepted). .ydr / .yft paths
+// work too (their embedded texture dictionary).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Xml;
+using CodeWalker.GameFiles;
+using CodeWalker.Utils;
+
+namespace VfGtaTex
+{
+    static class Program
+    {
+        static TextWriter Stdout;
+
+        static int Main(string[] argv)
+        {
+            Stdout = Console.Out;
+            Console.SetOut(Console.Error);              // CodeWalker / runtime chatter -> stderr
+            try
+            {
+                if (argv.Length == 0) throw new ArgumentException("usage: vf-gtatex check|index|props|export|export-batch --game <dir> ...");
+                var cmd = argv[0].ToLowerInvariant();
+                var a = ParseArgs(argv.Skip(1).ToArray());
+                JsonObject result = cmd switch
+                {
+                    "check" => Check(a),
+                    "index" => Index(a),
+                    "props" => Props(a),
+                    "export" => Export(a),
+                    "export-batch" => ExportBatch(a),
+                    "convert" => Convert(a),
+                    "serve" => Serve(a),
+                    "version" => new JsonObject { ["ok"] = true, ["version"] = Version },
+                    _ => throw new ArgumentException("unknown command: " + cmd)
+                };
+                if (result == null) return 0; // serve
+                Emit(result);
+                return (bool?)result["ok"] == false ? 1 : 0;
+            }
+            catch (Exception ex)
+            {
+                Emit(new JsonObject { ["ok"] = false, ["error"] = ex.Message });
+                return 1;
+            }
+        }
+
+        const string Version = "1.1.0";
+
+        static void Emit(JsonObject o)
+        {
+            Stdout.WriteLine(o.ToJsonString());
+            Stdout.Flush();
+        }
+
+        static Dictionary<string, string> ParseArgs(string[] args)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (!args[i].StartsWith("--")) throw new ArgumentException("unexpected argument: " + args[i]);
+                var k = args[i].Substring(2);
+                if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) d[k] = args[++i]; else d[k] = "true";
+            }
+            return d;
+        }
+
+        static string Req(Dictionary<string, string> a, string k) =>
+            a.TryGetValue(k, out var v) && v != "true" && v.Length > 0 ? v : throw new ArgumentException("missing --" + k);
+
+        // ---------------- game access ----------------
+        static string GameDir(Dictionary<string, string> a)
+        {
+            var g = Path.GetFullPath(Req(a, "game"));
+            if (!Directory.Exists(g)) throw new ArgumentException("game folder not found: " + g);
+            if (!File.Exists(Path.Combine(g, "GTA5.exe")) && !File.Exists(Path.Combine(g, "GTA5_Enhanced.exe")))
+                throw new ArgumentException("no GTA5.exe or GTA5_Enhanced.exe in " + g);
+            return g;
+        }
+
+        static void LoadKeys(string game)
+        {
+            try { GTA5Keys.LoadFromPath(game, Gen9(game), null); }
+            catch (Exception ex) { throw new Exception("could not load the game's decryption keys: " + ex.Message); }
+            if (GTA5Keys.PC_AES_KEY == null) throw new Exception("could not load the game's decryption keys");
+        }
+
+        // Enhanced edition (gen9) ships GTA5_Enhanced.exe instead of GTA5.exe
+        static bool Gen9(string game) => !File.Exists(Path.Combine(game, "GTA5.exe")) && File.Exists(Path.Combine(game, "GTA5_Enhanced.exe"));
+        static string GameExe(string game) => Path.Combine(game, Gen9(game) ? "GTA5_Enhanced.exe" : "GTA5.exe");
+
+        static RpfManager _rm; static string _rmGame;
+        static RpfManager OpenGame(string game)
+        {
+            if (_rm != null && string.Equals(_rmGame, game, StringComparison.OrdinalIgnoreCase)) return _rm;
+            LoadKeys(game);
+            var rm = new RpfManager();
+            rm.Init(game, Gen9(game), s => { }, s => Console.Error.WriteLine(s), false, false);
+            _rm = rm; _rmGame = game;
+            return rm;
+        }
+
+        static string NormPath(string p) => p.Replace('/', '\\').Trim('\\').ToLowerInvariant();
+
+        static TextureDictionary LoadDict(RpfManager rm, string path)
+        {
+            var e = rm.GetEntry(NormPath(path)) as RpfFileEntry;
+            if (e == null) throw new Exception("not found in the game archives: " + path);
+            return LoadDict(e);
+        }
+
+        static TextureDictionary LoadDict(RpfFileEntry e)
+        {
+            var data = e.File.ExtractFile(e);
+            if (data == null) return null;
+            switch (Path.GetExtension(e.Name).ToLowerInvariant())
+            {
+                case ".ytd": { var f = new YtdFile(); f.Load(data, e); return f.TextureDict; }
+                case ".ydr": { var f = new YdrFile(); f.Load(data, e); return f.Drawable?.ShaderGroup?.TextureDictionary; }
+                case ".yft": { var f = new YftFile(); f.Load(data, e); return f.Fragment?.Drawable?.ShaderGroup?.TextureDictionary; }
+                default: throw new Exception("not a texture container (.ytd/.ydr/.yft): " + e.Path);
+            }
+        }
+
+        static IEnumerable<Texture> Textures(TextureDictionary td) =>
+            td?.Textures?.data_items?.Where(t => t != null) ?? Enumerable.Empty<Texture>();
+
+        static string Fmt(Texture t) => t.Format.ToString().Replace("D3DFMT_", "");
+
+        /// whether the format can carry alpha (no decoding)
+        static bool FormatAlpha(Texture t)
+        {
+            var f = Fmt(t).ToUpperInvariant();
+            return f is "DXT2" or "DXT3" or "DXT4" or "DXT5" or "A8R8G8B8" or "A8B8G8R8" or "A1R5G5B5" or "A8" or "BC7";
+        }
+
+        /// whether the top mip has any non-opaque pixel
+        static bool PixelAlpha(byte[] bgra)
+        {
+            for (int i = 3; i < bgra.Length; i += 4) if (bgra[i] != 255) return true;
+            return false;
+        }
+
+        // ---------------- commands ----------------
+        static JsonObject Check(Dictionary<string, string> a)
+        {
+            var game = GameDir(a);
+            LoadKeys(game);
+            var vi = FileVersionInfo.GetVersionInfo(GameExe(game));
+            return new JsonObject
+            {
+                ["ok"] = true,
+                ["version"] = vi.FileVersion ?? vi.ProductVersion ?? "",
+                ["keys"] = true,
+                ["tool"] = "vf-gtatex " + typeof(Program).Assembly.GetName().Version?.ToString(3)
+            };
+        }
+
+        static JsonObject Index(Dictionary<string, string> a)
+        {
+            var game = GameDir(a);
+            var outPath = Path.GetFullPath(Req(a, "out"));
+            var exts = a.ContainsKey("models") ? new[] { ".ytd", ".ydr", ".yft" } : new[] { ".ytd" };
+            var rm = OpenGame(game);
+            var sw = Stopwatch.StartNew();
+            int count = 0, files = 0, failed = 0;
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+            using (var fs = File.Create(outPath))
+            using (var w = new Utf8JsonWriter(fs))
+            {
+                w.WriteStartArray();
+                foreach (var rpf in rm.AllRpfs)
+                {
+                    if (rpf.AllEntries == null) continue;
+                    foreach (var en in rpf.AllEntries)
+                    {
+                        if (en is not RpfFileEntry e) continue;
+                        if (!exts.Contains(Path.GetExtension(e.Name).ToLowerInvariant())) continue;
+                        TextureDictionary td;
+                        try { td = LoadDict(e); } catch { failed++; continue; }
+                        if (td == null) continue;
+                        files++;
+                        foreach (var t in Textures(td))
+                        {
+                            w.WriteStartObject();
+                            w.WriteString("name", t.Name);
+                            w.WriteString("ytd", e.Path);
+                            w.WriteNumber("w", t.Width);
+                            w.WriteNumber("h", t.Height);
+                            w.WriteString("fmt", Fmt(t));
+                            w.WriteNumber("mips", t.Levels);
+                            w.WriteBoolean("alpha", FormatAlpha(t));
+                            w.WriteEndObject();
+                            count++;
+                        }
+                        if (files % 500 == 0) { w.Flush(); Console.Error.WriteLine($"{files} containers, {count} textures, {sw.Elapsed.TotalSeconds:0}s"); }
+                    }
+                }
+                w.WriteEndArray();
+            }
+            return new JsonObject
+            {
+                ["ok"] = true, ["file"] = outPath, ["textures"] = count, ["containers"] = files,
+                ["unreadable"] = failed, ["seconds"] = Math.Round(sw.Elapsed.TotalSeconds, 1),
+                ["alpha"] = "from the texture format; export reports the real pixel alpha"
+            };
+        }
+
+        /// every archetype in every .ytyp: [{name, ytyp, type, bbMin, bbMax, lodDist, drawable, txd}]
+        static JsonObject Props(Dictionary<string, string> a)
+        {
+            var game = GameDir(a);
+            var outPath = Path.GetFullPath(Req(a, "out"));
+            var rm = OpenGame(game);
+            var sw = Stopwatch.StartNew();
+            // archetype / texture dictionary names are stored as hashes: seed the name index from every model and
+            // texture dictionary file name in the archives (archetypes are named after their drawable)
+            foreach (var rpf in rm.AllRpfs)
+            {
+                if (rpf.AllEntries == null) continue;
+                foreach (var en in rpf.AllEntries)
+                {
+                    if (en is not RpfFileEntry fe) continue;
+                    var ext = Path.GetExtension(fe.Name).ToLowerInvariant();
+                    if (ext is ".ydr" or ".yft" or ".ydd" or ".ytd" or ".ybn")
+                    {
+                        var n = Path.GetFileNameWithoutExtension(fe.Name).ToLowerInvariant();
+                        JenkIndex.Ensure(n);
+                        if (n.EndsWith("_hi")) JenkIndex.Ensure(n.Substring(0, n.Length - 3));
+                    }
+                }
+            }
+            int count = 0, files = 0, failed = 0, unnamed = 0;
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+            using (var fs = File.Create(outPath))
+            using (var w = new Utf8JsonWriter(fs))
+            {
+                w.WriteStartArray();
+                foreach (var rpf in rm.AllRpfs)
+                {
+                    if (rpf.AllEntries == null) continue;
+                    foreach (var en in rpf.AllEntries)
+                    {
+                        if (en is not RpfFileEntry e || !e.Name.EndsWith(".ytyp", StringComparison.OrdinalIgnoreCase)) continue;
+                        YtypFile y;
+                        try { var data = e.File.ExtractFile(e); if (data == null) continue; y = new YtypFile(); y.Load(data, e); }
+                        catch { failed++; continue; }
+                        if (y.AllArchetypes == null) continue;
+                        files++;
+                        foreach (var arch in y.AllArchetypes)
+                        {
+                            if (arch == null) continue;
+                            var b = arch._BaseArchetypeDef;
+                            var name = JenkIndex.TryGetString(b.name.Hash);
+                            if (string.IsNullOrEmpty(name)) { unnamed++; name = null; }
+                            w.WriteStartObject();
+                            if (name != null) w.WriteString("name", name); else w.WriteNull("name");
+                            w.WriteNumber("hash", b.name.Hash);
+                            w.WriteString("ytyp", e.Path);
+                            w.WriteString("type", arch is MloArchetype ? "mlo" : arch is TimeArchetype ? "time" : "base");
+                            w.WriteStartArray("bbMin"); w.WriteNumberValue(Math.Round(b.bbMin.X, 3)); w.WriteNumberValue(Math.Round(b.bbMin.Y, 3)); w.WriteNumberValue(Math.Round(b.bbMin.Z, 3)); w.WriteEndArray();
+                            w.WriteStartArray("bbMax"); w.WriteNumberValue(Math.Round(b.bbMax.X, 3)); w.WriteNumberValue(Math.Round(b.bbMax.Y, 3)); w.WriteNumberValue(Math.Round(b.bbMax.Z, 3)); w.WriteEndArray();
+                            w.WriteNumber("lodDist", Math.Round(b.lodDist, 1));
+                            var txd = JenkIndex.TryGetString(b.textureDictionary.Hash);
+                            if (!string.IsNullOrEmpty(txd)) w.WriteString("txd", txd); else w.WriteNull("txd");
+                            w.WriteEndObject();
+                            count++;
+                        }
+                    }
+                }
+                w.WriteEndArray();
+            }
+            return new JsonObject
+            {
+                ["ok"] = true, ["file"] = outPath, ["archetypes"] = count, ["ytyps"] = files,
+                ["unnamed"] = unnamed, ["unreadable"] = failed, ["seconds"] = Math.Round(sw.Elapsed.TotalSeconds, 1)
+            };
+        }
+
+        static string FormatArg(Dictionary<string, string> a, string outFile = null)
+        {
+            string f;
+            if (a.TryGetValue("format", out var v)) f = v.ToLowerInvariant();
+            else if (outFile != null && Path.GetExtension(outFile).Equals(".png", StringComparison.OrdinalIgnoreCase)) f = "png";
+            else f = "dds";
+            if (f != "dds" && f != "png") throw new ArgumentException("--format must be dds or png");
+            return f;
+        }
+
+        static JsonObject WriteTexture(Texture t, string file, string format)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file)));
+            byte[] px = null;
+            try { px = DDSIO.GetPixels(t, 0); } catch { }                        // BGRA, top mip
+            bool alpha = px != null ? PixelAlpha(px) : FormatAlpha(t);
+            if (format == "png")
+            {
+                if (px == null) throw new Exception("could not decode " + t.Name + " (" + Fmt(t) + ")");
+                Png.Write(file, t.Width, t.Height, px);
+            }
+            else File.WriteAllBytes(file, DDSIO.GetDDSFile(t));
+            return new JsonObject
+            {
+                ["file"] = Path.GetFullPath(file), ["w"] = t.Width, ["h"] = t.Height, ["fmt"] = Fmt(t),
+                ["mips"] = t.Levels, ["alpha"] = alpha
+            };
+        }
+
+        static Texture Find(TextureDictionary td, string name) =>
+            Textures(td).FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        static JsonObject Export(Dictionary<string, string> a)
+        {
+            var game = GameDir(a);
+            var ytd = Req(a, "ytd"); var name = Req(a, "name"); var outFile = Req(a, "out");
+            var format = FormatArg(a, outFile);
+            var rm = OpenGame(game);
+            var t = Find(LoadDict(rm, ytd), name) ?? throw new Exception($"texture '{name}' not found in {ytd}");
+            var r = WriteTexture(t, outFile, format);
+            var o = new JsonObject { ["ok"] = true };
+            foreach (var kv in r.ToList()) { r.Remove(kv.Key); o[kv.Key] = kv.Value; }
+            return o;
+        }
+
+        static JsonObject ExportBatch(Dictionary<string, string> a)
+        {
+            var game = GameDir(a);
+            var list = JsonNode.Parse(File.ReadAllText(Req(a, "list")))?.AsArray() ?? throw new ArgumentException("--list must be a JSON array");
+            var outdir = Path.GetFullPath(Req(a, "outdir"));
+            var format = FormatArg(a);
+            var rm = OpenGame(game);
+            var files = new JsonArray(); var failed = new JsonArray();
+            var groups = list.Select(n => (ytd: (string)n?["ytd"] ?? "", name: (string)n?["name"] ?? ""))
+                             .GroupBy(x => NormPath(x.ytd));                   // one extraction per container
+            foreach (var g in groups)
+            {
+                TextureDictionary td = null; string err = null;
+                try { td = LoadDict(rm, g.Key); } catch (Exception ex) { err = ex.Message; }
+                foreach (var (ytd, name) in g)
+                {
+                    try
+                    {
+                        if (err != null) throw new Exception(err);
+                        if (name.Length == 0) throw new Exception("missing name");
+                        var t = Find(td, name) ?? throw new Exception($"texture '{name}' not found");
+                        // <outdir>/<container name>/<texture>.<format>  (texture names repeat across dictionaries)
+                        var file = Path.Combine(outdir, Path.GetFileNameWithoutExtension(g.Key), t.Name + "." + format);
+                        var r = WriteTexture(t, file, format);
+                        r["ytd"] = ytd; r["name"] = t.Name;
+                        files.Add(r);
+                    }
+                    catch (Exception ex) { failed.Add(new JsonObject { ["ytd"] = ytd, ["name"] = name, ["error"] = ex.Message }); }
+                }
+            }
+            return new JsonObject { ["ok"] = failed.Count == 0, ["files"] = files, ["failed"] = failed };
+        }
+
+        // ---------------- convert: CodeWalker XML -> binary game files ----------------
+        static readonly string[] XmlSuffixes = { ".ydr.xml", ".ybn.xml", ".ytd.xml", ".ydd.xml", ".yft.xml", ".ytyp.xml", ".ymap.xml", ".ymf.xml", ".ymt.xml", ".pso.xml", ".rbf.xml" };
+
+        static JsonObject Convert(Dictionary<string, string> a)
+        {
+            var input = Path.GetFullPath(Req(a, "in"));
+            var isDir = Directory.Exists(input);
+            if (!isDir && !File.Exists(input)) throw new ArgumentException("not found: " + input);
+            var files = isDir
+                ? Directory.EnumerateFiles(input, "*.xml", SearchOption.AllDirectories).Where(f => XmlSuffixes.Any(x => f.ToLowerInvariant().EndsWith(x))).OrderBy(f => f).ToList()
+                : new List<string> { input };
+            var baseDir = isDir ? input : Path.GetDirectoryName(input);
+            var outDir = a.TryGetValue("out", out var od) && od != "true" ? Path.GetFullPath(od) : baseDir;
+            var ok = new JsonArray();
+            var failed = new JsonArray();
+            foreach (var fpath in files)
+            {
+                try
+                {
+                    var fnamel = Path.GetFileName(fpath).ToLowerInvariant();
+                    var mformat = XmlMeta.GetXMLFormat(fnamel, out int trimlength);
+                    // CodeWalker convention: textures for foo.ydr.xml live in the folder "foo" next to it
+                    var fpathin = fpath.Substring(0, fpath.Length - trimlength);
+                    fpathin = Path.Combine(Path.GetDirectoryName(fpathin), Path.GetFileNameWithoutExtension(fpathin));
+                    var doc = new XmlDocument();
+                    doc.LoadXml(File.ReadAllText(fpath));
+                    var data = XmlMeta.GetData(doc, mformat, fpathin);
+                    if (data == null || data.Length == 0) throw new InvalidDataException("CodeWalker returned no data (schema not supported or XML invalid)");
+                    var rel = Path.GetRelativePath(baseDir, fpath);
+                    var outPath = Path.Combine(outDir, rel.Substring(0, rel.Length - trimlength));
+                    Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+                    File.WriteAllBytes(outPath, data);
+                    ok.Add(new JsonObject { ["in"] = fpath, ["out"] = outPath, ["bytes"] = data.Length, ["format"] = mformat.ToString() });
+                    Console.Error.WriteLine($"converted {rel} ({data.Length} bytes)");
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(new JsonObject { ["in"] = fpath, ["error"] = ex.Message });
+                    Console.Error.WriteLine($"FAILED {fpath}: {ex}");
+                }
+            }
+            return new JsonObject { ["ok"] = failed.Count == 0, ["count"] = ok.Count, ["files"] = ok, ["failed"] = failed };
+        }
+
+        // ---------------- serve: JSON lines, keeps state between requests ----------------
+        static JsonObject Serve(Dictionary<string, string> a)
+        {
+            a.TryGetValue("game", out var game);
+            string line;
+            var stdin = Console.In;
+            while ((line = stdin.ReadLine()) != null)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                JsonNode req = null;
+                JsonObject res;
+                try
+                {
+                    req = JsonNode.Parse(line);
+                    var cmd = ((string)req["cmd"] ?? "").ToLowerInvariant();
+                    if (cmd == "quit") break;
+                    var args = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var kv in req.AsObject())
+                        if (kv.Key != "cmd" && kv.Key != "id" && kv.Value != null) args[kv.Key] = kv.Value is JsonValue v ? v.ToString() : kv.Value.ToJsonString();
+                    if (!args.ContainsKey("game") && !string.IsNullOrEmpty(game) && game != "true") args["game"] = game;
+                    res = cmd switch
+                    {
+                        "check" => Check(args),
+                        "export" => Export(args),
+                        "export-batch" => ExportBatch(args),
+                        "convert" => Convert(args),
+                        "version" => new JsonObject { ["ok"] = true, ["version"] = Version },
+                        _ => throw new ArgumentException("unknown command: " + cmd),
+                    };
+                }
+                catch (Exception ex) { res = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
+                res["id"] = req?["id"]?.DeepClone();
+                Emit(res);
+            }
+            return null;
+        }
+
+    }
+
+    /// minimal PNG writer (8-bit RGBA, zlib from System.IO.Compression)
+    static class Png
+    {
+        static readonly uint[] Crc = Enumerable.Range(0, 256).Select(n =>
+        {
+            uint c = (uint)n; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1; return c;
+        }).ToArray();
+
+        static byte[] BE(int v) => new[] { (byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v };
+
+        static void Chunk(Stream s, string type, byte[] data)
+        {
+            s.Write(BE(data.Length));
+            var td = System.Text.Encoding.ASCII.GetBytes(type).Concat(data).ToArray();
+            s.Write(td);
+            uint c = 0xFFFFFFFFu; foreach (var b in td) c = Crc[(c ^ b) & 0xFF] ^ (c >> 8);
+            s.Write(BE((int)(c ^ 0xFFFFFFFFu)));
+        }
+
+        public static void Write(string path, int w, int h, byte[] bgra)
+        {
+            var raw = new byte[h * (w * 4 + 1)];
+            for (int y = 0; y < h; y++)
+            {
+                int o = y * (w * 4 + 1);
+                for (int x = 0; x < w; x++)
+                {
+                    int i = (y * w + x) * 4, j = o + 1 + x * 4;
+                    raw[j] = bgra[i + 2]; raw[j + 1] = bgra[i + 1]; raw[j + 2] = bgra[i]; raw[j + 3] = bgra[i + 3];
+                }
+            }
+            byte[] z;
+            using (var ms = new MemoryStream())
+            {
+                using (var zs = new System.IO.Compression.ZLibStream(ms, System.IO.Compression.CompressionLevel.Optimal, true)) zs.Write(raw);
+                z = ms.ToArray();
+            }
+            var hdr = BE(w).Concat(BE(h)).Concat(new byte[] { 8, 6, 0, 0, 0 }).ToArray();   // 8-bit RGBA
+            using var fs = File.Create(path);
+            fs.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+            Chunk(fs, "IHDR", hdr); Chunk(fs, "IDAT", z); Chunk(fs, "IEND", Array.Empty<byte>());
+        }
+    }
+}

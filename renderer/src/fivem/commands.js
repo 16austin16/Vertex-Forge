@@ -333,7 +333,7 @@ export function registerFivemCommands(app) {
         const { editMesh, trisBefore, trisAfter } = await simplifyEditMesh(o.userData.vf.editMesh, ratios[i]);
         const dist = Array.isArray(p.lod_dist) ? p.lod_dist[i] : (p.lod_dist != null && ratios.length === 1 ? p.lod_dist : LOD_DEFAULT_DIST[level]);
         const lod = a.sm.addMesh(editMesh, {
-          name: `${o.name}_${level.toLowerCase()}`, mat: structuredClone(o.userData.vf.mat),
+          name: `${o.name}_${level.toLowerCase()}`, mats: structuredClone(o.userData.vf.mats),
           props: { fivem: { type: 'lod', lodOf: o.name, lodLevel: level, lodDist: dist, ...(f.room ? { room: f.room } : {}), ...(f.shader ? { shader: f.shader } : {}) } },
           position: o.position.toArray(), scale: o.scale.toArray(), visible: !!p.visible,
         });

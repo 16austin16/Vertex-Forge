@@ -4,6 +4,7 @@ import { el, vec3Input, numInput, row, section, btn } from './dom.js';
 import { EXPORT_FORMATS } from '../io/exporters.js';
 import { ActionBar } from './ActionBar.js';
 import { LibraryPanel } from './LibraryPanel.js';
+import { SHADERS, UV_MODES } from '../core/materialTypes.js';
 
 const ICONS = {
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l13 8-6 1.5L9 19z"/></svg>',
@@ -72,6 +73,35 @@ export class UI {
     // close menus on outside click
     window.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menubar')) this._closeMenus(); });
     this._updateCameraInfo();
+    this._setupTooltips();
+  }
+
+  /** Styled hover descriptions for any element with data-tip="…" (shows after a short delay). */
+  _setupTooltips() {
+    const tip = el('div', { class: 'vf-tip' });
+    document.body.append(tip);
+    let timer = null, cur = null;
+    const hide = () => { clearTimeout(timer); timer = null; cur = null; tip.classList.remove('show'); };
+    document.addEventListener('pointerover', (e) => {
+      const t = e.target.closest?.('[data-tip]');
+      if (t === cur) return;
+      hide();
+      if (!t) return;
+      cur = t;
+      timer = setTimeout(() => {
+        if (!cur?.isConnected) return;
+        tip.textContent = cur.dataset.tip;
+        tip.classList.add('show');
+        const r = cur.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+        // prefer the left side of the sidebar control, else below it
+        let x = r.left - w - 10, y = r.top + r.height / 2 - h / 2;
+        if (x < 6) { x = Math.min(Math.max(6, r.left), window.innerWidth - w - 6); y = r.bottom + 6; }
+        y = Math.min(Math.max(6, y), window.innerHeight - h - 6);
+        tip.style.left = x + 'px'; tip.style.top = y + 'px';
+      }, 350);
+    });
+    document.addEventListener('pointerdown', hide, true);
+    window.addEventListener('blur', hide);
   }
 
   // ---------- menubar ----------
@@ -270,6 +300,12 @@ export class UI {
           { label: 'Subdivide', action: () => e.subdivide() },
           { label: 'Triangulate', sc: 'Ctrl+T', action: () => e.triangulate() },
           { separator: true },
+          { label: 'Assign Material', submenu: [
+            ...a.sm.active.userData.vf.mats.map((m, i) => ({ label: `Slot ${i}: ${m.name}`, action: () => { a.sm.assignFaces(a.sm.active, fs, i); a.commit('Assign material'); e.rebuildOverlay(); } })),
+            { separator: true },
+            ...a.materials.types().map((t) => ({ label: `New: ${t.label}`, action: () => { a.materials.assign(a.sm.active, fs, t.key); a.commit('Assign material'); e.rebuildOverlay(); this.propTab = 'material'; this.renderProperties(); } })),
+          ] },
+          { label: 'Make Grime Decal', action: () => { const d = a.materials.makeDecal(a.sm.active, fs, { offset: 0.015, type: 'grime' }); a.commit('Decal'); a.toast(`Created decal "${d.name}"`); } },
           { label: 'Duplicate Faces', sc: 'Ctrl+D', action: () => e.duplicateFaces() },
           { label: 'Separate to New Object', sc: 'P', action: () => e.separate() },
           { separator: true },
@@ -324,6 +360,7 @@ export class UI {
           { separator: true },
           { label: 'Frame Selected', sc: 'F', action: () => a.frameSelection() },
           { label: 'Hide', sc: 'H', action: () => { sel.forEach((s) => (s.visible = false)); a.sm.deselectAll(); a.events.emit('scene'); a.viewport.requestRender(); } },
+          { label: 'Move to Collection', sc: 'M', submenu: this._moveToCollectionItems(sel) },
           { label: 'Save to Library…', action: () => this.library.saveSelection() },
           { label: 'Export Selected…', action: () => this.showExportDialog() },
           { separator: true },
@@ -391,13 +428,38 @@ export class UI {
 
   // ---------- outliner ----------
   renderOutliner() {
-    const a = this.app;
+    const a = this.app, sm = a.sm;
     const list = document.getElementById('outliner-list');
     if (list.querySelector('input')) return; // renaming in progress
+    const scroll = list.scrollTop;
     list.innerHTML = '';
-    for (const o of a.sm.objects) {
-      const sel = a.sm.selection.includes(o);
-      const r = el('div', { class: 'ol-row' + (sel ? ' sel' : '') + (a.sm.active === o ? ' active' : '') });
+    this._buildOutlinerHeader();
+
+    const DRAG = 'application/x-vf-outliner';
+    const startDrag = (e, payload) => { e.dataTransfer.setData(DRAG, JSON.stringify(payload)); e.dataTransfer.effectAllowed = 'move'; };
+    const dropTarget = (node, collId) => {
+      node.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes(DRAG)) { e.preventDefault(); node.classList.add('drop'); } });
+      node.addEventListener('dragleave', () => node.classList.remove('drop'));
+      node.addEventListener('drop', (e) => {
+        node.classList.remove('drop');
+        const raw = e.dataTransfer.getData(DRAG);
+        if (!raw) return;
+        e.preventDefault(); e.stopPropagation();
+        const d = JSON.parse(raw);
+        try {
+          if (d.collection) { sm.setCollectionParent(d.collection, collId); a.commit('Move collection'); }
+          else {
+            const objs = d.objects.map((id) => sm.getById(id)).filter(Boolean);
+            sm.moveToCollection(objs, collId);
+            a.commit(`Move to ${collId ? sm.getCollection(collId).name : 'Scene'}`);
+          }
+        } catch (err) { a.toast(err.message, 'warn'); }
+      });
+    };
+
+    const objectRow = (o, depth) => {
+      const sel = sm.selection.includes(o);
+      const r = el('div', { class: 'ol-row' + (sel ? ' sel' : '') + (sm.active === o ? ' active' : ''), draggable: 'true', style: `padding-left:${10 + depth * 14}px` });
       r.append(el('span', { class: 'ico' }, '▣'));
       const nm = el('span', { class: 'nm' }, o.name);
       r.append(nm);
@@ -405,24 +467,138 @@ export class UI {
         const badge = ext.decorateOutliner?.(a, o);
         if (badge) r.append(el('span', { class: 'vf-badge' }, badge));
       }
-      const eye = el('span', { class: 'eye' + (o.visible ? '' : ' off'), title: 'Toggle visibility' }, '👁');
-      eye.addEventListener('click', (e) => { e.stopPropagation(); o.visible = !o.visible; a.events.emit('scene'); a.viewport.requestRender(); });
+      const self = o.userData.vf.selfVisible !== false;
+      const eye = el('span', { class: 'eye' + (self ? '' : ' off') + (self && !o.visible ? ' dim' : ''), 'data-tip': self && !o.visible ? 'Hidden because its collection is hidden' : 'Toggle visibility' }, '👁');
+      eye.addEventListener('click', (e) => { e.stopPropagation(); o.visible = !self; a.events.emit('scene'); a.viewport.requestRender(); });
       r.append(eye);
       r.addEventListener('click', (e) => {
         if (a.mode === 'edit') a.setMode('object');
-        a.sm.select([o], e.shiftKey || e.ctrlKey ? 'toggle' : 'replace');
+        sm.select([o], e.shiftKey || e.ctrlKey ? 'toggle' : 'replace');
+      });
+      r.addEventListener('dragstart', (e) => {
+        const ids = (sm.selection.includes(o) ? sm.selection : [o]).map((x) => x.userData.vf.id);
+        startDrag(e, { objects: ids });
+      });
+      r.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (!sm.selection.includes(o)) sm.select([o]);
+        this._popup(e, [{ label: 'Move to Collection', submenu: this._moveToCollectionItems(sm.selection) }, { label: 'Rename…', action: () => r.dispatchEvent(new MouseEvent('dblclick')) }, { label: 'Delete', action: () => a.deleteSelected() }], o.name);
       });
       r.addEventListener('dblclick', () => {
         const inp = el('input', { class: 'vf-input', value: o.name });
         nm.replaceWith(inp);
         inp.focus(); inp.select();
-        const done = (ok) => { if (ok && inp.value.trim() && inp.value !== o.name) { a.sm.rename(o, inp.value.trim()); a.commit('Rename'); } inp.remove(); this.renderOutliner(); };
+        const done = (ok) => { if (ok && inp.value.trim() && inp.value !== o.name) { sm.rename(o, inp.value.trim()); a.commit('Rename'); } inp.remove(); this.renderOutliner(); };
         inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); e.stopPropagation(); });
         inp.addEventListener('blur', () => done(true));
       });
-      list.append(r);
-    }
-    if (!a.sm.objects.length) list.append(el('div', { class: 'vf-hint', style: 'padding:10px' }, 'Empty scene — use Add or the cube button.'));
+      return r;
+    };
+
+    const collectionRow = (c, depth) => {
+      const members = sm.collectionObjects(c.id);
+      const allSel = members.length && members.every((o) => sm.selection.includes(o));
+      const r = el('div', { class: 'ol-row ol-coll' + (allSel ? ' sel' : ''), draggable: 'true', style: `padding-left:${6 + depth * 14}px` });
+      const tw = el('span', { class: 'twisty' }, c.open ? '▾' : '▸');
+      tw.addEventListener('click', (e) => { e.stopPropagation(); sm.updateCollection(c.id, { open: !c.open }); this.renderOutliner(); });
+      const nm = el('span', { class: 'nm' }, c.name);
+      const eye = el('span', { class: 'eye' + (c.visible ? '' : ' off'), 'data-tip': 'Show / hide everything in this collection' }, '👁');
+      eye.addEventListener('click', (e) => { e.stopPropagation(); sm.updateCollection(c.id, { visible: !c.visible }); a.commit(c.visible ? 'Show collection' : 'Hide collection'); a.viewport.requestRender(); });
+      r.append(tw, el('span', { class: 'ico coll' }, '🗀'), nm, el('span', { class: 'ol-count' }, String(members.length)), eye);
+      r.addEventListener('click', (e) => {
+        if (a.mode === 'edit') a.setMode('object');
+        sm.select(members, e.shiftKey || e.ctrlKey ? 'add' : 'replace');
+      });
+      r.addEventListener('dragstart', (e) => startDrag(e, { collection: c.id }));
+      dropTarget(r, c.id);
+      const rename = () => {
+        const inp = el('input', { class: 'vf-input', value: c.name });
+        nm.replaceWith(inp);
+        inp.focus(); inp.select();
+        const done = (ok) => { if (ok && inp.value.trim()) { sm.updateCollection(c.id, { name: inp.value.trim() }); a.commit('Rename collection'); } inp.remove(); this.renderOutliner(); };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); e.stopPropagation(); });
+        inp.addEventListener('blur', () => done(true));
+      };
+      r.addEventListener('dblclick', rename);
+      r.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        this._popup(e, [
+          { label: 'Select Objects', action: () => sm.select(members) },
+          { label: 'Move Selected Here', disabled: !sm.selection.length, action: () => { sm.moveToCollection(sm.selection, c.id); a.commit('Move to ' + c.name); } },
+          { label: 'New Sub-collection', action: () => { const n = sm.createCollection('Collection', c.id); sm.updateCollection(c.id, { open: true }); a.commit('New collection'); this._renameCollectionSoon(n.id); } },
+          { label: 'Rename…', action: rename },
+          { label: c.visible ? 'Hide' : 'Show', action: () => { sm.updateCollection(c.id, { visible: !c.visible }); a.commit('Collection visibility'); } },
+          { label: 'Isolate (hide others)', action: () => { for (const x of sm.collections) if (!sm._isInside(c.id, x.id) && !sm._isInside(x.id, c.id)) sm.updateCollection(x.id, { visible: false }); sm.updateCollection(c.id, { visible: true }); a.commit('Isolate collection'); } },
+          { label: 'Save to Library…', disabled: !members.length, action: () => { sm.select(members); this.library.saveSelection(); } },
+          { separator: true },
+          { label: 'Delete Collection (keep objects)', action: () => { sm.deleteCollection(c.id); a.commit('Delete collection'); } },
+          { label: 'Delete Collection and Objects', action: async () => { if (await this.confirm(`Delete "${c.name}" and its ${members.length} object(s)?`)) { sm.deleteCollection(c.id, { deleteObjects: true }); a.commit('Delete collection'); } } },
+        ], c.name);
+      });
+      return r;
+    };
+
+    // Scene root row (drop here = move out of any collection)
+    const root = el('div', { class: 'ol-row ol-root' }, el('span', { class: 'ico' }, '◈'), el('span', { class: 'nm' }, 'Scene'), el('span', { class: 'ol-count' }, String(sm.objects.length)));
+    root.addEventListener('click', () => { if (a.mode === 'edit') a.setMode('object'); sm.deselectAll(); });
+    dropTarget(root, null);
+    list.append(root);
+
+    const walk = (parentId, depth) => {
+      for (const c of sm.collections.filter((x) => (x.parent || null) === parentId)) {
+        list.append(collectionRow(c, depth));
+        if (c.open) walk(c.id, depth + 1);
+      }
+      for (const o of sm.objects.filter((x) => (x.userData.vf.collection || null) === parentId)) list.append(objectRow(o, depth));
+    };
+    walk(null, 1);
+    if (!sm.objects.length && !sm.collections.length) list.append(el('div', { class: 'vf-hint', style: 'padding:10px' }, 'Empty scene — use Add or the cube button.'));
+    list.scrollTop = scroll;
+  }
+
+  _buildOutlinerHeader() {
+    const head = document.querySelector('#outliner .panel-title');
+    if (head.dataset.built) return;
+    head.dataset.built = '1';
+    head.classList.add('ol-head');
+    head.innerHTML = '';
+    const a = this.app;
+    head.append(el('span', { style: 'flex:1' }, 'Outliner'),
+      tipBtn('+ Collection', 'New collection. If objects are selected they are moved into it. Drag objects or collections onto a collection to move them; drag onto "Scene" to take them out.', () => this.newCollectionFromSelection(), 'ol-hbtn'));
+  }
+
+  newCollectionFromSelection() {
+    const a = this.app, sm = a.sm;
+    const parent = sm.selection.length ? sm.selection[0].userData.vf.collection : null;
+    const c = sm.createCollection('Collection', parent);
+    if (sm.selection.length) sm.moveToCollection(sm.selection, c.id);
+    a.commit('New collection');
+    this._renameCollectionSoon(c.id);
+    return c;
+  }
+
+  _renameCollectionSoon(id) {
+    requestAnimationFrame(() => {
+      this.renderOutliner();
+      const c = this.app.sm.getCollection(id);
+      const row = [...document.querySelectorAll('#outliner-list .ol-coll')].find((r) => r.querySelector('.nm')?.textContent === c?.name);
+      row?.dispatchEvent(new MouseEvent('dblclick'));
+    });
+  }
+
+  _moveToCollectionItems(objs) {
+    const a = this.app, sm = a.sm;
+    const items = [{ label: 'Scene (no collection)', action: () => { sm.moveToCollection(objs, null); a.commit('Move to Scene'); } }];
+    for (const c of sm.collections) items.push({ label: sm.collectionPath(c.id), action: () => { sm.moveToCollection(objs, c.id); a.commit('Move to ' + c.name); } });
+    items.push({ separator: true }, { label: '+ New Collection…', action: () => this.newCollectionFromSelection() });
+    return items;
+  }
+
+  showMoveToCollection(e) {
+    const sel = this.app.sm.selection;
+    if (!sel.length) return this.toast('Select objects to move', 'warn');
+    const r = this.app.viewport.dom.getBoundingClientRect();
+    this._popup(e?.clientX != null ? e : { clientX: r.left + r.width / 2 - 100, clientY: r.top + r.height / 2 - 100 }, this._moveToCollectionItems(sel), 'Move to Collection');
   }
 
   // ---------- properties ----------
@@ -484,7 +660,7 @@ export class UI {
       btn('Origin → Bottom', () => a.originToGeometry([o], 'bottom'))));
     body.append(t);
     const v = section('Visibility');
-    const vis = el('input', { type: 'checkbox', class: 'vf-check', checked: o.visible });
+    const vis = el('input', { type: 'checkbox', class: 'vf-check', checked: o.userData.vf.selfVisible !== false });
     vis.addEventListener('change', () => { o.visible = vis.checked; a.events.emit('scene'); a.viewport.requestRender(); });
     const lock = el('input', { type: 'checkbox', class: 'vf-check', checked: o.userData.vf.locked });
     lock.addEventListener('change', () => { o.userData.vf.locked = lock.checked; a._attachGizmo(); a.commit('Lock'); });
@@ -545,46 +721,164 @@ export class UI {
         btn('Check Mesh…', () => this.showCheckMesh())));
     }
     body.append(ops);
+    this._vertexColorSection(body, o);
   }
 
   _propMaterial(body, o) {
     const a = this.app;
     if (!o) { body.append(el('div', { class: 'vf-hint' }, 'Nothing selected.')); return; }
-    const mat = o.userData.vf.mat;
-    const s = section('Material');
-    const set = (patch, label = 'Material') => { a.sm.setMaterial(o, patch); a.commit(label); };
+    const vf = o.userData.vf;
+    const M = a.materials;
+    if (this.currentMaterialSlot == null || this.currentMaterialSlot >= vf.mats.length) this.currentMaterialSlot = 0;
+    const cur = this.currentMaterialSlot;
+    const counts = M.faceCounts(o);
+    const editFaces = a.mode === 'edit' && a.edit.obj === o ? a.edit.selectedFaceSet() : null;
+
+    // ----- slot list -----
+    const slots = section(`Material slots (${vf.mats.length})`);
+    const list = el('div', { class: 'mat-slots' });
+    vf.mats.forEach((m, i) => {
+      const sw = m.map ? el('img', { class: 'mat-sw', src: m.map }) : el('span', { class: 'mat-sw', style: `background:${m.color}` });
+      const r = el('div', { class: 'mat-slot' + (i === cur ? ' on' : ''), 'data-tip': `Slot ${i}: ${m.name}${m.key ? ' (' + m.key + ')' : ''} · shader ${m.shader} · ${counts[i]} faces · UV ${m.uv.mode}${m.uv.mode !== 'stored' ? ' ' + m.uv.scale + ' m/tile' : ''}` },
+        sw, el('span', { class: 'mat-nm' }, m.name), m.key ? el('span', { class: 'vf-badge' }, m.key) : null, el('span', { class: 'mat-ct' }, String(counts[i])));
+      r.addEventListener('click', () => { this.currentMaterialSlot = i; this.renderProperties(); });
+      list.append(r);
+    });
+    slots.append(list);
+    const typeOpts = [['', 'Add slot from type…'], ...M.types().map((t) => [t.key, `${t.label} (${t.key})`])];
+    const addType = el('select', { class: 'vf-select', 'data-tip': 'Adds a material slot pre-set for a surface type: shader, tile size and colour from a real FiveM build.' }, ...typeOpts.map(([v, l]) => el('option', { value: v }, l)));
+    addType.addEventListener('change', () => { if (!addType.value) return; const s = M.slotForType(o, addType.value); this.currentMaterialSlot = s; a.commit('Add material'); this.renderProperties(); });
+    slots.append(el('div', { class: 'vf-btns' },
+      tipBtn('+ Slot', 'Add an empty material slot to this object.', () => { this.currentMaterialSlot = a.sm.addMaterialSlot(o, { name: 'Material' }); a.commit('Add material'); this.renderProperties(); }),
+      tipBtn('− Remove', 'Remove the selected slot. Its faces move to the slot above.', () => { try { a.sm.removeMaterialSlot(o, cur); this.currentMaterialSlot = Math.max(0, cur - 1); a.commit('Remove material'); this.renderProperties(); } catch (e) { a.toast(e.message, 'warn'); } }, vf.mats.length < 2 ? 'disabled' : ''),
+      addType));
+    if (editFaces) {
+      slots.append(el('div', { class: 'vf-btns' },
+        tipBtn(`Assign ${editFaces.size} selected face(s) → ${vf.mats[cur].name}`, 'Put the selected faces on the highlighted material slot.', () => { a.sm.assignFaces(o, editFaces, cur); a.commit('Assign material'); a.edit.rebuildOverlay(); this.renderProperties(); }, editFaces.size ? 'primary' : 'disabled'),
+        tipBtn('Select faces', 'Select every face that uses this slot.', () => {
+          a.edit.setSelectMode('face');
+          a.edit.selFaces = new Set(vf.editMesh.faceMat.map((fm, i) => (fm === cur ? i : -1)).filter((i) => i >= 0));
+          a.edit.rebuildOverlay(); a.events.emit('editSelection');
+        })));
+    } else {
+      slots.append(el('div', { class: 'vf-hint' }, 'Tip: in Edit mode select faces, then Assign them to a slot, or right-click → Assign Material.'));
+    }
+    body.append(slots);
+
+    // ----- slot editor -----
+    const mat = vf.mats[cur];
+    const set = (patch, label = 'Material') => { a.sm.setMaterial(o, patch, cur); a.commit(label); };
+    const s = section(`Slot ${cur}: ${mat.name}`);
+    const typeSel = el('select', { class: 'vf-select' }, el('option', { value: '' }, '(custom)'), ...M.types().map((t) => el('option', { value: t.key, selected: t.key === mat.key }, t.label)));
+    typeSel.addEventListener('change', () => { if (typeSel.value) { M.applyType(o, cur, typeSel.value); a.commit('Material type'); this.renderProperties(); } else set({ key: null }); });
     const nm = el('input', { class: 'vf-input', value: mat.name });
-    nm.addEventListener('change', () => set({ name: nm.value }));
+    nm.addEventListener('change', () => set({ name: nm.value.trim() || mat.name }));
     const col = el('input', { type: 'color', class: 'vf-input', value: mat.color });
-    col.addEventListener('input', () => { a.sm.setMaterial(o, { color: col.value }); });
+    col.addEventListener('input', () => a.sm.setMaterial(o, { color: col.value }, cur));
     col.addEventListener('change', () => set({ color: col.value }));
-    s.append(row('Name', nm), row('Base color', col),
-      row('Roughness', numInput(mat.roughness, (v) => set({ roughness: clamp01(v) }), 0.05)),
-      row('Metalness', numInput(mat.metalness, (v) => set({ metalness: clamp01(v) }), 0.05)),
-      row('Opacity', numInput(mat.opacity, (v) => set({ opacity: clamp01(v) }), 0.05)));
+    const shader = el('select', { class: 'vf-select' }, ...SHADERS.map(([v, l]) => el('option', { value: v, selected: v === mat.shader }, l)));
+    shader.addEventListener('change', () => { set({ shader: shader.value }); this.renderProperties(); });
+    s.append(
+      tipRow('Type', 'Material type preset (wall, ext_wall, glass, grime…). Sets shader, tile size and default colour; the type key is also used to pick collision materials.', typeSel),
+      tipRow('Name', 'Slot name. Used for exported shader/texture names.', nm),
+      tipRow('Base color', 'Tint multiplied with the texture (white = untinted).', col),
+      tipRow('Shader', 'GTA shader used on export. The viewport approximates it: glass is see-through, decals are alpha overlays, emissivenight glows.', shader));
+    if (mat.shader === 'emissivenight') s.append(tipRow('Emissive ×', 'emissiveMultiplier: how bright the surface glows at night.', numInput(mat.emissive || 1, (v) => set({ emissive: Math.max(0, v) }), 0.5)));
+    s.append(
+      tipRow('Roughness', '0 = mirror-like, 1 = matte (viewport only).', numInput(mat.roughness, (v) => set({ roughness: clamp01(v) }), 0.05)),
+      tipRow('Metalness', 'Viewport only.', numInput(mat.metalness, (v) => set({ metalness: clamp01(v) }), 0.05)),
+      tipRow('Opacity', 'Below 1 makes the material transparent (exports with an alpha shader).', numInput(mat.opacity, (v) => set({ opacity: clamp01(v) }), 0.05)));
     const ds = el('input', { type: 'checkbox', class: 'vf-check', checked: mat.doubleSided });
     ds.addEventListener('change', () => set({ doubleSided: ds.checked }));
-    s.append(row('Double sided', ds));
+    s.append(tipRow('Double sided', 'Render both sides of each face.', ds));
     body.append(s);
-    const t = section('Texture');
-    if (mat.map) t.append(el('img', { src: mat.map, style: 'max-width:100%;max-height:160px;display:block;margin-bottom:6px;border-radius:3px' }));
-    t.append(el('div', { class: 'vf-btns' },
-      btn(mat.map ? 'Replace Image…' : 'Load Image…', async () => {
+
+    // ----- UV mapping -----
+    const u = section('UV mapping');
+    const mode = el('select', { class: 'vf-select' }, ...UV_MODES.map(([v, l]) => el('option', { value: v, selected: v === mat.uv.mode }, l)));
+    mode.addEventListener('change', () => { set({ uv: { mode: mode.value } }, 'UV mode'); this.renderProperties(); });
+    u.append(tipRow('Mode', 'World-aligned: texture is projected from world position, so neighbouring walls line up with no seams (recommended for MLOs). Stored: keeps the UVs from imports / bake. Box: projected in object space (moves with the object).', mode));
+    if (mat.uv.mode !== 'stored') u.append(tipRow('Tile size (m)', 'Metres covered by one repeat of the texture. e.g. 2 = the texture repeats every 2 m.', numInput(mat.uv.scale, (v) => set({ uv: { scale: Math.max(0.01, v) } }, 'Tile size'), 0.25)));
+    u.append(el('div', { class: 'vf-btns' },
+      tipBtn('Bake UVs', 'Freeze the current projected UVs into the mesh (mode → Stored), so moving or editing the object no longer shifts the texture.', () => { M.bakeUVs(o, [cur]); a.commit('Bake UVs'); this.renderProperties(); }),
+      tipBtn('World-align all slots', 'Switch every slot of this object to world-aligned UVs, keeping each slot\'s tile size.', () => { vf.mats.forEach((_, i) => a.sm.setMaterial(o, { uv: { mode: 'world' } }, i)); a.commit('World UVs'); this.renderProperties(); })));
+    body.append(u);
+
+    // ----- textures -----
+    const t = section('Textures');
+    const texRow = (label, key, tip, linear = false) => {
+      const url = mat[key];
+      const load = async () => {
         const p = (await a.native.openDialog({ filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] }))?.[0];
         if (!p) return;
         const ext = p.split('.').pop().toLowerCase();
-        set({ map: `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + (await a.native.readFile(p, 'base64')) }, 'Texture');
-        this.renderProperties();
-      }),
-      mat.map ? btn('Remove', () => { set({ map: null }, 'Remove texture'); this.renderProperties(); }, 'danger') : null));
-    t.append(el('div', { class: 'vf-hint', style: 'margin-top:6px' }, 'Faces without UVs get automatic box-projected UVs (1 tile per metre).'));
-    body.append(t);
-    if (a.sm.selection.length > 1) {
-      body.append(el('div', { class: 'vf-btns' }, btn('Copy material to selected', () => {
-        for (const x of a.sm.selection) if (x !== o) a.sm.setMaterial(x, structuredClone(mat));
-        a.commit('Copy material');
-      })));
+        const patch = { [key]: `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + (await a.native.readFile(p, 'base64')) };
+        if (key === 'map') { patch.gta = null; if (mat.color === '#bfbfbf') patch.color = '#ffffff'; }
+        set(patch, 'Texture'); this.renderProperties();
+      };
+      return tipRow(label, tip, el('div', { class: 'tex-row' },
+        url ? el('img', { class: 'tex-thumb', src: url }) : el('span', { class: 'tex-thumb empty' }, '—'),
+        el('button', { class: 'vf-btn', onclick: load }, url ? 'Replace…' : 'Load…'),
+        url ? el('button', { class: 'vf-btn danger', onclick: () => { set({ [key]: null, ...(key === 'map' ? { gta: null } : {}) }, 'Remove texture'); this.renderProperties(); } }, '✕') : null));
+    };
+    t.append(
+      texRow('Diffuse', 'map', 'Colour texture (the _d / diffuse map). Exported as DXT1, or A8R8G8B8 when it has alpha.'),
+      texRow('Normal', 'normalMap', 'Normal map (_n) for surface detail, e.g. glass uses im_glass_n.', true),
+      texRow('Specular', 'specMap', 'Specular map (_s). Exported with the material; not previewed in the viewport.', true));
+    if (mat.gta) {
+      const embed = el('input', { type: 'checkbox', class: 'vf-check', checked: mat.gta.embed !== false });
+      embed.addEventListener('change', () => set({ gta: { ...mat.gta, embed: embed.checked } }));
+      t.append(el('div', { class: 'vf-hint' }, `GTA texture: ${mat.gta.name}`, el('br'), mat.gta.ytd),
+        tipRow('Embed copy', 'On: the original texture is copied into your .ydr. Off: the model references the vanilla texture dictionary instead (smaller resource, needs the vanilla ytd loaded).', embed));
     }
+    t.append(el('div', { class: 'vf-btns' }, tipBtn('Browse game / external textures…', 'Open the Library to pick a texture from an imported texture catalog (e.g. GTA V textures).', () => this.library.toggle(true))));
+    t.append(el('div', { class: 'vf-hint', style: 'margin-top:6px' }, 'Faces without stored UVs use the slot\'s projection (tile size above).'));
+    body.append(t);
+
+    // ----- decals & copy -----
+    const d = section('Decals & sharing');
+    d.append(el('div', { class: 'vf-btns' },
+      tipBtn('Make grime decal from selected faces', 'Copies the selected faces into a separate decal object 1.5 cm in front of the surface with an alpha decal material, so grime/streaks never z-fight with the wall.', async () => {
+        if (!editFaces?.size) return a.toast('Select faces in Edit mode first', 'warn');
+        const v = await this.prompt('Offset from surface (m)', '0.015'); if (v == null) return;
+        const dobj = M.makeDecal(o, editFaces, { offset: parseFloat(v) || 0.015, type: 'grime' }); a.commit('Decal'); a.toast(`Created decal "${dobj.name}"`);
+      }),
+      a.sm.selection.length > 1 ? tipBtn('Copy slots to selected objects', 'Replace the material slots of the other selected objects with this object\'s slots.', () => {
+        for (const x of a.sm.selection) if (x !== o) { x.userData.vf.mats = structuredClone(vf.mats); x.userData.vf.editMesh.faceMat = x.userData.vf.editMesh.faceMat.map((fm) => Math.min(fm, vf.mats.length - 1)); a.sm._rebuildMaterials(x); a.sm.updateGeometry(x); }
+        a.commit('Copy materials');
+      }) : null,
+      tipBtn('Save as material type…', 'Store this slot\'s shader, tile size and look as a reusable material type.', async () => { const k = await this.prompt('Type key (e.g. pd_wall)', mat.key || mat.name); if (k) { M.saveCustomType(mat, k.trim().toLowerCase().replace(/\s+/g, '_'), mat.name); a.toast('Saved material type ' + k); this.renderProperties(); } })));
+    body.append(d);
+  }
+
+  _vertexColorSection(body, o) {
+    const a = this.app, M = a.materials;
+    const s = section('Vertex colours');
+    const ch = this._vcChannel ?? 0;
+    const chSel = el('select', { class: 'vf-select' }, ...[[0, 'Color0 — interior ambient'], [1, 'Color1'], [2, 'Color2 — terrain blend']].map(([v, l]) => el('option', { value: v, selected: v === ch }, l)));
+    chSel.addEventListener('change', () => { this._vcChannel = +chSel.value; this.renderProperties(); });
+    const avg = M.sampleColor(o, ch);
+    const color = el('input', { type: 'color', class: 'vf-input', value: this._vcColor || '#008c00' });
+    color.addEventListener('change', () => (this._vcColor = color.value));
+    const alpha = numInput(this._vcAlpha ?? 255, (v) => (this._vcAlpha = Math.max(0, Math.min(255, v | 0))), 5);
+    const rgba = () => { const c = new THREE.Color(color.value); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), this._vcAlpha ?? 255]; };
+    const target = () => (a.mode === 'edit' && a.edit.obj === o ? (a.edit.selectMode === 'face' ? { faces: a.edit.selectedFaceSet() } : { verts: a.edit.selectedVertSet() }) : {});
+    s.append(
+      tipRow('Channel', 'GTA shaders read vertex colours: Color0 = interior ambient lighting (use 0,140,0 inside MLOs; white looks full-bright), Color2 = terrain layer blend weights.', chSel),
+      tipRow('Colour', 'Colour to paint (RGB).', color),
+      tipRow('Alpha', '0-255', alpha),
+      el('div', { class: 'vf-hint' }, avg ? `Current average: ${avg.join(', ')}` : 'Channel not set — exporter uses its default.'),
+      el('div', { class: 'vf-btns' },
+        tipBtn(a.mode === 'edit' ? 'Paint selection' : 'Paint whole object', 'Edit mode: paints the selected faces/vertices. Object mode: paints every face.', () => { M.paintColor(o, ch, rgba(), target()); a.commit('Vertex colour'); this.renderProperties(); }, 'primary'),
+        tipBtn('Interior ambient (0,140,0)', 'Paint Color0 = (0,140,0,255) on the whole object — the standard interior ambient value.', () => { M.paintColor(o, 0, [0, 140, 0, 255]); a.commit('Interior ambient'); this.renderProperties(); }),
+        tipBtn('Clear channel', 'Remove this channel; the exporter falls back to its default.', () => { M.clearColor(o, ch); a.commit('Clear vertex colour'); this.renderProperties(); })),
+      el('div', { class: 'vf-btns' },
+        ...[[null, 'View: shaded'], [0, 'View C0'], [1, 'View C1'], [2, 'View C2']].map(([v, l]) => {
+          const b = tipBtn(l, v == null ? 'Normal shaded viewport.' : `Show raw vertex colour channel ${v} on every object (unset = default colour).`, () => { a.sm.setVertexColorView(v); this.renderProperties(); });
+          if ((a.sm.vertexColorView ?? null) === v) b.classList.add('primary');
+          return b;
+        })));
+    body.append(s);
   }
 
   _propScene(body) {
@@ -741,8 +1035,37 @@ export class UI {
         row('Weld distance', num('exportWeldDistance', 0.0001, 0))),
       section('FiveM / GTA V',
         row('Enable FiveM mode', chk('fivemMode')),
-        row('Resource prefix', prefix)));
+        row('Resource prefix', prefix)),
+      this._gtaToolsSection());
     this.dialog({ title: 'Settings', body, buttons: [{ label: 'Close', value: true, primary: true }] });
+  }
+
+  /** Settings → GTA tools: the CodeWalker-based converter / texture helper. */
+  _gtaToolsSection() {
+    const a = this.app, n = a.native.gtatex;
+    const status = el('div', { class: 'vf-hint' }, 'Checking…');
+    const refresh = async () => {
+      if (!n) { status.textContent = 'Restart Vertex Forge to enable GTA tools.'; return; }
+      const d = await n.defaults();
+      const tool = a.settings.get('gtaToolPath') || d.toolPath;
+      const ver = await n.version(a.settings.get('gtaToolPath') || null);
+      status.textContent = ver ? `Converter v${ver} — ${tool}` : (d.toolExists ? `Tool found but too old for binary export (no convert command) — ${tool}` : 'Converter not installed. Export Resource will write XML only.');
+    };
+    refresh();
+    return section('GTA tools (CodeWalker converter)',
+      status,
+      el('div', { class: 'vf-hint', style: 'margin:6px 0' }, 'Download vf-gtatex-win-x64.zip from your GitHub repo (Releases → gta-tool-latest, or Actions → Build GTA helper → artifact), then install it here. With it, Export Resource writes binary .ydr/.ybn/.ytyp/.ymap files FiveM can stream directly, and the texture library can pull textures from your game folder.'),
+      el('div', { class: 'vf-btns' },
+        tipBtn('Install converter from zip…', 'Unpack a downloaded vf-gtatex-win-x64.zip into the app tools folder.', async () => {
+          const z = (await a.native.openDialog({ title: 'vf-gtatex zip', filters: [{ name: 'Zip', extensions: ['zip'] }] }))?.[0];
+          if (!z) return;
+          try { const r = await n.installZip(z); a.settings.set('gtaToolPath', ''); this.toast(`Converter installed (v${r.version || '?'})`, 'ok'); } catch (e) { this.toast(String(e.message || e), 'error', 8000); }
+          refresh();
+        }, 'primary'),
+        tipBtn('Locate vf-gtatex.exe…', 'Use an exe from somewhere else (e.g. one you built yourself).', async () => {
+          const p = (await a.native.openDialog({ title: 'vf-gtatex.exe', filters: [{ name: 'vf-gtatex', extensions: ['exe'] }] }))?.[0];
+          if (p) { a.settings.set('gtaToolPath', p); refresh(); }
+        })));
   }
 
   showHelp() {
@@ -769,6 +1092,7 @@ export class UI {
     K('Ctrl+J', 'Join selected into active');
     K('H | Alt+H', 'Hide / show all');
     K('Tab', 'Toggle Edit mode');
+    K('M', 'Move selected objects to a collection (Object mode)');
     K('L', 'Open / close the asset library (click or drag an asset to place it)');
     H('Edit mode');
     K('1 | 2 | 3', 'Vertex / edge / face select');
@@ -799,3 +1123,12 @@ function normalizeItem(it) {
   return { label: it.label, sc: it.shortcut || it.sc, action: it.action, disabled: it.disabled, submenu: it.submenu?.map(normalizeItem) };
 }
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+/** Button / row with a hover description (data-tip). kind: '' | 'primary' | 'danger' | 'disabled' */
+function tipBtn(label, tip, onClick, kind = '') {
+  const b = btn(label, onClick, kind === 'disabled' ? '' : kind);
+  b.dataset.tip = tip;
+  if (kind === 'disabled') b.disabled = true;
+  return b;
+}
+function tipRow(label, tip, ...controls) { const r = row(label, ...controls); r.dataset.tip = tip; return r; }

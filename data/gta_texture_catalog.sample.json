@@ -1,0 +1,521 @@
+{
+ "_comment": "SAMPLE CATALOG: made-up texture names for trying the texture browser. These are NOT real GTA V textures and cannot be exported from the game. The real catalog is data/gta_texture_catalog.json (gta-textures branch).",
+ "sample": true,
+ "version": 1,
+ "kind": "textures",
+ "name": "GTA V textures (sample)",
+ "game": "GTA V",
+ "generated": "2026-12-01T00:00:00Z",
+ "categories": [
+  "Brick",
+  "Concrete",
+  "Asphalt & Road",
+  "Metal",
+  "Wood",
+  "Ground & Dirt",
+  "Grass & Foliage",
+  "Tiles",
+  "Plaster & Paint",
+  "Glass"
+ ],
+ "textures": [
+  {
+   "name": "brick_wall_01_d",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/venice_01/vb_02.rpf/vb_02_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Brick",
+   "tags": [
+    "wall",
+    "red"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "brick_wall_02_d",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/venice_01/vb_02.rpf/vb_02_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Brick",
+   "tags": [
+    "wall",
+    "old"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "brick_red_dirty_d",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/venice_01/vb_02.rpf/vb_02_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Brick",
+   "tags": [
+    "red",
+    "dirty"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "brick_painted_white_d",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/venice_01/vb_02.rpf/vb_02_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Brick",
+   "tags": [
+    "white",
+    "painted"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "brick_wall_01_n",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/venice_01/vb_02.rpf/vb_02_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "BC5",
+   "category": "Brick",
+   "tags": [
+    "normal"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "concrete_smooth_01_d",
+   "ytd": "x64e.rpf/levels/gta5/_citye/downtown_01/dt1_03.rpf/dt1_03_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Concrete",
+   "tags": [
+    "clean"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "concrete_stained_02_d",
+   "ytd": "x64e.rpf/levels/gta5/_citye/downtown_01/dt1_03.rpf/dt1_03_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Concrete",
+   "tags": [
+    "stained"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "concrete_cracked_d",
+   "ytd": "x64e.rpf/levels/gta5/_citye/downtown_01/dt1_03.rpf/dt1_03_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Concrete",
+   "tags": [
+    "cracked",
+    "old"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "conc_panel_03_d",
+   "ytd": "x64e.rpf/levels/gta5/_citye/downtown_01/dt1_03.rpf/dt1_03_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Concrete",
+   "tags": [
+    "panel",
+    "wall"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "concrete_smooth_01_n",
+   "ytd": "x64e.rpf/levels/gta5/_citye/downtown_01/dt1_03.rpf/dt1_03_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "BC5",
+   "category": "Concrete",
+   "tags": [
+    "normal"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "asphalt_road_01_d",
+   "ytd": "x64c.rpf/levels/gta5/_citye/indust_01/id1_05.rpf/id1_05_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Asphalt & Road",
+   "tags": [
+    "road"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "asphalt_patched_d",
+   "ytd": "x64c.rpf/levels/gta5/_citye/indust_01/id1_05.rpf/id1_05_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Asphalt & Road",
+   "tags": [
+    "road",
+    "patched"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "road_lines_yellow_d",
+   "ytd": "x64c.rpf/levels/gta5/_citye/indust_01/id1_05.rpf/id1_05_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT5",
+   "category": "Asphalt & Road",
+   "tags": [
+    "markings"
+   ],
+   "alpha": true
+  },
+  {
+   "name": "sidewalk_tiles_02_d",
+   "ytd": "x64c.rpf/levels/gta5/_citye/indust_01/id1_05.rpf/id1_05_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Asphalt & Road",
+   "tags": [
+    "pavement"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "kerb_stone_01_d",
+   "ytd": "x64c.rpf/levels/gta5/_citye/indust_01/id1_05.rpf/id1_05_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Asphalt & Road",
+   "tags": [
+    "curb"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "metal_sheet_rusty_d",
+   "ytd": "x64g.rpf/levels/gta5/props/industrial/v_industrial.rpf/v_ind_metal_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Metal",
+   "tags": [
+    "rust",
+    "sheet"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "metal_corrugated_01_d",
+   "ytd": "x64g.rpf/levels/gta5/props/industrial/v_industrial.rpf/v_ind_metal_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Metal",
+   "tags": [
+    "corrugated",
+    "roof"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "metal_diamond_plate_d",
+   "ytd": "x64g.rpf/levels/gta5/props/industrial/v_industrial.rpf/v_ind_metal_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Metal",
+   "tags": [
+    "floor",
+    "plate"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "metal_painted_green_d",
+   "ytd": "x64g.rpf/levels/gta5/props/industrial/v_industrial.rpf/v_ind_metal_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Metal",
+   "tags": [
+    "painted"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "metal_sheet_rusty_s",
+   "ytd": "x64g.rpf/levels/gta5/props/industrial/v_industrial.rpf/v_ind_metal_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Metal",
+   "tags": [
+    "spec"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "wood_planks_01_d",
+   "ytd": "x64g.rpf/levels/gta5/props/residential/v_residential.rpf/v_res_wood_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Wood",
+   "tags": [
+    "planks"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "wood_floor_oak_d",
+   "ytd": "x64g.rpf/levels/gta5/props/residential/v_residential.rpf/v_res_wood_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Wood",
+   "tags": [
+    "floor",
+    "interior"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "wood_fence_old_d",
+   "ytd": "x64g.rpf/levels/gta5/props/residential/v_residential.rpf/v_res_wood_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Wood",
+   "tags": [
+    "fence",
+    "weathered"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "plywood_sheet_01_d",
+   "ytd": "x64g.rpf/levels/gta5/props/residential/v_residential.rpf/v_res_wood_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Wood",
+   "tags": [
+    "construction"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "dirt_dry_01_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_01/cs1_02.rpf/cs1_02_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Ground & Dirt",
+   "tags": [
+    "desert"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "gravel_mixed_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_01/cs1_02.rpf/cs1_02_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Ground & Dirt",
+   "tags": [
+    "gravel"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "mud_wet_02_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_01/cs1_02.rpf/cs1_02_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Ground & Dirt",
+   "tags": [
+    "mud",
+    "wet"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "sand_beach_01_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_01/cs1_02.rpf/cs1_02_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Ground & Dirt",
+   "tags": [
+    "beach"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "grass_short_01_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_02/cs2_01.rpf/cs2_01_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Grass & Foliage",
+   "tags": [
+    "lawn"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "grass_dry_02_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_02/cs2_01.rpf/cs2_01_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Grass & Foliage",
+   "tags": [
+    "dry"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "hedge_leaves_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_02/cs2_01.rpf/cs2_01_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT5",
+   "category": "Grass & Foliage",
+   "tags": [
+    "bush"
+   ],
+   "alpha": true
+  },
+  {
+   "name": "moss_rock_01_d",
+   "ytd": "x64b.rpf/levels/gta5/_hills/country_02/cs2_01.rpf/cs2_01_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Grass & Foliage",
+   "tags": [
+    "moss"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "tiles_bathroom_white_d",
+   "ytd": "x64v.rpf/levels/gta5/interiors/v_int_1.rpf/v_int_tiles_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Tiles",
+   "tags": [
+    "bathroom",
+    "interior"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "tiles_checker_bw_d",
+   "ytd": "x64v.rpf/levels/gta5/interiors/v_int_1.rpf/v_int_tiles_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Tiles",
+   "tags": [
+    "floor",
+    "diner"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "tiles_terracotta_d",
+   "ytd": "x64v.rpf/levels/gta5/interiors/v_int_1.rpf/v_int_tiles_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Tiles",
+   "tags": [
+    "floor",
+    "orange"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "plaster_wall_cream_d",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/hollywood_01/hw1_04.rpf/hw1_04_txd.ytd",
+   "w": 512,
+   "h": 512,
+   "fmt": "DXT1",
+   "category": "Plaster & Paint",
+   "tags": [
+    "interior"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "stucco_peach_01_d",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/hollywood_01/hw1_04.rpf/hw1_04_txd.ytd",
+   "w": 1024,
+   "h": 1024,
+   "fmt": "DXT1",
+   "category": "Plaster & Paint",
+   "tags": [
+    "exterior",
+    "vinewood"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "paint_peeling_blue_d",
+   "ytd": "x64i.rpf/levels/gta5/_cityw/hollywood_01/hw1_04.rpf/hw1_04_txd.ytd",
+   "w": 512,
+   "h": 256,
+   "fmt": "DXT1",
+   "category": "Plaster & Paint",
+   "tags": [
+    "old",
+    "blue"
+   ],
+   "alpha": false
+  },
+  {
+   "name": "glass_window_dirty_d",
+   "ytd": "x64e.rpf/levels/gta5/_citye/downtown_01/dt1_11.rpf/dt1_11_txd.ytd",
+   "w": 256,
+   "h": 256,
+   "fmt": "DXT5",
+   "category": "Glass",
+   "tags": [
+    "window"
+   ],
+   "alpha": true
+  },
+  {
+   "name": "glass_frosted_01_d",
+   "ytd": "x64e.rpf/levels/gta5/_citye/downtown_01/dt1_11.rpf/dt1_11_txd.ytd",
+   "w": 1024,
+   "h": 512,
+   "fmt": "DXT5",
+   "category": "Glass",
+   "tags": [
+    "frosted"
+   ],
+   "alpha": true
+  }
+ ]
+}
