@@ -34,7 +34,7 @@ export function startGrab(app, o) {
   };
   const constrain = (v) => {
     if (lock?.plane) v.addScaledVector(AX[lock.axis], -v.dot(AX[lock.axis]));
-    else if (lock) v.copy(AX[lock.axis]).multiplyScalar(v.dot(AX[lock.axis]));
+    else if (lock) { const k = v.dot(AX[lock.axis]); v.copy(AX[lock.axis]).multiplyScalar(k); }
     return v;
   };
   const update = () => {
@@ -43,15 +43,16 @@ export function startGrab(app, o) {
       const a = lock?.plane ? 'XYZ'.replace(lock.axis, '')[0] : lock?.axis || 'X';
       delta.copy(AX[a]).multiplyScalar(num);
       snapper.mark.style.display = 'none';
+      snapper.drag.each = null;
     } else {
       const p = at(mouse);
       if (!origin) origin = at(first);
       if (p && origin) delta.copy(p).sub(origin);
-      const s = snapper.snapDelta(delta);
+      const s = snapper.snapDelta(delta, lock && !lock.plane ? AX[lock.axis] : null);
       if (s) delta.copy(constrain(s));
       else if (snapper.on && snapper.mode === 'grid') { const g = app.settings.get('gridSize'); for (const k of ['x', 'y', 'z']) delta[k] = Math.round(delta[k] / g) * g; }
     }
-    o.apply(delta);
+    o.apply(delta, typed ? null : snapper.drag?.each);
     vp.gizmo.detach();
     vp.requestRender();
     const where = lock ? (lock.plane ? ` on ${'XYZ'.replace(lock.axis, '')}` : ` along ${lock.axis}`) : '';
@@ -70,9 +71,10 @@ export function startGrab(app, o) {
     window.removeEventListener('keydown', onKey, true);
     app.edit.modal = null;
     snapper.ctrl = false;
+    const moved = !!snapper.drag?.each?.some((v) => v.length() >= 1e-6);
     snapper.end();
     app.status('');
-    if (ok && delta.length() >= 1e-6) o.onEnd();
+    if (ok && (delta.length() >= 1e-6 || moved)) o.onEnd();
     else o.onCancel();
   };
   const onDown = (e) => {
@@ -130,9 +132,9 @@ export function grabVerts(app, verts, { label = 'Move vertices', onEnd, onCancel
   const src = local.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(mw));
   startGrab(app, {
     label, src, objects: app.sm.objects.filter((x) => x.visible), editObj: obj, movingVerts: new Set(list),
-    apply: (d) => {
+    apply: (d, each) => {
       const p = new THREE.Vector3();
-      list.forEach((v, i) => { p.copy(src[i]).add(d).applyMatrix4(inv); ed.mesh.positions[v] = [p.x, p.y, p.z]; });
+      list.forEach((v, i) => { p.copy(src[i]).add(each ? each[i] : d).applyMatrix4(inv); ed.mesh.positions[v] = [p.x, p.y, p.z]; });
       app.sm.updateGeometry(obj);
       ed.rebuildOverlay();
     },

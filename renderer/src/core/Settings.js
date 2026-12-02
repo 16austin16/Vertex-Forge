@@ -12,6 +12,7 @@ const DEFAULTS = {
   gridHeight: 0,            // height (Y) of the floor grid / ground plane for placing objects
   snapOn: false,            // magnet: snap while moving (Ctrl flips it)
   snapTo: 'grid',           // grid | auto | vertex | edge | midpoint | face
+  snapEach: false,          // axis-locked snapping in Edit mode moves every vertex to the target by itself
   rotateSnap: 15,           // degrees
   showGrid: true,
   showWireframe: false,

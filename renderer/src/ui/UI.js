@@ -434,7 +434,8 @@ export class UI {
       (() => {
         const s = el('select', { class: 'vf-select', style: 'width:auto', 'data-tip': 'What to snap to', onchange: () => { a.settings.set('snapTo', s.value); a.toggleSnap(true); s.blur(); } }, ...SNAP_MODES.map(([v, l]) => el('option', { value: v }, l)));
         return s;
-      })());
+      })(),
+      el('button', { 'data-v': 'each', 'data-tip': 'Edit mode, moving along one axis (an arrow, or G then X / Y / Z): every selected vertex lines up with the target by itself, so the whole edge ends up exactly on it. Off: the selection keeps its shape and one corner lines up.', onclick: () => { a.settings.set('snapEach', !a.settings.get('snapEach')); this._syncHeader(); } }, 'Each'));
     h.append(mode, sel, magnet);
     a.events.on('editSelection', () => this._syncHeader());
     this._syncHeader();
@@ -444,7 +445,7 @@ export class UI {
     const a = this.app;
     document.querySelectorAll('#seg-mode button').forEach((b) => b.classList.toggle('active', b.dataset.v === a.mode));
     const snapSeg = document.getElementById('seg-snap');
-    if (snapSeg) { snapSeg.firstChild.classList.toggle('active', !!a.settings.get('snapOn')); snapSeg.lastChild.value = a.settings.get('snapTo'); }
+    if (snapSeg) { snapSeg.firstChild.classList.toggle('active', !!a.settings.get('snapOn')); snapSeg.querySelector('select').value = a.settings.get('snapTo'); snapSeg.lastChild.classList.toggle('active', !!a.settings.get('snapEach')); snapSeg.lastChild.style.display = a.mode === 'edit' ? '' : 'none'; }
     const sel = document.getElementById('seg-sel');
     if (sel) {
       sel.style.display = a.mode === 'edit' ? 'flex' : 'none';

@@ -207,7 +207,9 @@ export class EditMode {
     const M = new THREE.Matrix4().multiplyMatrices(this.pivot.matrixWorld, this._xf.pivotInv);
     const v = new THREE.Vector3();
     this._xf.verts.forEach((vi, i) => {
-      v.copy(this._xf.startWorld[i]).applyMatrix4(M).applyMatrix4(this._xf.objInv);
+      const each = this.app.snap.drag?.each; // snapping each corner by itself
+      if (each) v.copy(this._xf.startWorld[i]).add(each[i]).applyMatrix4(this._xf.objInv);
+      else v.copy(this._xf.startWorld[i]).applyMatrix4(M).applyMatrix4(this._xf.objInv);
       this.mesh.positions[vi] = [v.x, v.y, v.z];
     });
     this.app.sm.updateGeometry(this.obj);

@@ -40,19 +40,20 @@ export class Snapper {
   _geometry() {
     const d = this.drag;
     if (d.geo) return d.geo;
-    const V = [], E = [], w = new THREE.Vector3();
+    const V = [], E = [], W = [], w = new THREE.Vector3(); // W: which object / local vertex, for the facing test
     for (const o of d.objects) {
       const m = o.userData.vf.editMesh, moving = o === d.editObj ? d.movingVerts : null;
       if (V.length / 3 + m.positions.length > MAX_VERTS) continue;
       o.updateMatrixWorld();
       const base = V.length / 3;
+      W.push({ o, m, base, vf: null, nm: new THREE.Matrix3().getNormalMatrix(o.matrixWorld) });
       for (const p of m.positions) { w.fromArray(p).applyMatrix4(o.matrixWorld); V.push(w.x, w.y, w.z); }
       const used = new Set();
       for (const [a, b] of m.edges()) if (!moving || (!moving.has(a) && !moving.has(b))) { E.push(base + a, base + b); }
       m.positions.forEach((_, i) => { if (!moving || !moving.has(i)) used.add(base + i); });
       (d.usable ||= []).push(...[...used]);
     }
-    d.geo = { V: new Float64Array(V), E: new Uint32Array(E), P: Uint32Array.from(d.usable || []), S: new Float64Array(V.length / 3 * 3) };
+    d.geo = { W, V: new Float64Array(V), E: new Uint32Array(E), P: Uint32Array.from(d.usable || []), S: new Float64Array(V.length / 3 * 3) };
     return d.geo;
   }
 
@@ -68,6 +69,22 @@ export class Snapper {
       S[i + 2] = w;
     }
     this.near = cam.near;
+  }
+
+  /** Faces you can't see (turned away, so not drawn) can't be snapped to. verts: one or two vertices of an edge. */
+  _faces(g, verts, eye) {
+    let w = null;
+    for (const x of g.W) if (x.base <= verts[0]) w = x; else break;
+    w.vf ||= w.m.vertexFaces();
+    const [a, b] = verts.map((v) => v - w.base), mats = w.o.userData.vf.mats;
+    const p = new THREE.Vector3(g.V[verts[0] * 3], g.V[verts[0] * 3 + 1], g.V[verts[0] * 3 + 2]).sub(eye);
+    let any = false;
+    for (const fi of w.vf[a]) {
+      if (b !== undefined && !w.m.faces[fi].includes(b)) continue;
+      any = true;
+      if (mats[w.m.faceMat[fi]]?.doubleSided || w.m.faceNormal(fi).applyMatrix3(w.nm).dot(p) < 0) return true;
+    }
+    return !any;
   }
 
   _hits(raycaster) {
@@ -97,7 +114,13 @@ export class Snapper {
     const xray = this.app.mode === 'edit' && this.app.edit.xray;
     const pick = (list) => {
       list.sort((a, b) => a.d - b.d || a.w - b.w);
-      for (const c of list.slice(0, 5)) if (xray || this._visible(c.point)) return c;
+      let tries = 0;
+      for (const c of list) {
+        if (xray) return c;
+        if (!this._faces(this._geometry(), c.ids, vp.camera.position)) continue;
+        if (this._visible(c.at || c.point)) return c;
+        if (++tries >= 8) break;
+      }
       return null;
     };
     if (mode !== 'face') {
@@ -109,7 +132,7 @@ export class Snapper {
         for (const i of P) {
           if (S[i * 3 + 2] < this.near) continue;
           const dd = Math.hypot(S[i * 3] - mx, S[i * 3 + 1] - my);
-          if (dd < PX) list.push({ d: Math.round(dd / 3), w: S[i * 3 + 2], point: at(i), kind: 'Vertex' });
+          if (dd < PX) list.push({ d: Math.round(dd / 3), w: S[i * 3 + 2], point: at(i), ids: [i], kind: 'Vertex' });
         }
         const c = pick(list);
         if (c) return c;
@@ -117,15 +140,22 @@ export class Snapper {
       if (mode !== 'vertex') {
         const list = [];
         for (let k = 0; k < E.length; k += 2) {
-          const a = E[k], b = E[k + 1], wa = S[a * 3 + 2], wb = S[b * 3 + 2];
-          if (wa < this.near || wb < this.near) continue;
-          const ax = S[a * 3], ay = S[a * 3 + 1], bx = S[b * 3] - ax, by = S[b * 3 + 1] - ay;
+          const a = E[k], b = E[k + 1];
+          let wa = S[a * 3 + 2], wb = S[b * 3 + 2], ax = S[a * 3], ay = S[a * 3 + 1], x2 = S[b * 3], y2 = S[b * 3 + 1], u0 = 0, u1 = 1;
+          if (wa < this.near && wb < this.near) continue;
+          if (wa < this.near || wb < this.near) { // runs past the camera: use the part in front
+            const c = (this.near - wa) / (wb - wa), q = this._screen(at(a).lerp(at(b), c));
+            if (wa < this.near) { u0 = c; wa = q.w; ax = q.x; ay = q.y; } else { u1 = c; wb = q.w; x2 = q.x; y2 = q.y; }
+          }
+          const bx = x2 - ax, by = y2 - ay;
           const px = mx - ax, py = my - ay, l2 = bx * bx + by * by;
           let t = l2 > 0 ? Math.max(0, Math.min(1, (px * bx + py * by) / l2)) : 0;
           if (Math.hypot(t * bx - px, t * by - py) >= PX) continue;
           let u = t * wa / (wb + t * (wa - wb)), kind = 'Edge', dd = Math.hypot(t * bx - px, t * by - py); // perspective-correct
+          u = u0 + (u1 - u0) * u;
+          const A = at(a), B = at(b), hit = A.clone().lerp(B, u);
           if (mode === 'midpoint') { u = 0.5; kind = 'Midpoint'; }
-          list.push({ d: Math.round(dd / 3), w: wa + (wb - wa) * t, point: at(a).lerp(at(b), u), kind });
+          list.push({ d: Math.round(dd / 3), w: wa + (wb - wa) * t, point: A.clone().lerp(B, u), at: hit, ids: [a, b], kind, line: kind === 'Edge' ? [A, B] : null });
         }
         const c = pick(list);
         if (c) return c;
@@ -135,11 +165,53 @@ export class Snapper {
     const r = vp.dom.getBoundingClientRect();
     vp.raycaster.setFromCamera(new THREE.Vector2(mx / r.width * 2 - 1, 1 - my / r.height * 2), vp.camera);
     const h = this._hits(vp.raycaster);
-    return h ? { point: h.point.clone(), kind: 'Face' } : null;
+    if (!h) return null;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    return { point: h.point.clone(), kind: 'Face', plane: n };
+  }
+
+  _screen(p) {
+    const r = this.app.viewport.dom.getBoundingClientRect(), cam = this.app.viewport.camera;
+    const v = new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+    return { w: v.w, x: (v.x / v.w + 1) / 2 * r.width, y: (1 - v.y / v.w) / 2 * r.height };
+  }
+
+  /** How far along axis a point must slide to line up with the target (the edge as a whole line, not just the spot under the mouse). */
+  _slide(p, axis, hit) {
+    if (hit.line) { // closest approach of the two lines
+      const e = hit.line[1].clone().sub(hit.line[0]), len = e.length();
+      if (len > 1e-9) {
+        e.divideScalar(len);
+        const b = axis.dot(e), den = 1 - b * b;
+        if (den > 1e-4) { const w = p.clone().sub(hit.line[0]); return (b * e.dot(w) - axis.dot(w)) / den; }
+      }
+    } else if (hit.plane) {
+      const k = axis.dot(hit.plane);
+      if (Math.abs(k) > 1e-3) return hit.point.clone().sub(p).dot(hit.plane) / k;
+    }
+    return hit.point.clone().sub(p).dot(axis);
+  }
+
+  /** Locked to one axis: the nearest moved corner (ignoring the axis) lines up. Each: every corner lines up by itself. */
+  _axisMove(axis, hit) {
+    const d = this.drag;
+    let best = null, bestD = Infinity;
+    const p = new THREE.Vector3();
+    for (const s of d.src) {
+      p.copy(hit.point).sub(s); p.addScaledVector(axis, -p.dot(axis));
+      const k = this._slide(s, axis, hit); // of equally near corners, the one with the shortest way to go
+      const dd = p.lengthSq() + 0.01 * k * k;
+      if (dd < bestD - 1e-9) { bestD = dd; best = s; }
+    }
+    if (!best) return null;
+    const per = !!this.app.settings.get('snapEach') && d.movingVerts && d.src.length === d.movingVerts.size;
+    d.each = per ? d.src.map((s) => axis.clone().multiplyScalar(this._slide(s, axis, hit))) : null;
+    return axis.clone().multiplyScalar(this._slide(best, axis, hit));
   }
 
   /** Move (world vector) that puts the closest moved point on the target; null if nothing to snap to. */
-  snapDelta(free) {
+  snapDelta(free, axis = null) {
+    this.drag.each = null;
     const hit = this.on && this.mode !== 'grid' ? this.find() : null;
     if (!hit) { this.mark.style.display = 'none'; return null; }
     let best = null, bestD = Infinity;
@@ -149,12 +221,14 @@ export class Snapper {
     this.mark.style.display = '';
     this.mark.style.left = s.x + 'px'; this.mark.style.top = s.y + 'px';
     this.mark.firstChild.textContent = hit.kind;
+    if (axis) return this._axisMove(axis, hit);
     return best ? hit.point.clone().sub(best) : null;
   }
 
   /** Adjust the gizmo's object during a move. Returns true if it snapped. */
   apply() {
     const d = this.drag, g = this.app.viewport.gizmo;
+    if (d) d.each = null;
     if (!d || g.mode !== 'translate' || !this.on || this.mode === 'grid') { this.mark.style.display = 'none'; return false; }
     const hit = this.find();
     if (!hit) { this.mark.style.display = 'none'; return false; }
@@ -170,6 +244,11 @@ export class Snapper {
       const l = want.applyQuaternion(q.clone().invert());
       for (const k of ['x', 'y', 'z']) if (!g.axis.includes(k.toUpperCase())) l[k] = 0;
       l.applyQuaternion(q);
+      if (/^[XYZ]$/.test(g.axis)) {
+        const a = new THREE.Vector3(+(g.axis === 'X'), +(g.axis === 'Y'), +(g.axis === 'Z')).applyQuaternion(q);
+        const m = this._axisMove(a, hit);
+        if (m) want.copy(m);
+      }
     }
     const world = d.start.clone().add(want);
     o.position.copy(o.parent ? o.parent.worldToLocal(world) : world);
