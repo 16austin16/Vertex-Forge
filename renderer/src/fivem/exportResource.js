@@ -140,7 +140,8 @@ export async function collectFiveMResource(app, opts = {}) {
   const mloName = sanitizeName(sd.mloName || `${prefix}_milo_`);
   const ytypName = sanitizeName(o.ytypName || prefix);
 
-  const objs = app.sm.objects.filter((ob) => !(o.skipHidden && !ob.visible));
+  // "Skip export" (Object tab) keeps reference objects, e.g. imported vanilla surroundings, out of the resource
+  const objs = app.sm.objects.filter((ob) => !ob.userData.vf.props?.noExport && !(o.skipHidden && !ob.visible));
   const byType = (t) => objs.filter((ob) => typeOf(ob) === t);
   const rooms = byType('room');
   const portals = byType('portal');

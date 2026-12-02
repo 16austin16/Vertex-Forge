@@ -15,7 +15,8 @@ This guide takes you from an empty scene to an interior (MLO) you can walk into 
    2. In Vertex Forge, choose **File → Settings → GTA tools → Install converter from zip…**.
 
    Without the converter, Export Resource writes CodeWalker XML, which you would have to import and save in CodeWalker yourself.
-4. **(Optional) Link your game** to use vanilla GTA textures: open the Library (`L`) → **GTA V Textures** tab → **Auto-detect** or **Link game folder…**.
+   Map lookups and prop previews need converter **1.3 or newer**. The installed version is shown in **Settings → GTA tools**.
+4. **(Recommended) Link your game**: open the Library (`L`) → **GTA V Textures** tab → **Auto-detect** or **Link game folder…**. This gives you texture and prop previews, real props as editable meshes, and map positions. Your game files are only read, never changed.
 
 ---
 
@@ -35,6 +36,26 @@ Decide on these before you start, then set them in the **FiveM tab → MLO / Sce
 
 **Grid.** If you build at a real GTA height (for example 36 m up), click **Grid ↥ Selection** (top-right of the viewport) to move the floor grid up to your model. **Grid 0** puts it back.
 
+### Bring in the real surroundings (optional)
+
+Importing the real building or street lets you line up doorways exactly. Use **File → Import** (`Ctrl+I`):
+
+| You have | What to do |
+|---|---|
+| A model's name (e.g. `cs4_03_hardware`) | Set **From** to *GTA V prop*, type the name, tick **Import at world coordinates**, leave the position blank |
+| A CodeWalker model XML (`.ydr.xml`, `.yft.xml`, `.ydd.xml`) | Choose the file, tick the box, leave the position blank |
+| A CodeWalker map XML (`.ymap.xml`) | Choose the file, tick the box, and set the radius and the maximum number of objects. Everything goes into its own collection |
+| A location you already know | Tick the box and type GTA X, Y, Z and the heading |
+
+- With the box ticked and no position, GTA models are looked up in your game's map files. The first lookup indexes the whole map (about a minute); later ones are instant. If the map places a model several times, you choose which one.
+- With the box unticked, the import lands where the camera is looking.
+- Textures come along automatically: first from the `.dds` files next to the XML, then from your game. Anything not found is listed.
+- Models inside vanilla interiors can't be looked up, and very common props list only their first 500 placements.
+
+> **Important:** tick **Skip export** (Object tab → Visibility) on every reference object, or it will be exported as part of your MLO.
+
+Use **collections** to keep things tidy: **+ Collection** in the outliner, then drag objects in or press `M`. The eye icon hides a whole collection. Hiding alone does **not** stop an object from being exported.
+
 ---
 
 ## 2. Build the walls, floor and roof
@@ -46,7 +67,7 @@ Use whatever modelling tools suit you. These are the quickest:
   - **Centre line**: where the wall sits on the other axis.
   - **Start / End**: along the axis.
   - **Bottom z / Top z**, and **Thickness**.
-  - **Openings**: one per line as `start,end,bottom,top`, e.g. `1,2,0,2.1` for a door.
+  - **Openings**: each one is `start,end,bottom,top`, e.g. `1,2,0,2.1` for a door. Separate several with semicolons: `1,2,0,2.1; 3,4,1,2`.
 - **Add → Cube**, then scale it, for floors, ceilings and roof slabs. In Edit mode (`Tab`), **Extrude** (`E`), **Inset** (`I`) and **Merge faces** (right-click) shape them further.
 - Keep walls about **0.2–0.3 m thick** and make floor and roof slabs overlap the walls slightly. Gaps let players see the void.
 
@@ -57,7 +78,8 @@ Every object is a **drawable** by default (one `.ydr` file each). Name them with
 1. Open the **Material** tab. Use **Add slot from type…** to add *Interior wall*, *Floor*, *Exterior wall*, *Glass*, *Grime decal* and so on. Each type comes with sensible tile sizes and the right GTA shader.
 2. In Edit mode, select faces (`3` = face mode), then click **Assign … selected face(s)**, or right-click → **Assign Material**.
 3. Keep **UV mode** on **World-aligned** so textures line up seamlessly across walls. Set **Tile size (m)** to how many metres one texture repeat covers.
-4. **Textures:** load your own image (**Diffuse → Load…**), or open the Library → **GTA V Textures** tab, search (e.g. "brick") and click a texture to apply it to the selected slot.
+4. **Textures:** load your own image (**Diffuse → Load…**), or open the Library → **GTA V Textures** tab, search (e.g. "brick") and click a texture to apply it to the selected slot. With your game linked you see the real textures; hover over one for a large view with its size and format. **Embed copy on export** puts the texture inside your model; otherwise the model references the game's own copy.
+   - **Saved materials:** Library → **Materials** has previews of every material type and of your own saved materials. Click to apply (in Edit mode, to the selected faces), or drag onto an object. Save one with **Save to Material Library…** in the Material tab.
 5. **Glass**: use the *Glass* type. **Lit signs**: *Lit sign letters* (emissive). **Dirt and streaks**: select wall faces, then right-click → **Make Grime Decal**. This creates a see-through decal 1.5 cm off the wall, so it can't flicker.
 
 **Interior lighting.** Interior meshes are exported with vertex colour Color0 = (0,140,0), the standard interior ambient. To change it, use the **Mesh tab → Vertex colours** section. Full white looks too bright indoors.
@@ -92,7 +114,8 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
 
 ## 5. Props (furniture and doors)
 
-- **GTA props:** open the Library (`L`) → **GTA V Props** tab (24k vanilla props, by category). Click a prop to drop it where you're looking, or drag it onto a surface.
+- **GTA props:** open the Library (`L`) → **GTA V Props** tab (24k vanilla props, by category). With your game linked, each prop shows a preview of its real model; hover for a larger one. Click a prop to drop it where you're looking, or drag it onto a surface.
+- **Editing a vanilla prop:** Shift+click it, or right-click → **Import as Editable Mesh**. You get the real model with its textures as a normal object, which is exported as *your own* model. To simply place a vanilla prop, use the plain click instead.
 - **Place entity…** (FiveM Tools): type an archetype name (e.g. `prop_chair_01a`), a position and a heading. It can snap to the ground.
 - **Flags:** static furniture uses **1572896** (the default). **Doors must be 0**, or they won't open. The FiveM tab has buttons for both.
 - Turn a prop with the rotate gizmo (`R`), or set **Heading** in the FiveM tab. Rotations are converted for you, and this was confirmed in game.
@@ -184,6 +207,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 | Interior looks flat or full-bright | Vertex colour Color0 is white | Leave the default (0,140,0) or paint it in the Mesh tab. |
 | Doors won't open | Door entity flags not 0 | Select the door → FiveM tab → **Door (0)**. |
 | A prop is invisible | Its vanilla ytyp isn't loaded | Add it to **ityp deps**. |
+| Vanilla buildings or props show up twice in game | Imported reference objects were exported | Tick **Skip export** on them and export again. |
 | Textures pink or missing | Texture not embedded | Re-export. Vanilla textures set to "reference" need their original dictionary loaded. |
 
 ---
@@ -193,6 +217,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 Vertex Forge has an MCP server (see [mcp-server/README.md](../mcp-server/README.md)). With it connected, Claude can build and check MLOs for you with structured tools:
 
 - **Building:** `fivem_wall_with_openings`, `fivem_create_room`, `fivem_create_portal`, `fivem_place_entity`, `fivem_make_collision`, `fivem_make_exterior_shell`.
+- **Surroundings and game assets:** `import` (with `world_coords`), `gta_locate`, `gta_place_at_map_location`, `gta_prop_import`, `gta_texture_search`, `gta_texture_apply`.
 - **Checking and exporting:** `fivem_validate`, `check_mesh`, `render_view` (a picture of the scene), `fivem_export_resource`.
 
 For example, ask: *"Build a 6×8 m garage room at 1812, 4588, 36 with a roll-up door on the south wall, add an exterior shell, validate and export it to F:\\FiveM\\garage."*
