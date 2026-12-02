@@ -213,6 +213,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 | Interior looks flat or full-bright | Vertex colour Color0 is white | Leave the default (0,140,0) or paint it in the Mesh tab. |
 | Doors won't open | Door entity flags not 0 | Select the door → FiveM tab → **Door (0)**. |
 | A prop is invisible | Its vanilla ytyp isn't loaded | Add it to **ityp deps**. |
+| Vertex Forge crashed or closed before saving | Start it again and choose **Recover**, or use **File → Recover Last Session**. Unsaved work is auto-saved every 2 minutes (Settings → Auto-save). |
 | Vanilla buildings or props show up twice in game | Imported reference objects were exported | Tick **Skip export** on them and export again. |
 | Textures pink or missing | Texture not embedded | Re-export. Vanilla textures set to "reference" need their original dictionary loaded. |
 

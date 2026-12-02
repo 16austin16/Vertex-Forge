@@ -1,6 +1,7 @@
 // Import a GTA V map placement file (CodeWalker .ymap.xml): every placed object's model is read from
 // the linked game and put at its real world position, rotation and scale. Useful to rebuild the real
 // surroundings around an MLO.
+import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
 import { buildGtaModel } from './gtaXmlImport.js';
@@ -76,7 +77,7 @@ export async function importYmap(app, filePath, opts = {}) {
     const built = await models.get(e.name);
     done++;
     if (!built) continue;
-    const obj = app.sm.addMesh(built.editMesh.clone(), { name: e.name, mats: structuredClone(built.mats) });
+    const obj = app.sm.addMesh(built.editMesh.clone(), { name: e.name, mats: cloneShared(built.mats) });
     obj.position.fromArray(toApp(e.position)).add(offset);
     obj.quaternion.copy(wxyzToThree(quatToApp(e.quat)));
     obj.scale.set(e.scaleXY, e.scaleZ, e.scaleXY); // GTA z (up) -> app y

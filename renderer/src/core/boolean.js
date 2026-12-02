@@ -2,6 +2,7 @@
 // Every face is split only where the other mesh's triangles really cross it, each piece is kept or dropped by whether
 // it lies inside the other solid (generalised winding number, so small cracks don't matter), and splits that turned
 // out to be unnecessary are undone. UVs, vertex colours and material slots are kept.
+import { cloneShared } from './snapshot.js';
 import * as THREE from 'three';
 import { EditMesh } from './EditMesh.js';
 
@@ -329,7 +330,7 @@ export function booleanObjects(app, target, others, op) {
   // world axes, centred on the target: real metres, full precision far from the origin
   const c = target.getWorldPosition(new THREE.Vector3());
   const toWork = new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z);
-  const mats = structuredClone(vf.mats);
+  const mats = cloneShared(vf.mats);
   const isCol = /^(collision|exterior_col)$/.test(vf.props.fivem?.type || '');
   const prep = (o, slots) => {
     o.updateMatrixWorld();
@@ -347,7 +348,7 @@ export function booleanObjects(app, target, others, op) {
   for (let i = 0; i < mats.length; i++) mats[i] = bake(mats[i]);
   for (const o of others) {
     const slots = o.userData.vf.mats.map((x) => {
-      const b = bake(structuredClone(x)), k = JSON.stringify(b);
+      const b = bake(cloneShared(x)), k = JSON.stringify(b);
       const same = mats.findIndex((y) => JSON.stringify(y) === k);
       return same >= 0 ? same : mats.push(b) - 1;
     });

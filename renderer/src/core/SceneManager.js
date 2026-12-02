@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { EditMesh } from './EditMesh.js';
 import { Events } from './Events.js';
+import { cloneShared, internMat, packMesh, unpackMesh, snapshotBuffers } from './snapshot.js';
 
 let _nextId = 1;
 const newId = () => 'obj_' + (_nextId++).toString(36) + '_' + Math.random().toString(36).slice(2, 6);
@@ -22,7 +23,7 @@ export function normalizeMat(m = {}) {
   const d = DEFAULT_MAT();
   const out = { ...d, ...m };
   out.uv = { ...d.uv, ...(m.uv || {}) };
-  return out;
+  return internMat(out);
 }
 
 function makeVf(fields) {
@@ -43,20 +44,21 @@ export class SceneManager extends Events {
     this._collGroups = new Map(); // collection id -> THREE.Group (isCollection)
     this.selection = [];   // ordered, last = active
     this.history = new History(this);
-    this.texCache = new Map(); // dataURL -> THREE.Texture
+    this.texCache = new Map(); // dataURL -> THREE.Texture (sRGB)
+    this.texCacheLinear = new Map(); // normal / spec maps
   }
 
   get active() { return this.selection[this.selection.length - 1] || null; }
 
   // ---------- object lifecycle ----------
   addMesh(editMesh, opts = {}) {
-    const mats = (opts.mats && opts.mats.length ? opts.mats : [opts.mat || {}]).map((m) => normalizeMat(structuredClone(m)));
+    const mats = (opts.mats && opts.mats.length ? opts.mats : [opts.mat || {}]).map((m) => normalizeMat(cloneShared(m)));
     const vf = makeVf({
       id: opts.id || newId(),
       kind: opts.kind || 'mesh',
       editMesh,
       mats,
-      props: structuredClone(opts.props || {}),
+      props: cloneShared(opts.props || {}),
       locked: !!opts.locked,
     });
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mats.map((m) => this._makeMaterial(m)));
@@ -108,7 +110,7 @@ export class SceneManager extends Events {
   duplicate(obj, offset = [0, 0, 0]) {
     const vf = obj.userData.vf;
     const c = this.addMesh(vf.editMesh.clone(), {
-      name: obj.name, kind: vf.kind, mats: structuredClone(vf.mats), props: vf.props, collection: vf.collection,
+      name: obj.name, kind: vf.kind, mats: cloneShared(vf.mats), props: vf.props, collection: vf.collection,
       position: obj.position.toArray().map((v, i) => v + offset[i]),
       scale: obj.scale.toArray(),
     });
@@ -180,7 +182,7 @@ export class SceneManager extends Events {
     const names = new Set(vf.mats.map((m) => m.name));
     let name = mat.name || 'Material';
     for (let i = 1; names.has(name); i++) name = (mat.name || 'Material') + '.' + String(i).padStart(3, '0');
-    vf.mats.push(normalizeMat({ ...structuredClone(mat), name }));
+    vf.mats.push(normalizeMat({ ...cloneShared(mat), name }));
     this._rebuildMaterials(obj);
     this.emit('material', obj);
     return vf.mats.length - 1;
@@ -208,14 +210,14 @@ export class SceneManager extends Events {
 
   _tex(url, srgb = true) {
     if (!url) return null;
-    const key = url + (srgb ? '' : '#lin');
-    let tex = this.texCache.get(key);
+    const cache = srgb ? this.texCache : this.texCacheLinear;
+    let tex = cache.get(url);
     if (!tex) {
       tex = new THREE.TextureLoader().load(url, () => this.emit('render'));
       tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.anisotropy = 8;
-      this.texCache.set(key, tex);
+      cache.set(url, tex);
     }
     return tex;
   }
@@ -380,13 +382,19 @@ export class SceneManager extends Events {
   deselectAll() { this.select([]); }
 
   // ---------- (de)serialization ----------
-  serializeObject(o) {
+  /** packed: typed-array mesh for undo snapshots, sharing unchanged data with `prev` (the object's last snapshot). */
+  serializeObject(o, packed = false, prev = null) {
     const vf = o.userData.vf;
     return {
       id: vf.id, name: o.name, kind: vf.kind, visible: vf.selfVisible !== false, locked: vf.locked, collection: vf.collection || null,
       position: o.position.toArray(), quaternion: o.quaternion.toArray(), scale: o.scale.toArray(),
-      mats: structuredClone(vf.mats), props: structuredClone(vf.props), mesh: structuredClone(vf.editMesh.toJSON()),
+      mats: cloneShared(vf.mats), props: cloneShared(vf.props), mesh: packed ? packMesh(vf.editMesh, prev) : structuredClone(vf.editMesh.toJSON()),
     };
+  }
+
+  snapshot(prev = null) {
+    const old = new Map((prev?.objects || []).map((j) => [j.id, j.mesh]));
+    return { collections: structuredClone(this.collections), objects: this.objects.map((o) => this.serializeObject(o, true, old.get(o.userData.vf.id))), selection: this.selection.map((o) => o.userData.vf.id) };
   }
 
   serialize() {
@@ -408,7 +416,7 @@ export class SceneManager extends Events {
     }
     this.selection = [];
     for (const j of data.objects || []) {
-      const o = this.addMesh(EditMesh.fromJSON(j.mesh), { id: j.id, name: j.name, kind: j.kind, mats: j.mats, mat: j.mat, props: j.props, locked: j.locked, collection: j.collection });
+      const o = this.addMesh(EditMesh.fromJSON(j.mesh.packed ? unpackMesh(j.mesh) : j.mesh), { id: j.id, name: j.name, kind: j.kind, mats: j.mats, mat: j.mat, props: j.props, locked: j.locked, collection: j.collection });
       o.position.fromArray(j.position);
       o.quaternion.fromArray(j.quaternion);
       o.scale.fromArray(j.scale);
@@ -440,17 +448,30 @@ class History {
     this.redoStack = [];
     this.current = null;
     this.limit = 80;
+    this.maxBytes = 1.5e9;
     this.dirty = false;
   }
-  reset() { this.undoStack = []; this.redoStack = []; this.current = this.sm.serialize(); this.dirty = false; this.sm.emit('history'); }
+  reset() { this.undoStack = []; this.redoStack = []; this.current = this.sm.snapshot(); this.dirty = false; this.sm.emit('history'); }
   commit(label = 'Edit') {
-    const snap = this.sm.serialize();
+    const snap = this.sm.snapshot(this.current);
     if (this.current) this.undoStack.push({ label, state: this.current });
     if (this.undoStack.length > this.limit) this.undoStack.shift();
+    this._trim(snap);
     this.current = snap;
     this.redoStack = [];
     this.dirty = true;
     this.sm.emit('history', label);
+  }
+  /** Forget the oldest steps when the undo history uses too much memory (always keeps a few). */
+  _trim(snap) {
+    const seen = new Set();
+    let bytes = 0;
+    const add = (s) => { for (const b of snapshotBuffers(s)) if (!seen.has(b)) { seen.add(b); bytes += b.byteLength; } };
+    add(snap);
+    for (let i = this.undoStack.length - 1; i >= 0; i--) {
+      add(this.undoStack[i].state);
+      if (bytes > this.maxBytes && this.undoStack.length - i > 5) { this.undoStack.splice(0, i); break; }
+    }
   }
   undo() {
     const e = this.undoStack.pop();

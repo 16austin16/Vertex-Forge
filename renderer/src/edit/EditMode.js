@@ -1,4 +1,5 @@
 // EditMode — vertex / edge / face editing of one object's EditMesh.
+import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
 
 const C_VERT = new THREE.Color(0x111111), C_SEL = new THREE.Color(0xff9a1f);
@@ -483,7 +484,7 @@ export class EditMode {
     this.mesh.deleteFaces(fs);
     this.app.sm.updateGeometry(obj);
     const vf = obj.userData.vf;
-    const n = this.app.sm.addMesh(part, { name: obj.name + '_part', mats: structuredClone(vf.mats), props: vf.props });
+    const n = this.app.sm.addMesh(part, { name: obj.name + '_part', mats: cloneShared(vf.mats), props: vf.props });
     n.position.copy(obj.position); n.quaternion.copy(obj.quaternion); n.scale.copy(obj.scale);
     this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: new Set() });
     this.app.commit('Separate');

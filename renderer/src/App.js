@@ -14,6 +14,7 @@ import { isYbnXml, parseYbnXml } from './io/ybnImport.js';
 import { dirOf, baseOf } from './io/texturePull.js';
 import { applyStyle, refreshStyles } from './fivem/style.js';
 import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands, pullTextures } from './io/gtaXmlImport.js';
+import { cloneShared, packTextures, unpackTextures } from './core/snapshot.js';
 import { Snapper } from './viewport/Snapper.js';
 import { booleanObjects } from './core/boolean.js';
 import { importYmap, isYmapXml, ymapContents, importOccluders } from './io/ymapImport.js';
@@ -140,7 +141,7 @@ export class App {
       const remap = o.userData.vf.mats.map((m) => {
         const same = tm.findIndex((x) => JSON.stringify(x) === JSON.stringify(m));
         if (same >= 0) return same;
-        tm.push(structuredClone(m));
+        tm.push(cloneShared(m));
         return tm.length - 1;
       });
       const src = o.userData.vf.editMesh.clone();
@@ -467,29 +468,123 @@ export class App {
     let p = path || (!saveAs && this.filePath);
     if (!p) p = await this.native.saveDialog({ title: 'Save project', defaultPath: 'scene.vforge', filters: [{ name: 'Vertex Forge project', extensions: ['vforge'] }] });
     if (!p) return null;
-    const data = this.sm.serialize();
-    data.camera = this.viewport.fly.getPose();
-    data.gridHeight = +this.settings.get('gridHeight') || 0;
-    data.extensions = this.extensions.serialize();
-    await this.native.writeFile(p, JSON.stringify(data));
+    const state = this.sm.history.current;
+    await this.native.writeFile(p, this._projectJSON());
     this.filePath = p;
-    this.sm.history.dirty = false;
+    this.sm.history.dirty = this.sm.history.current !== state; // edits made while the file was being written
+    this._dropRecovery();
+    this.settings.set('lastSession', { file: p });
     this.updateTitle();
     this.toast('Saved ' + p);
     return p;
   }
 
-  async openProject(path = null) {
-    const p = path || (await this.native.openDialog({ title: 'Open project', filters: [{ name: 'Vertex Forge project', extensions: ['vforge'] }] }))?.[0];
-    if (!p) return null;
-    const data = JSON.parse(await this.native.readFile(p, 'utf8'));
+  _projectJSON(extra = null) {
+    const data = packTextures(this.sm.serialize());
+    data.camera = this.viewport.fly.getPose();
+    data.gridHeight = +this.settings.get('gridHeight') || 0;
+    data.extensions = this.extensions.serialize();
+    return JSON.stringify(extra ? { ...data, ...extra } : data);
+  }
+
+  // ---------- crash recovery: unsaved work is written to a recovery file every few minutes ----------
+  async startRecovery() {
+    if (!this.native?.info) return;
+    const dir = (await this.native.info()).userData;
+    const sep = dir.includes('\\') ? '\\' : '/';
+    this._recoveryPath = `${dir}${sep}recovery.vforge`;
+    this._lastSessionPath = `${dir}${sep}last-session.vforge`;
+    this._autosavedAt = Date.now();
+    setInterval(() => {
+      const min = +this.settings.get('autosaveMinutes');
+      if (min > 0 && Date.now() - this._autosavedAt >= min * 60000) this._autosave();
+    }, 10000);
+  }
+
+  async _autosave() {
+    const h = this.sm.history;
+    if (!h.dirty || this._recoveryState === h.current || this.viewport.gizmo.dragging || this.edit.modal || this._recoveryBusy) return;
+    this._recoveryBusy = true;
+    try {
+      const state = h.current;
+      await this.native.writeFile(this._recoveryPath, this._projectJSON({ recovery: { file: this.filePath, time: Date.now() } }));
+      this._recoveryState = state;
+      this._autosavedAt = Date.now();
+      this.status(`Auto-saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+      if (!h.dirty) this._dropRecovery(); // saved meanwhile
+    } catch (e) { console.warn('[recovery]', e); } finally { this._recoveryBusy = false; }
+  }
+
+  _dropRecovery() { if (this._recoveryPath) { this._recoveryState = null; this.native.remove(this._recoveryPath).catch(() => {}); } }
+
+  /** At startup: offer unsaved work from a crash (or from closing without saving). Returns true if restored. */
+  async offerRecovery() {
+    this._prevSession = this.settings.get('lastSession') || null;
+    if (!this._recoveryPath) return false;
+    const lastPath = this._lastSessionPath;
+    if (!(await this.native.exists(this._recoveryPath))) { // a clean, saved exit
+      if (await this.native.exists(lastPath)) this.native.remove(lastPath).catch(() => {});
+      return false;
+    }
+    // keep it as the last session, so this session's auto-save can't overwrite it
+    let data;
+    try {
+      const text = await this.native.readFile(this._recoveryPath, 'utf8');
+      data = JSON.parse(text);
+      await this.native.writeFile(lastPath, text);
+    } catch (e) { console.warn('[recovery]', e); if (!data) { this.toast('The recovery file could not be read', 'warn'); return false; } }
+    const ok = await this.ui.dialog({ title: 'Recover last session?', body: `Vertex Forge closed with unsaved changes to ${this._recoveryName(data)}. The auto-save from ${new Date(data.recovery?.time || 0).toLocaleString()} (${(data.objects || []).length} objects) can be recovered. You can also do this later with File → Recover Last Session.`, buttons: [{ label: 'Not now', value: false }, { label: 'Recover', value: true, primary: true }] });
+    if (ok) this._restore(data); else this._dropRecovery();
+    return !!ok;
+  }
+
+  _recoveryName(data) { return data.recovery?.file ? data.recovery.file.replace(/^.*[\\/]/, '') : 'an unsaved scene'; }
+
+  _restore(data) {
+    this._loadProject(data);
+    this.filePath = data.recovery?.file || null;
+    this.sm.history.dirty = true; // not saved yet
+    this.updateTitle();
+    this.toast(`Recovered ${this._recoveryName(data)}. Save it (Ctrl+S) to keep it.`, 'warn', 8000);
+  }
+
+  /** File → Recover Last Session: the previous session's auto-save, or the file it had open when everything was saved. */
+  async recoverLastSession() {
+    const dirty = () => !this.sm.history.dirty || this.ui.confirm('Recover the last session? Unsaved changes in the current scene are lost.');
+    try {
+      if (this._lastSessionPath && await this.native.exists(this._lastSessionPath)) {
+        if (!(await dirty())) return false;
+        this._restore(JSON.parse(await this.native.readFile(this._lastSessionPath, 'utf8')));
+        return true;
+      }
+      const f = this._prevSession?.file;
+      if (f && await this.native.exists(f)) {
+        if (!(await dirty())) return false;
+        await this.openProject(f);
+        return true;
+      }
+      this.toast('There is no last session to recover', 'warn');
+    } catch (e) { console.error(e); this.toast('Could not recover: ' + (e.message || e), 'error', 8000); }
+    return false;
+  }
+
+  _loadProject(data) {
+    unpackTextures(data);
     if (this.mode === 'edit') this.setMode('object');
     this.sm.deserialize(data);
     if (data.camera) this.viewport.fly.setPose(data.camera.position, data.camera.yaw, data.camera.pitch);
     this.settings.set('gridHeight', +data.gridHeight || 0);
     this.extensions.deserialize(data.extensions || {});
-    this.filePath = p;
     this.sm.history.reset();
+  }
+
+  async openProject(path = null) {
+    const p = path || (await this.native.openDialog({ title: 'Open project', filters: [{ name: 'Vertex Forge project', extensions: ['vforge'] }] }))?.[0];
+    if (!p) return null;
+    this._loadProject(JSON.parse(await this.native.readFile(p, 'utf8')));
+    this.filePath = p;
+    this._dropRecovery();
+    this.settings.set('lastSession', { file: p });
     this.updateTitle();
     this.toast('Opened ' + p);
     return p;

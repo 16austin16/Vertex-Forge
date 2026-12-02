@@ -1,5 +1,6 @@
 // Export-time mesh optimisation: weld, clean, triangulate, de-duplicate.
 // Produces compact indexed triangle meshes ready for any writer.
+import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
 
 export const DEFAULT_OPT = {
@@ -125,7 +126,7 @@ export function buildExportMesh(obj, opts = {}) {
     }
   }
 
-  const mats = vf.mats.map((x) => structuredClone(x));
+  const mats = vf.mats.map((x) => cloneShared(x));
   report.after = { verts: positions.length / 3, tris: indices.length / 3, materials: groups.length };
   return { name: obj.name, positions, normals, uvs: new Float32Array(uv), indices, groups, mats, colours, mat: mats[0], matrix, props: vf.props, report };
 }

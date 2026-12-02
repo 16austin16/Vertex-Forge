@@ -10,6 +10,7 @@ const gtaTextures = require('./native/gtaTextures.js');
 
 const BRIDGE_PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
 let win = null;
+let lastCrash = 0;
 const pending = new Map(); // rpc id -> {resolve, reject, timer}
 
 function createWindow() {
@@ -29,6 +30,15 @@ function createWindow() {
   Menu.setApplicationMenu(null); // the renderer draws its own menubar
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   if (process.env.VF_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
+  win.webContents.on('render-process-gone', async (_e, d) => {
+    if (d.reason === 'clean-exit' || !win) return;
+    rendererReady = false;
+    for (const [id, p] of pending) { clearTimeout(p.timer); pending.delete(id); p.reject(new Error('The window crashed')); }
+    const again = Date.now() - lastCrash < 30000; // don't loop if it can't start
+    lastCrash = Date.now();
+    if (again) await dialog.showMessageBox(win, { type: 'error', title: 'Vertex Forge', message: d.reason === 'oom' ? 'Vertex Forge ran out of memory.' : 'The window stopped working.', detail: 'It will restart now. Unsaved work can be brought back with File → Recover Last Session.', buttons: ['Restart'] });
+    if (win) win.webContents.reload();
+  });
   win.on('closed', () => { win = null; });
 }
 
@@ -43,6 +53,11 @@ ipcMain.handle('dialog:open', async (_e, opts) => {
 });
 ipcMain.handle('fs:write', async (_e, filePath, data, encoding) => {
   await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  if (/\.vforge$/i.test(filePath) && typeof data === 'string') { // never leave a half-written project behind
+    await fs.promises.writeFile(filePath + '.tmp', data, 'utf8');
+    await fs.promises.rename(filePath + '.tmp', filePath);
+    return true;
+  }
   if (encoding === 'base64') await fs.promises.writeFile(filePath, Buffer.from(data, 'base64'));
   else if (data instanceof Uint8Array || data instanceof ArrayBuffer) await fs.promises.writeFile(filePath, Buffer.from(data));
   else await fs.promises.writeFile(filePath, data, 'utf8');
