@@ -74,6 +74,8 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 
 ## FiveM mode
 
+📘 **Step-by-step guide: [How to make a FiveM MLO](docs/HOW_TO_FIVEM_MLO.md)**
+
 Turn it on with the **FiveM Mode** toggle in the top-right corner. It adds a **FiveM** menu, a **FiveM** properties tab and outliner badges (ROOM, PORTAL, COL, ENT, LOD):
 
 - **Object types:** drawable, collision (per-face materials such as CONCRETE or METAL_SOLID_SMALL), room, portal, entity (prop marker with archetype and flags) and LOD.
