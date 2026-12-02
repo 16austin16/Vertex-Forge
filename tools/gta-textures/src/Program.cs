@@ -8,6 +8,7 @@
 //   vf-gtatex export-batch --game <dir> --list <list.json> --outdir <dir> [--format dds|png]
 //   vf-gtatex convert      --in <file-or-folder> [--out <folder>]   (CodeWalker XML -> binary .ydr/.ybn/.ytyp/.ymap/...; no game needed)
 //   vf-gtatex serve        [--game <dir>]   (JSON lines on stdin/stdout, keeps the game archives loaded)
+//   vf-gtatex model        --game <dir> --name <archetype> --out <file.json> [--texsize 256]   (prop mesh + textures for previews)
 //   vf-gtatex version
 // <path> is the container's path inside the game archives as CodeWalker gives it, e.g.
 // "x64a.rpf\textures\analogueoverlay.ytd" (forward slashes and any letter case are accepted). .ydr / .yft paths
@@ -46,6 +47,7 @@ namespace VfGtaTex
                     "export" => Export(a),
                     "export-batch" => ExportBatch(a),
                     "convert" => Convert(a),
+                    "model" => Model(a),
                     "serve" => Serve(a),
                     "version" => new JsonObject { ["ok"] = true, ["version"] = Version },
                     _ => throw new ArgumentException("unknown command: " + cmd)
@@ -61,7 +63,7 @@ namespace VfGtaTex
             }
         }
 
-        const string Version = "1.1.0";
+        const string Version = "1.2.0";
 
         static void Emit(JsonObject o)
         {
@@ -441,6 +443,7 @@ namespace VfGtaTex
                         "export" => Export(args),
                         "export-batch" => ExportBatch(args),
                         "convert" => Convert(args),
+                        "model" => Model(args),
                         "version" => new JsonObject { ["ok"] = true, ["version"] = Version },
                         _ => throw new ArgumentException("unknown command: " + cmd),
                     };
@@ -452,6 +455,150 @@ namespace VfGtaTex
             return null;
         }
 
+        // ---------------- model: prop geometry + textures for previews ----------------
+        static Dictionary<string, RpfFileEntry> _models; static RpfManager _modelsFor;
+
+        static RpfFileEntry FindModel(RpfManager rm, string name)
+        {
+            if (_models == null || _modelsFor != rm)
+            {
+                _models = new Dictionary<string, RpfFileEntry>(StringComparer.OrdinalIgnoreCase);
+                foreach (var rpf in rm.AllRpfs)
+                {
+                    if (rpf.AllEntries == null) continue;
+                    foreach (var e in rpf.AllEntries)
+                    {
+                        if (e is not RpfFileEntry fe) continue;
+                        var n = fe.NameLower;
+                        bool ydr = n.EndsWith(".ydr"), yft = n.EndsWith(".yft");
+                        if (!ydr && !yft) continue;
+                        var key = n.Substring(0, n.Length - 4);
+                        // prefer .ydr, and the first (base game) copy of a name
+                        if (!_models.TryGetValue(key, out var have) || (ydr && have.NameLower.EndsWith(".yft"))) _models[key] = fe;
+                    }
+                }
+                _modelsFor = rm;
+            }
+            _models.TryGetValue(name, out var found);
+            return found;
+        }
+
+        static float ReadComp(byte[] b, int off, VertexComponentType t, int k)
+        {
+            switch (t)
+            {
+                case VertexComponentType.Float: case VertexComponentType.Float2: case VertexComponentType.Float3: case VertexComponentType.Float4:
+                    return BitConverter.ToSingle(b, off + k * 4);
+                case VertexComponentType.Half2: case VertexComponentType.Half4:
+                    return (float)BitConverter.ToHalf(b, off + k * 2);
+                case VertexComponentType.RGBA8SNorm:
+                    return Math.Max(-1f, (sbyte)b[off + k] / 127f);
+                case VertexComponentType.Colour: case VertexComponentType.UByte4:
+                    return b[off + k] / 255f;
+                default: return 0f;
+            }
+        }
+
+        static JsonObject Model(Dictionary<string, string> a)
+        {
+            var rm = OpenGame(GameDir(a));
+            var name = Req(a, "name").ToLowerInvariant();
+            var outFile = Req(a, "out");
+            int texSize = a.TryGetValue("texsize", out var ts) && int.TryParse(ts, out var tsv) ? tsv : 256;
+            var entry = FindModel(rm, name) ?? throw new ArgumentException($"no .ydr/.yft named '{name}' in the game files");
+            DrawableBase d = null;
+            if (entry.NameLower.EndsWith(".ydr")) d = rm.GetFile<YdrFile>(entry)?.Drawable;
+            else d = rm.GetFile<YftFile>(entry)?.Fragment?.Drawable;
+            if (d == null) throw new InvalidDataException("could not read " + entry.Path);
+
+            var models = d.DrawableModels?.High ?? d.AllModels;
+            if (models == null || models.Length == 0) throw new InvalidDataException("model has no geometry: " + entry.Path);
+            uint diffuseHash = JenkHash.GenHash("diffusesampler");
+            var meshes = new JsonArray();
+            var texNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var mn = new float[] { float.MaxValue, float.MaxValue, float.MaxValue };
+            var mx = new float[] { float.MinValue, float.MinValue, float.MinValue };
+            int totalTris = 0;
+            foreach (var model in models)
+            {
+                if (model?.Geometries == null) continue;
+                foreach (var g in model.Geometries)
+                {
+                    var vd = g?.VertexData;
+                    var info = vd?.Info;
+                    var idx = g?.IndexBuffer?.Indices;
+                    if (vd?.VertexBytes == null || info == null || idx == null || vd.VertexCount == 0) continue;
+                    if (((info.Flags >> 0) & 1) == 0) continue; // no position
+                    int stride = vd.VertexStride, n = vd.VertexCount;
+                    var b = vd.VertexBytes;
+                    int pOff = info.GetComponentOffset(0); var pT = info.GetComponentType(0);
+                    bool hasN = ((info.Flags >> 3) & 1) == 1; int nOff = hasN ? info.GetComponentOffset(3) : 0; var nT = hasN ? info.GetComponentType(3) : VertexComponentType.Nothing;
+                    bool hasUV = ((info.Flags >> 6) & 1) == 1; int uOff = hasUV ? info.GetComponentOffset(6) : 0; var uT = hasUV ? info.GetComponentType(6) : VertexComponentType.Nothing;
+                    var pos = new float[n * 3]; var nrm = new float[n * 3]; var uv = new float[n * 2];
+                    for (int i = 0; i < n; i++)
+                    {
+                        int o = i * stride;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            float v = ReadComp(b, o + pOff, pT, k);
+                            pos[i * 3 + k] = v;
+                            if (v < mn[k]) mn[k] = v; if (v > mx[k]) mx[k] = v;
+                            if (hasN) nrm[i * 3 + k] = ReadComp(b, o + nOff, nT, k);
+                        }
+                        if (hasUV) { uv[i * 2] = ReadComp(b, o + uOff, uT, 0); uv[i * 2 + 1] = ReadComp(b, o + uOff, uT, 1); }
+                    }
+                    string tex = null;
+                    var prm = g.Shader?.ParametersList;
+                    if (prm?.Parameters != null && prm.Hashes != null)
+                        for (int i = 0; i < prm.Parameters.Length && i < prm.Hashes.Length; i++)
+                            if ((uint)prm.Hashes[i] == diffuseHash && prm.Parameters[i]?.Data is TextureBase tb && !string.IsNullOrEmpty(tb.Name)) { tex = tb.Name; break; }
+                    if (tex != null) texNames.Add(tex);
+                    var idxBytes = new byte[idx.Length * 2];
+                    Buffer.BlockCopy(idx, 0, idxBytes, 0, idxBytes.Length);
+                    totalTris += idx.Length / 3;
+                    meshes.Add(new JsonObject
+                    {
+                        ["pos"] = B64(pos), ["nrm"] = hasN ? B64(nrm) : null, ["uv"] = hasUV ? B64(uv) : null,
+                        ["idx"] = System.Convert.ToBase64String(idxBytes), ["texture"] = tex,
+                        ["shader"] = g.Shader?.FileName.ToString(),
+                    });
+                }
+            }
+            // textures embedded in the model (others live in a .ytd; the app resolves those by name)
+            var textures = new JsonObject();
+            var td = d.ShaderGroup?.TextureDictionary;
+            if (td != null)
+                foreach (var t in Textures(td))
+                {
+                    if (t == null || !texNames.Contains(t.Name)) continue;
+                    try
+                    {
+                        int mip = 0, w = t.Width, h = t.Height;
+                        while (mip + 1 < t.Levels && Math.Max(w, h) > texSize) { mip++; w = Math.Max(1, w / 2); h = Math.Max(1, h / 2); }
+                        var px = DDSIO.GetPixels(t, mip);
+                        var tmp = Path.GetTempFileName();
+                        try { Png.Write(tmp, w, h, px); textures[t.Name] = new JsonObject { ["png"] = System.Convert.ToBase64String(File.ReadAllBytes(tmp)), ["w"] = w, ["h"] = h }; }
+                        finally { File.Delete(tmp); }
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine($"texture {t.Name}: {ex.Message}"); }
+                }
+            var doc = new JsonObject
+            {
+                ["ok"] = true, ["name"] = name, ["file"] = entry.Path, ["tris"] = totalTris,
+                ["bbMin"] = new JsonArray(mn[0], mn[1], mn[2]), ["bbMax"] = new JsonArray(mx[0], mx[1], mx[2]),
+                ["meshes"] = meshes, ["textures"] = textures,
+            };
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile)));
+            File.WriteAllText(outFile, doc.ToJsonString());
+            return new JsonObject { ["ok"] = true, ["file"] = Path.GetFullPath(outFile), ["model"] = entry.Path, ["meshes"] = meshes.Count, ["tris"] = totalTris, ["embeddedTextures"] = textures.Count };
+        }
+
+        static string B64(float[] f)
+        {
+            var bytes = new byte[f.Length * 4];
+            Buffer.BlockCopy(f, 0, bytes, 0, bytes.Length);
+            return System.Convert.ToBase64String(bytes);
+        }
     }
 
     /// Works with both CodeWalker API generations: current master (gen9 flag) and 30 dev46 (no gen9 flag).
