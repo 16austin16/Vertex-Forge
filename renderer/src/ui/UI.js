@@ -73,7 +73,7 @@ export class UI {
       if (e.code === 'F1') { e.preventDefault(); this.showHelp(); }
     });
     // close menus on outside click
-    window.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menubar')) this._closeMenus(); });
+    window.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menubar, .popup-dd')) this._closeMenus(); });
     this._updateCameraInfo();
     this._setupTooltips();
   }
@@ -233,13 +233,14 @@ export class UI {
       if (it.separator) { dd.append(el('div', { class: 'sep' })); continue; }
       const node = el('div', { class: 'item' + (it.disabled ? ' disabled' : '') }, el('span', {}, it.label), el('span', { class: 'sc' }, it.submenu ? '▸' : it.sc || ''));
       if (it.submenu) node.append(this._dropdown(it.submenu));
-      else node.addEventListener('pointerup', (e) => { e.stopPropagation(); this._closeMenus(); Promise.resolve().then(() => it.action?.()).catch((err) => this.toast(String(err.message || err), 'error')); });
+      else node.addEventListener('pointerup', (e) => { e.stopPropagation(); if (it.disabled) return; this._closeMenus(); Promise.resolve().then(() => it.action?.()).catch((err) => this.toast(String(err.message || err), 'error')); });
       dd.append(node);
     }
     return dd;
   }
 
   _closeMenus() {
+    document.querySelectorAll('.popup-dd').forEach((n) => n.remove()); // right-click menus too
     document.querySelectorAll('#menubar .menu.open').forEach((m) => { m.classList.remove('open'); m.querySelector('.dropdown')?.remove(); });
   }
 
@@ -978,6 +979,7 @@ export class UI {
   dialog({ title, body, buttons = [{ label: 'OK', value: true, primary: true }], onOpen }) {
     return new Promise((resolve) => {
       this.modalOpen = true;
+      this._closeMenus();
       const bg = el('div', { class: 'modal-bg' });
       const mf = el('div', { class: 'mf' });
       const close = (v) => { bg.remove(); this.modalOpen = false; window.removeEventListener('keydown', key, true); resolve(v); this.app.viewport.dom.focus(); };
