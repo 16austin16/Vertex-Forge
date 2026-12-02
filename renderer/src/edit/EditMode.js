@@ -476,6 +476,7 @@ export class EditMode {
     const vs = [...this.selectedVertSet()];
     if (vs.length < 3) { this.app.toast('Select 3+ vertices to fill', 'warn'); return; }
     const fi = this.mesh.fillFromVerts(vs);
+    if (fi < 0) { this.app.toast('Could not fill: the vertices are in a line, or they already have a face', 'warn', 5000); return; }
     this._afterTopologyChange('Fill', { keepFaces: new Set([fi]) });
   }
 

@@ -495,25 +495,90 @@ export class EditMesh {
     return newVerts;
   }
 
-  /** Create a face from selected vertices (ordered around their centroid). */
+  /**
+   * Create a face from vertices. The outline follows the open edges between them where there are any; otherwise
+   * the vertices are ordered around their middle. It faces the same way as its neighbours.
+   * @returns face index, or -1 if they can't make a face (fewer than 3, in a line, or the face already exists)
+   */
   fillFromVerts(vertList) {
+    vertList = [...new Set(vertList)];
     if (vertList.length < 3) return -1;
-    const pts = vertList.map((v) => new THREE.Vector3().fromArray(this.positions[v]));
-    const c = pts.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(pts.length);
-    // best-fit normal via Newell over centroid fan
-    const n = new THREE.Vector3();
-    for (let i = 0; i < pts.length; i++) n.add(new THREE.Vector3().subVectors(pts[i], c).cross(new THREE.Vector3().subVectors(pts[(i + 1) % pts.length], c)));
-    if (n.lengthSq() < 1e-12) n.set(0, 1, 0);
+    const set = new Set(vertList);
+    if (this.faces.some((f) => f.length === set.size && f.every((v) => set.has(v)))) return -1;
+    const P = new Map(vertList.map((v) => [v, new THREE.Vector3().fromArray(this.positions[v])]));
+    const c = [...P.values()].reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(vertList.length);
+    // plane: the largest triangle with the middle, whatever order the vertices come in
+    const n = new THREE.Vector3(), x = new THREE.Vector3();
+    const rel = vertList.map((v) => P.get(v).clone().sub(c));
+    for (let i = 0; i < rel.length; i++) for (let j = i + 1; j < rel.length; j++) { x.crossVectors(rel[i], rel[j]); if (x.lengthSq() > n.lengthSq()) n.copy(x); }
+    const size = Math.max(...rel.map((r) => r.length()));
+    if (n.length() < 1e-6 * size * size || !size) return -1;
     n.normalize();
-    const u = new THREE.Vector3().subVectors(pts[0], c).normalize();
-    const w = new THREE.Vector3().crossVectors(n, u);
-    const order = vertList.map((v, i) => ({ v, ang: Math.atan2(_a.subVectors(pts[i], c).dot(w), _a.subVectors(pts[i], c).dot(u)) }))
-      .sort((x, y) => x.ang - y.ang).map((o) => o.v);
+
+    // open edges among the vertices, with the direction their face uses them in
+    const use = new Map();
+    for (const f of this.faces) f.forEach((v, i) => {
+      const w = f[(i + 1) % f.length];
+      if (!set.has(v) || !set.has(w)) return;
+      const k = v < w ? v + '_' + w : w + '_' + v;
+      use.set(k, use.has(k) ? null : [v, w]); // null = already between two faces
+    });
+    const open = [...use.values()].filter(Boolean);
+    const adj = new Map(vertList.map((v) => [v, []]));
+    for (const [v, w] of open) { adj.get(v).push(w); adj.get(w).push(v); }
+
+    const angle = () => {
+      const u = rel.reduce((m, r) => (r.lengthSq() > m.lengthSq() ? r : m)).clone().normalize(), w = new THREE.Vector3().crossVectors(n, u);
+      return vertList.map((v, i) => ({ v, a: Math.atan2(rel[i].dot(w), rel[i].dot(u)) })).sort((p, q) => p.a - q.a).map((o) => o.v);
+    };
+    let order = null;
+    if (open.length && [...adj.values()].every((l) => l.length <= 2)) {
+      // chains of open edges, joined end to end by the shortest gaps
+      const seen = new Set(), chains = [];
+      const walk = (v) => { const out = []; for (let cur = v; cur !== undefined && !seen.has(cur); cur = adj.get(cur).find((y) => !seen.has(y))) { seen.add(cur); out.push(cur); } return out; };
+      for (const v of vertList) if (!seen.has(v) && adj.get(v).length < 2) chains.push(walk(v));
+      for (const v of vertList) if (!seen.has(v)) chains.push(walk(v)); // closed loops
+      const d = (p, q) => P.get(p).distanceTo(P.get(q));
+      if (chains.length === 1) order = chains[0];
+      else if (chains.length === 2) { const [A, B] = chains, R = [...B].reverse(); order = d(A.at(-1), B[0]) + d(B.at(-1), A[0]) <= d(A.at(-1), R[0]) + d(R.at(-1), A[0]) ? [...A, ...B] : [...A, ...R]; }
+      else if (chains.some((h) => h.length > 1)) {
+        order = chains.shift();
+        while (chains.length) {
+          let best = null;
+          chains.forEach((h, i) => { for (const rev of [false, true]) { const dd = d(order.at(-1), rev ? h.at(-1) : h[0]); if (!best || dd < best.dd) best = { i, rev, dd }; } });
+          const h = chains.splice(best.i, 1)[0];
+          order = [...order, ...(best.rev ? h.reverse() : h)];
+        }
+      }
+      if (order && this._crosses(order, n)) order = null;
+    }
+    order ||= angle();
+
+    // face the same way as the neighbours: each shared edge runs the opposite way
+    const dir = new Set(open.map(([v, w]) => v + '_' + w));
+    let same = 0, opp = 0;
+    order.forEach((v, i) => { const w = order[(i + 1) % order.length]; if (dir.has(v + '_' + w)) same++; else if (dir.has(w + '_' + v)) opp++; });
+    if (same > opp) order.reverse();
+
     // new face takes the most common material of faces touching its vertices
     const vf = new Map();
     this.faces.forEach((f, fi) => { if (f.some((v) => vertList.includes(v))) { const m = this.faceMat[fi] | 0; vf.set(m, (vf.get(m) || 0) + 1); } });
     const mat = [...vf].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
     return this._pushRec(this._newRec(order, mat));
+  }
+
+  /** Does a closed outline cross itself, seen along n? */
+  _crosses(order, n) {
+    const u = new THREE.Vector3(Math.abs(n.x) < 0.9 ? 1 : 0, Math.abs(n.x) < 0.9 ? 0 : 1, 0).cross(n).normalize(), w = new THREE.Vector3().crossVectors(n, u);
+    const Q = order.map((v) => { const p = new THREE.Vector3().fromArray(this.positions[v]); return [p.dot(u), p.dot(w)]; });
+    const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    const L = Q.length;
+    for (let i = 0; i < L; i++) for (let j = i + 2; j < L; j++) {
+      if (i === 0 && j === L - 1) continue;
+      const a = Q[i], b = Q[(i + 1) % L], p = Q[j], q = Q[(j + 1) % L];
+      if (side(a, b, p) * side(a, b, q) < -1e-14 && side(p, q, a) * side(p, q, b) < -1e-14) return true;
+    }
+    return false;
   }
 
   /** Merge vertices into their centroid. */
