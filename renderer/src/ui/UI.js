@@ -142,6 +142,7 @@ export class UI {
         { separator: true },
         { label: 'Extrude Faces', sc: 'E', action: () => this._inEdit(() => a.edit.extrude()) },
         { label: 'Inset Faces', sc: 'I', action: () => this._inEdit(async () => { const v = await this.prompt('Inset amount (0-1)', '0.2'); if (v != null) a.edit.inset(parseFloat(v)); }) },
+        { label: 'Knife (slice faces)', sc: 'K', action: () => this._inEdit(() => a.edit.knife()) },
         { label: 'Fill (make face)', sc: 'Shift+F', action: () => this._inEdit(() => a.edit.fill()) },
         { label: 'Merge at Center', sc: 'M', action: () => this._inEdit(() => a.edit.merge()) },
         { label: 'Merge by Distance', action: () => this._inEdit(() => a.edit.mergeByDistance(0.001)) },
@@ -305,6 +306,7 @@ export class UI {
           { label: 'Extrude', sc: 'E', action: () => e.extrude() },
           { label: 'Inset…', sc: 'I', action: async () => { const v = await this.prompt('Inset amount (0-1)', '0.2'); if (v != null) e.inset(parseFloat(v)); } },
           { label: 'Subdivide', action: () => e.subdivide() },
+          { label: 'Knife (slice selected faces)', sc: 'K', action: () => e.knife() },
           { label: 'Triangulate', sc: 'Ctrl+T', action: () => e.triangulate() },
           { separator: true },
           { label: 'Assign Material', submenu: [
@@ -1108,6 +1110,7 @@ export class UI {
     H('Edit mode');
     K('1 | 2 | 3', 'Vertex / edge / face select');
     K('E', 'Extrude (move mouse, click to confirm)');
+    K('K', 'Knife: drag a line to slice the faces under it (selected faces only, if any are selected)');
     K('I', 'Inset faces');
     K('Shift+F', 'Fill (make face from selected verts)');
     K('M', 'Merge vertices at center');

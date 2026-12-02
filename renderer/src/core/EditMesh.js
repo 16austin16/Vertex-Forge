@@ -699,6 +699,98 @@ export class EditMesh {
     return out;
   }
 
+  /**
+   * Split faces along a plane (local space: n·p = d). accept(faceIndex, p0, p1) chooses faces by the line the
+   * plane draws across them (null = all). UVs and vertex colours are interpolated; a neighbour that isn't cut gets
+   * the new vertex too, so no cracks appear.
+   * @returns {{ cut:number, newVerts:Set<number>, origin:number[] }} origin[newFace] = old face index
+   */
+  slicePlane(n, d, accept = null) {
+    this._sync();
+    const l = Math.hypot(...n) || 1;
+    n = n.map((x) => x / l); d /= l;
+    const EPS = 1e-5;
+    const side = this.positions.map((p) => { const s = p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - d; return Math.abs(s) < EPS ? 0 : s; });
+    const key = (a, b) => (a < b ? a + '_' + b : b + '_' + a);
+    const lerp = (p, q, t) => p.map((x, i) => x + (q[i] - x) * t);
+    // places where the plane crosses a face outline: at a vertex, or on the edge from corner i to i+1
+    const crossings = (f) => {
+      const out = [];
+      f.forEach((a, i) => {
+        const b = f[(i + 1) % f.length];
+        if (side[a] === 0) out.push({ p: this.positions[a] });
+        else if (side[a] * side[b] < 0) out.push({ p: lerp(this.positions[a], this.positions[b], side[a] / (side[a] - side[b])), edge: [a, b] });
+      });
+      return out;
+    };
+    const bothSides = (f) => f.some((v) => side[v] > 0) && f.some((v) => side[v] < 0);
+    const test = (f, fi) => {
+      if (!bothSides(f)) return null;
+      const c = crossings(f);
+      return c.length >= 2 && (!accept || accept(fi, c[0].p, c[c.length - 1].p)) ? c : null;
+    };
+
+    // 1. choose faces; outlines crossed more than twice (concave) are cut as triangles
+    let work = [];
+    this.faces.forEach((f, fi) => {
+      const c = test(f, fi), r = this._rec(fi);
+      if (c && c.length > 2) for (const t of this.triangulateCorners(fi)) { const tr = this._pick(r, t); work.push({ r: tr, o: fi, cut: !!test(tr.f, fi) }); }
+      else work.push({ r, o: fi, cut: !!c });
+    });
+
+    // 2. new vertices on the crossed edges
+    const mid = new Map(); // edge -> { v, a, t } (t measured from a)
+    const newVerts = new Set();
+    for (const w of work) if (w.cut) for (const c of crossings(w.r.f)) {
+      if (!c.edge) continue;
+      const [a, b] = c.edge, k = key(a, b);
+      if (mid.has(k)) continue;
+      const v = this.positions.length;
+      this.positions.push(c.p.slice());
+      side.push(0);
+      newVerts.add(v);
+      mid.set(k, { v, a, t: side[a] / (side[a] - side[b]) });
+    }
+    if (!work.some((w) => w.cut)) return { cut: 0, newVerts, origin: this.faces.map((_, i) => i) };
+
+    // 3. rebuild: insert the new vertices in every face using a crossed edge, then split the chosen faces
+    const recs = [], origin = [];
+    let cut = 0;
+    for (const w of work) {
+      const src = w.r, len = src.f.length;
+      const r = { f: [], mat: src.mat, uv: src.uv ? [] : null, col: {} };
+      for (const ch in src.col) r.col[ch] = src.col[ch] ? [] : null;
+      const inserted = [];
+      for (let i = 0; i < len; i++) {
+        const j = (i + 1) % len, a = src.f[i], b = src.f[j];
+        r.f.push(a);
+        if (r.uv) r.uv.push(src.uv[i].slice());
+        for (const ch in r.col) if (r.col[ch]) r.col[ch].push(src.col[ch][i].slice());
+        const m = mid.get(key(a, b));
+        if (!m) continue;
+        const t = m.a === a ? m.t : 1 - m.t;
+        inserted.push(r.f.length);
+        r.f.push(m.v);
+        if (r.uv) r.uv.push(lerp(src.uv[i], src.uv[j], t));
+        for (const ch in r.col) if (r.col[ch]) r.col[ch].push(lerp(src.col[ch][i], src.col[ch][j], t).map(Math.round));
+      }
+      const add = (corners) => { recs.push(this._pick(r, corners)); origin.push(w.o); };
+      const loop = (i, j) => { const out = [i]; for (let k = i; k !== j;) { k = (k + 1) % r.f.length; out.push(k); } return out; };
+      if (w.cut) {
+        const on = r.f.map((v, i) => (side[v] === 0 ? i : -1)).filter((i) => i >= 0);
+        const A = on.length === 2 ? loop(on[0], on[1]) : [], B = on.length === 2 ? loop(on[1], on[0]) : [];
+        if (A.length >= 3 && B.length >= 3) { add(A); add(B); cut++; continue; }
+      } else if (len === 3 && inserted.length === 1) { // the end of the cut: keep the neighbour as clean triangles
+        const i = inserted[0], op = (i + 2) % 4;
+        add([i, (i + 1) % 4, op]); add([op, (i + 3) % 4, i]);
+        continue;
+      }
+      add(r.f.map((_, i) => i));
+    }
+    this._setRecs(recs);
+    return { cut, newVerts, origin };
+  }
+
   /** Copy selected faces into a new EditMesh (vertices compacted). */
   extractFaces(faceSet) {
     this._sync();

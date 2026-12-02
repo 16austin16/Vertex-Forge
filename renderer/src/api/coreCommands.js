@@ -1,5 +1,6 @@
 // Core commands — structured operations available to menus, MCP and scripts.
 // Coordinates are the app's native space: Y-up, metres. Rotations in degrees (XYZ Euler).
+import { remapFaceData } from '../edit/EditMode.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
 import { PRIMITIVES } from '../core/primitives.js';
@@ -145,8 +146,8 @@ export function registerCoreCommands(app) {
     run: (a, p) => { const o = need(a, p.object); const m = o.userData.vf.editMesh; m.smooth = !!p.smooth; if (p.angle != null) m.autoSmoothAngle = p.angle; a.sm.updateGeometry(o); a.commit('Shading'); return { ok: true }; } });
 
   // ----- mesh editing (structured, no edit-mode needed) -----
-  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | separate(faces) → new object',
-    params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?' },
+  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object',
+    params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?', point: '[x,y,z]? (slice, Y-up)', normal: '[x,y,z]? (slice)' },
     run: (a, p) => {
       const o = need(a, p.object);
       if (a.mode === 'edit' && a.edit.obj === o) a.setMode('object');
@@ -167,6 +168,14 @@ export function registerCoreCommands(app) {
         case 'translate': m.translateVerts(verts, p.offset || [0, 0, 0]); break;
         case 'merge_faces': { const r = m.dissolveFaces(faces, { force: !!p.force, maxAngle: p.max_angle ?? 5 }); if (!r.merged) throw new Error(`Faces could not be merged (${r.nonPlanar} region(s) not flat, ${r.skipped} with holes/pinched outline). Faces must be connected, roughly coplanar (max_angle, default 5°) with one outline; pass force:true to merge non-flat faces.`); extra = { merged: r.merged, skipped: r.skipped, nonPlanar: r.nonPlanar, newFaces: [...r.faces] }; break; }
         case 'triangulate': extra = { faces: m.triangulateFaces(faces.size ? faces : null).size }; break;
+        case 'slice': {
+          if (!p.point || !p.normal) throw new Error('slice needs point and normal');
+          o.updateMatrixWorld();
+          const n = new THREE.Vector3().fromArray(p.normal).applyMatrix3(new THREE.Matrix3().setFromMatrix4(o.matrixWorld).transpose());
+          const r = m.slicePlane(n.toArray(), n.dot(new THREE.Vector3().fromArray(p.point).applyMatrix4(o.matrixWorld.clone().invert())), faces.size ? (fi) => faces.has(fi) : null);
+          if (r.cut) remapFaceData(o, r.origin);
+          extra = { cut: r.cut, newVerts: [...r.newVerts] }; break;
+        }
         case 'separate': {
           const part = m.extractFaces(faces); m.deleteFaces(faces);
           const n = a.sm.addMesh(part, { name: o.name + '_part', mats: structuredClone(o.userData.vf.mats), props: o.userData.vf.props });

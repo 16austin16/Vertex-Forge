@@ -436,6 +436,7 @@ export class EditMode {
 
   // ---------- modal drag along a normal (used by extrude) ----------
   startNormalDrag(verts, localNormal, label) {
+    this.cancelModal();
     const vp = this.app.viewport;
     this.obj.updateMatrixWorld();
     const nWorld = localNormal.clone().transformDirection(this.obj.matrixWorld);
@@ -485,7 +486,185 @@ export class EditMode {
     apply();
   }
 
+  // ---------- knife ----------
+  /** Slice by a plane given in world space; keeps the selection and per-face data on the resulting pieces. */
+  _slice(nWorld, pointWorld, accept, label = 'Knife') {
+    this.obj.updateMatrixWorld();
+    const n = nWorld.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(this.obj.matrixWorld).transpose());
+    const p = pointWorld.clone().applyMatrix4(this.obj.matrixWorld.clone().invert());
+    const limit = this.selectedFaceSet();
+    const r = this.mesh.slicePlane(n.toArray(), n.dot(p), (fi, a, b) => (!limit.size || limit.has(fi)) && (!accept || accept(fi, a, b)));
+    if (!r.cut) return 0;
+    remapFaceData(this.obj, r.origin);
+    const keepFaces = new Set();
+    if (limit.size) r.origin.forEach((o, i) => { if (limit.has(o)) keepFaces.add(i); });
+    const keepVerts = new Set(this.selVerts);
+    if (limit.size) r.newVerts.forEach((v) => keepVerts.add(v));
+    this._afterTopologyChange(label, { keepFaces, keepVerts });
+    return r.cut;
+  }
+
+  /**
+   * Cut along the line between two viewport points (px). Only faces you can see are cut unless through=true;
+   * with faces selected, only those.
+   */
+  knifeCut(a, b, { through = this.xray } = {}) {
+    const vp = this.app.viewport, cam = vp.camera, r = vp.dom.getBoundingClientRect();
+    cam.updateMatrixWorld();
+    this.obj.updateMatrixWorld();
+    const mw = this.obj.matrixWorld, eye = cam.position.clone();
+    const dir = (s) => new THREE.Vector3(s.x / r.width * 2 - 1, 1 - s.y / r.height * 2, 0.5).unproject(cam).sub(eye).normalize();
+    const n = dir(a).cross(dir(b));
+    if (n.length() < 1e-7) return 0;
+    n.normalize();
+    const len2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const vpm = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const proj = (w) => { const v = new THREE.Vector4(w.x, w.y, w.z, 1).applyMatrix4(vpm); return { w: v.w, x: (v.x / v.w + 1) / 2 * r.width, y: (1 - v.y / v.w) / 2 * r.height }; };
+    const along = (s) => ((s.x - a.x) * (b.x - a.x) + (s.y - a.y) * (b.y - a.y)) / len2;
+    const normal = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(mw);
+    const mats = this.obj.userData.vf.mats;
+    const accept = (fi, p0, p1) => {
+      let A = new THREE.Vector3().fromArray(p0).applyMatrix4(mw), B = new THREE.Vector3().fromArray(p1).applyMatrix4(mw);
+      let sa = proj(A), sb = proj(B);
+      const near = cam.near;
+      if (sa.w < near && sb.w < near) return false; // behind the camera
+      if (sa.w < near) { A = A.lerp(B, (near - sa.w) / (sb.w - sa.w) + 1e-6); sa = proj(A); }
+      if (sb.w < near) { B = B.lerp(A, (near - sb.w) / (sa.w - sb.w) + 1e-6); sb = proj(B); }
+      const ta = along(sa), tb = along(sb);
+      const lo = Math.max(0, Math.min(ta, tb)), hi = Math.min(1, Math.max(ta, tb));
+      if (hi - lo < 1e-4) return false; // the drawn line doesn't reach this face
+      if (through) return true;
+      this.mesh.faceNormal(fi, normal).applyMatrix3(nm);
+      if (normal.dot(A.clone().sub(eye)) >= 0 && !mats[this.mesh.faceMat[fi]]?.doubleSided) return false;
+      for (const f of [0.5, 0.1, 0.9]) { // visible anywhere along the drawn part?
+        const tau = (lo + (hi - lo) * f - ta) / (tb - ta || 1e-9);
+        const u = tau * sa.w / (sb.w + tau * (sa.w - sb.w)); // perspective-correct
+        if (this._visible(A.clone().lerp(B, u))) return true;
+      }
+      return false;
+    };
+    return this._slice(n, eye, accept);
+  }
+
+  /** Knife tool: drag (or click twice) to draw a cut line; stays active until Esc / Enter / K. */
+  knife() {
+    if (this.modal?.knife) { this.modal.finish(true); return; }
+    this.cancelModal();
+    const vp = this.app.viewport, dom = vp.dom;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5';
+    const line = document.createElementNS(NS, 'line');
+    line.setAttribute('stroke', '#ff3b30'); line.setAttribute('stroke-width', '2');
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('r', '5'); dot.setAttribute('fill', 'none'); dot.setAttribute('stroke', '#ff9a1f'); dot.setAttribute('stroke-width', '2');
+    svg.append(line, dot);
+    vp.container.appendChild(svg);
+    const cursor = dom.style.cursor;
+    dom.style.cursor = 'crosshair';
+    vp.gizmo.detach();
+    const HINT = 'Knife: drag a line across the faces (or click start and end).  Shift = cut through hidden faces too, Ctrl = snap angle to 15°, Esc/Enter = done';
+    let start = null, down = null; // start: world point, so the line stays put when the camera moves
+    const at = (e) => { const r = dom.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const worldAt = (s) => {
+      const r = dom.getBoundingClientRect(), cam = vp.camera;
+      return new THREE.Vector3(s.x / r.width * 2 - 1, 1 - s.y / r.height * 2, 0.5).unproject(cam).sub(cam.position).normalize().multiplyScalar(5).add(cam.position);
+    };
+    /** Snap to a visible vertex within 10 px. */
+    const snap = (s) => {
+      const w = new THREE.Vector3(), q = new THREE.Vector2(), fwd = vp.camera.getWorldDirection(new THREE.Vector3());
+      this.obj.updateMatrixWorld();
+      const near = [];
+      for (const p of this.mesh.positions) {
+        w.fromArray(p).applyMatrix4(this.obj.matrixWorld);
+        if (w.clone().sub(vp.camera.position).dot(fwd) <= 0) continue;
+        vp.toScreen(w, q);
+        const d = (q.x - s.x) ** 2 + (q.y - s.y) ** 2;
+        if (d < 100) near.push({ d, w: w.clone(), x: q.x, y: q.y });
+      }
+      near.sort((m, k) => m.d - k.d);
+      for (const c of near.slice(0, 4)) if (this._visible(c.w)) return { x: c.x, y: c.y, w: c.w };
+      return null;
+    };
+    const point = (e) => {
+      const s = at(e);
+      if (start && e.ctrlKey) {
+        const o = vp.toScreen(start), L = Math.hypot(s.x - o.x, s.y - o.y), st = Math.PI / 12, g = Math.round(Math.atan2(s.y - o.y, s.x - o.x) / st) * st;
+        return { x: o.x + L * Math.cos(g), y: o.y + L * Math.sin(g) };
+      }
+      return snap(s) || s;
+    };
+    const draw = (p) => {
+      dot.style.display = p.w ? '' : 'none';
+      if (p.w) { dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); }
+      line.style.display = start ? '' : 'none';
+      if (start) { const o = vp.toScreen(start); for (const [k, v] of [['x1', o.x], ['y1', o.y], ['x2', p.x], ['y2', p.y]]) line.setAttribute(k, v); }
+    };
+    const onMove = (e) => { if (!vp.fly.looking && !vp.fly.orbiting) draw(point(e)); };
+    const onDown = (e) => {
+      if (e.target !== dom || e.button !== 0 || e.altKey) return; // look / orbit / buttons keep working
+      e.preventDefault(); e.stopImmediatePropagation();
+      dom.focus();
+      const p = point(e);
+      down = { ...at(e), second: !!start };
+      if (!start) start = p.w || worldAt(p);
+      draw(p);
+    };
+    const onUp = (e) => {
+      if (!down || e.button !== 0) return;
+      e.stopImmediatePropagation();
+      const s = at(e), moved = Math.hypot(s.x - down.x, s.y - down.y) > 5, second = down.second;
+      down = null;
+      if (!moved && !second) return; // a click: wait for the end point
+      const p = point(e), o = vp.toScreen(start);
+      start = null;
+      draw(p);
+      const n = this.knifeCut({ x: o.x, y: o.y }, p, { through: e.shiftKey || this.xray });
+      vp.gizmo.detach();
+      if (n) this.app.toast(`Cut ${n} face${n > 1 ? 's' : ''}`);
+      else this.app.toast(this.selectedFaceSet().size ? 'Nothing to cut: the line misses the selected faces' : 'Nothing to cut under that line', 'warn');
+      this.app.status(HINT);
+    };
+    const onKey = (e) => {
+      if (e.target.closest?.('input, textarea, select')) return;
+      const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+      if (e.code === 'Escape' && start) { stop(); start = null; down = null; line.style.display = 'none'; }
+      else if (['Escape', 'Enter', 'NumpadEnter'].includes(e.code) || (e.code === 'KeyK' && !e.ctrlKey)) { stop(); finish(); }
+      else if (e.ctrlKey && e.code === 'KeyZ' && !e.shiftKey) { stop(); finish(); this.app.undo(); if (this.obj) this.knife(); }
+      else if (e.code === 'Tab') finish();
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('keydown', onKey, true);
+      svg.remove();
+      dom.style.cursor = cursor;
+      this.modal = null;
+      this.app.status('');
+      if (this.obj) this.updatePivot();
+      this.app.events.emit('editSelection');
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('keydown', onKey, true);
+    this.modal = { finish, knife: true };
+    this.app.status(HINT);
+    this.app.events.emit('editSelection');
+    line.style.display = dot.style.display = 'none';
+  }
+
   cancelModal() { if (this.modal) this.modal.finish(false); }
+}
+
+/** Per-face collision materials follow the faces through a cut. origin[newFace] = old face. */
+export function remapFaceData(obj, origin) {
+  const f = obj.userData.vf.props.fivem, old = f?.faceCollisionMaterials;
+  if (!old) return;
+  const out = {};
+  origin.forEach((o, i) => { if (old[o] != null) out[i] = old[o]; });
+  f.faceCollisionMaterials = out;
 }
 
 function segDist2(px, py, a, b) {

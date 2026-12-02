@@ -77,6 +77,7 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | `Tab` | Toggle Edit mode |
 | `1` `2` `3` | Vertex / edge / face (Edit mode) |
 | `E` `I` `Shift+F` `M` | Extrude / inset / fill / merge vertices |
+| `K` | Knife: drag a line to slice faces (`Shift` cuts through hidden faces, `Ctrl` snaps the angle) |
 | `Alt+M` `Ctrl+T` `P` | Merge faces / triangulate / separate to new object |
 | `X` / `Del` | Delete |
 | `Ctrl+D` / `Ctrl+J` | Duplicate / join |

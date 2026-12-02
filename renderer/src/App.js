@@ -401,6 +401,7 @@ export class App {
         if (k === 'KeyF' && e.shiftKey) return run(() => this.edit.fill());
         if (k === 'KeyM' && e.altKey) return run(() => this.edit.mergeFaces());
         if (k === 'KeyM') return run(() => this.edit.merge());
+        if (k === 'KeyK' && !e.shiftKey && !e.altKey) return run(() => this.edit.knife());
         if (k === 'KeyP') return run(() => this.edit.separate());
         if (k === 'KeyN' && e.shiftKey) return run(() => this.edit.recalcNormals());
       }

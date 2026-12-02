@@ -70,6 +70,7 @@ Use whatever modelling tools suit you. These are the quickest:
   - **Start / End**: along the axis.
   - **Bottom z / Top z**, and **Thickness**.
   - **Openings**: each one is `start,end,bottom,top`, e.g. `1,2,0,2.1` for a door. Separate several with semicolons: `1,2,0,2.1; 3,4,1,2`.
+- **Knife** (`K` in Edit mode): drag a line across the view to slice every visible face under it. Select faces first to slice only those.
 - **Add → Cube**, then scale it, for floors, ceilings and roof slabs. In Edit mode (`Tab`), **Extrude** (`E`), **Inset** (`I`) and **Merge faces** (right-click) shape them further.
 - Keep walls about **0.2–0.3 m thick** and make floor and roof slabs overlap the walls slightly. Gaps let players see the void.
 
