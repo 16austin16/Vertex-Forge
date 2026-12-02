@@ -2,6 +2,7 @@
 // kinds: "textures" (MATERIALS_SPEC section 4) and "props" (e.g. GTA V props placed as
 // FiveM entity markers). Files live in the main process (native/externalLibraries.js).
 // A virtual "folder" textures library is added when gtaTexturesFolder is set.
+import { showRealModels, canShowModels } from '../fivem/realModels.js';
 import { Events } from '../core/Events.js';
 import { normaliseTexture, normaliseProp, searchEntries, categoryCounts, findEntry, UNCATEGORISED } from '../gta/catalogSearch.js';
 import { GameTextures, registerGameTextureCommands, cleanError } from '../gta/GameTextures.js';
@@ -140,7 +141,17 @@ export class ExternalLibraries extends Events {
     const p = point ? (Array.isArray(point) ? point : [point.x, point.y, point.z]) : a.library?.defaultDropPoint?.().toArray?.() || [0, 0, 0];
     const params = { archetype: prop.name, position: toGta(p).map((v) => Math.round(v * 1000) / 1000), snap_to_ground: true };
     if (prop.size) params.size = Math.min(30, Math.max(0.1, Math.max(...prop.size)));
-    return a.commands.run('fivem_place_entity', params);
+    if (a.mode === 'edit') a.setMode('object');
+    const r = await a.commands.run('fivem_place_entity', params);
+    const o = a.sm.resolve(r.id) || a.sm.active;
+    if (o && canShowModels(a)) {
+      const done = showRealModels(a, [o], { sitOnFloor: !!r.snapped?.object }).then(({ shown, failed }) => {
+        if (shown.length) { if (a.sm.history.undoStack.at(-1)?.label === 'Place entity') a.sm.history.amend(); else a.commit('Show real model'); }
+        if (failed.length) a.toast(`${failed[0][0]}: the model could not be shown, so a marker is used (${failed[0][1]})`, 'warn', 6000);
+      });
+      if (!interactive) await done;
+    }
+    return r;
   }
 }
 

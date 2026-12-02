@@ -473,6 +473,8 @@ class History {
       if (bytes > this.maxBytes && this.undoStack.length - i > 5) { this.undoStack.splice(0, i); break; }
     }
   }
+  /** Fold a follow-up change into the last step instead of adding one. */
+  amend() { this.current = this.sm.snapshot(this.current); this.dirty = true; this.sm.emit('history'); }
   undo() {
     const e = this.undoStack.pop();
     if (!e) return false;

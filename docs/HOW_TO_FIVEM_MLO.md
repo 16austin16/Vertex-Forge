@@ -125,6 +125,7 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
 ## 5. Props (furniture and doors)
 
 - **GTA props:** open the Library (`L`) → **GTA V Props** tab (24k vanilla props, by category). With your game linked, each prop shows a preview of its real model; hover for a larger one. Click a prop to drop it where you're looking, or drag it onto a surface.
+- **Real models:** placed props show their real model (display only; the game uses its own prop, so doors still swing). For older purple markers use FiveM → **Show Real Prop Models**.
 - **Editing a vanilla prop:** Shift+click it, or right-click → **Import as Editable Mesh**. You get the real model with its textures as a normal object, which is exported as *your own* model. To simply place a vanilla prop, use the plain click instead.
 - **Place entity…** (FiveM Tools): type an archetype name (e.g. `prop_chair_01a`), a position and a heading. It can snap to the ground.
 - **Flags:** static furniture uses **1572896** (the default). **Doors must be 0**, or they won't open. The FiveM tab has buttons for both.

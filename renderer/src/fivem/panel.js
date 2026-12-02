@@ -1,4 +1,5 @@
 // FiveM properties panel + dialogs (plain DOM, app stylesheet classes).
+import { canShowModels } from './realModels.js';
 import { getFivem, setFivem, sceneData, FIVEM_TYPES, SHADER_PRESETS, COLLISION_MATERIALS, ENTITY_FLAGS, LOD_LEVELS, BUDGETS, fivemType, isExteriorRoom } from './model.js';
 import { objectPosGta, objectQuatGta, quatToHeading, toGta } from './coords.js';
 import { rooms, portalInfo, worldBoxGta } from './mlo.js';
@@ -152,7 +153,7 @@ function objectSection(app, o, sel) {
     s.append(row('Pos (GTA)', vecInput(pos, (v) => run(app, 'fivem_set_transform', { object: o.name, position: v }))));
     s.append(row('Heading', input(+quatToHeading(q).toFixed(2), (v) => run(app, 'fivem_set_transform', { object: o.name, heading: v }), 'number', { step: 15 })));
     s.append(hint(`quat wxyz (GTA): ${q.map((x) => x.toFixed(4)).join(', ')}`));
-    s.append(btns(btn('Snap to ground', () => snapEntity(app, o))));
+    s.append(btns(btn('Snap to ground', () => snapEntity(app, o)), btn(o.userData.vf.props.realModel ? 'Reload model' : 'Show real model', () => { delete o.userData.vf.props.realModel; return run(app, 'fivem_show_models', { objects: [o.name] }, (r) => (r.shown.length ? `Showing ${r.shown[0]}` : `Could not show it: ${r.failed[0]?.[1] || 'no archetype'}`)); })));
   }
   if (!getFivem(o)) s.append(hint(`${tris} tris · untagged objects export as drawables.`));
   // object issues
@@ -165,7 +166,9 @@ async function snapEntity(app, o) {
   const p = objectPosGta(o);
   const hit = await app.commands.run('fivem_raycast_down', { x: p[0], y: p[1], from_z: p[2] + 1, ignore: [o.name] }).catch((e) => ({ hit: false, error: e.message }));
   if (!hit.hit) { app.toast('No surface below', 'warn'); return; }
-  await run(app, 'fivem_set_transform', { object: o.name, position: [p[0], p[1], hit.z] }, `Snapped to ${hit.object} at z ${hit.z}`);
+  // the model's lowest point goes on the ground (a door's origin is often half way up)
+  const low = o.userData.vf.props.realModel ? Math.min(0, o.geometry.boundingBox.min.y * o.scale.y) : 0;
+  await run(app, 'fivem_set_transform', { object: o.name, position: [p[0], p[1], hit.z - low] }, `Snapped to ${hit.object} at z ${hit.z}`);
 }
 
 const lvl = (l) => (l === 'error' ? 'err' : l === 'warn' ? 'warn' : 'ok');
@@ -279,7 +282,7 @@ export async function placeEntityDialog(app) {
   body.append(hint('Flags auto: 1572896 for static props, 0 for doors.'));
   if (!(await app.ui.dialog({ title: 'Place entity (GTA coords)', body, buttons: okCancel }))) return;
   if (!vals.archetype) { app.toast('Archetype required', 'warn'); return; }
-  await run(app, 'fivem_place_entity', { archetype: vals.archetype.trim(), position: [+vals.x, +vals.y, +vals.z], heading: +vals.heading || 0, snap_to_ground: vals.snap, ...(String(vals.flags).trim() !== '' ? { flags: +vals.flags } : {}) }, (r) => `Placed ${r.archetype}${r.room ? ' in ' + r.room : ''}`);
+  await run(app, 'fivem_place_entity', { archetype: vals.archetype.trim(), position: [+vals.x, +vals.y, +vals.z], heading: +vals.heading || 0, snap_to_ground: vals.snap, ...(String(vals.flags).trim() !== '' ? { flags: +vals.flags } : {}) }, (r) => { if (canShowModels(app)) run(app, 'fivem_show_models', { objects: [r.name], sit_on_floor: !!vals.snap }); return `Placed ${r.archetype}${r.room ? ' in ' + r.room : ''}`; });
 }
 
 export async function wallDialog(app) {

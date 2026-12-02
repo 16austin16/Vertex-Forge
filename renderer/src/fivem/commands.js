@@ -1,5 +1,6 @@
 // FiveM commands. Every position / rotation parameter and result is in GTA space (Z-up, metres,
 // quaternions [w,x,y,z]). Registered with extension:'fivem' so the registry refuses them while FiveM mode is off.
+import { showRealModels, canShowModels } from './realModels.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
 import { analyzeMesh } from '../core/analysis.js';
@@ -223,6 +224,19 @@ export function registerFivemCommands(app) {
       a.sm.select([o]);
       a.commit('Place entity');
       return { ...entityInfo(a, o), snapped: snapped ? { z: snapped.z, object: snapped.object } : (p.snap_to_ground ? 'no surface below' : null) };
+    },
+  });
+
+  R({
+    name: 'fivem_show_models',
+    description: 'Show the real GTA V model on entity markers (display only; the export is unchanged). objects default: all entities. sit_on_floor lifts each so its lowest point is at the marker position.',
+    params: { objects: 'string[]?', sit_on_floor: 'bool?' },
+    run: async (a, p) => {
+      if (!canShowModels(a)) throw new Error('Link your GTA V folder first (Library → GTA V Textures)');
+      const objs = p.objects ? p.objects.map((r) => need(a, r)) : a.sm.objects.filter((o) => fivemType(o) === 'entity');
+      const r = await showRealModels(a, objs, { sitOnFloor: !!p.sit_on_floor });
+      if (r.shown.length) a.commit('Show real models');
+      return r;
     },
   });
 

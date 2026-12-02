@@ -67,6 +67,7 @@ export default {
       { label: 'Assign Objects to Rooms', action: () => run(app, 'fivem_assign_rooms', {}, (r) => `Assigned ${r.assigned.length}, unassigned ${r.unassigned.length}`) },
       { separator: true },
       { label: 'Place Entity…', action: () => placeEntityDialog(app) },
+      { label: 'Show Real Prop Models', action: () => run(app, 'fivem_show_models', {}, (r) => `Showing ${r.shown.length} model(s)${r.failed.length ? `; not found: ${r.failed.map((f) => f[0]).join(', ')}` : ''}`) },
       { label: 'Wall with Openings…', action: () => wallDialog(app) },
       { separator: true },
       { label: 'Make Collision from Selection', action: needSel(app, () => run(app, 'fivem_make_collision', { objects: sel(app) }, (r) => `Collision: ${r.map((x) => x.name).join(', ')}`)) },

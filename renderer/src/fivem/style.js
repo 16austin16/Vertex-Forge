@@ -17,7 +17,7 @@ const STYLE_KEYS = ['color', 'opacity', 'doubleSided', 'roughness', 'metalness']
 export function applyStyle(app, obj) {
   const vf = obj.userData.vf;
   const type = getFivem(obj)?.type;
-  const st = STYLE[type];
+  const st = type === 'entity' && vf.props.realModel ? null : STYLE[type]; // a prop showing its real model keeps its own look
   if (st) {
     const same = STYLE_KEYS.every((k) => vf.mat[k] === st[k]);
     if (!vf.props.fivemOrigMat) vf.props.fivemOrigMat = pick(vf.mat);
