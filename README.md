@@ -36,6 +36,18 @@ npm install
 npm start
 ```
 
+### Build the exe and Start Menu entry (Windows)
+
+```powershell
+npm run dist
+```
+
+```powershell
+npm run shortcut
+```
+
+This creates `dist/Vertex Forge-win32-x64/Vertex Forge.exe` and a **Vertex Forge** entry in the Start Menu. The exe is a snapshot: close the app and run `npm run dist` again after updating the source. Keep the exe together with the rest of its folder.
+
 ## Camera controls
 
 | Input | Action |

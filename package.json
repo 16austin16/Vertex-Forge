@@ -7,7 +7,9 @@
   "type": "commonjs",
   "scripts": {
     "start": "electron .",
-    "mcp": "node mcp-server/index.mjs"
+    "mcp": "node mcp-server/index.mjs",
+    "dist": "node scripts/build-exe.mjs",
+    "shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-menu.ps1"
   },
   "license": "MIT",
   "dependencies": {
@@ -16,6 +18,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "electron": "^45.5.0"
   }
 }

@@ -18,6 +18,7 @@ function createWindow() {
     height: 950,
     backgroundColor: '#1d1d1d',
     title: 'Vertex Forge',
+    icon: path.join(__dirname, 'assets', 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -141,8 +142,17 @@ function startBridge() {
   server.listen(BRIDGE_PORT, '127.0.0.1', () => console.log(`[bridge] listening on 127.0.0.1:${BRIDGE_PORT}`));
 }
 
-app.whenReady().then(() => {
-  createWindow();
-  startBridge();
-});
+// One copy at a time: a second launch just brings the open window to the front.
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.whenReady().then(() => {
+    createWindow();
+    startBridge();
+  });
+}
 app.on('window-all-closed', () => app.quit());
