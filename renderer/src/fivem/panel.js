@@ -1,0 +1,342 @@
+// FiveM properties panel + dialogs (plain DOM, app stylesheet classes).
+import { getFivem, setFivem, sceneData, FIVEM_TYPES, SHADER_PRESETS, COLLISION_MATERIALS, ENTITY_FLAGS, LOD_LEVELS, BUDGETS, fivemType, isExteriorRoom } from './model.js';
+import { objectPosGta, objectQuatGta, quatToHeading, toGta } from './coords.js';
+import { rooms, portalInfo, worldBoxGta } from './mlo.js';
+import { objectIssues, validate } from './validate.js';
+
+// ───────── tiny DOM helpers ─────────
+export function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked') e.checked = !!v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+const section = (title, ...kids) => h('div', { class: 'vf-section' }, h('h4', {}, title), ...kids);
+const row = (label, ctl) => h('div', { class: 'vf-row' }, h('label', {}, label), ctl);
+const btn = (label, fn, cls = '') => h('button', { class: 'vf-btn' + (cls ? ' ' + cls : ''), onclick: fn }, label);
+const btns = (...b) => h('div', { class: 'vf-btns' }, ...b);
+const hint = (t) => h('div', { class: 'vf-hint' }, t);
+function select(options, value, onChange) {
+  const s = h('select', { class: 'vf-select' }, ...options.map((o) => {
+    const [v, l] = Array.isArray(o) ? o : [o, o];
+    const opt = h('option', { value: v }, l);
+    if (v === value) opt.selected = true;
+    return opt;
+  }));
+  s.addEventListener('change', () => onChange(s.value));
+  return s;
+}
+function input(value, onChange, type = 'text', attrs = {}) {
+  const i = h('input', { class: 'vf-input', type, value: value ?? '', ...attrs });
+  i.addEventListener('change', () => onChange(type === 'number' ? (i.value === '' ? null : +i.value) : i.value));
+  i.addEventListener('keydown', (e) => e.stopPropagation());
+  return i;
+}
+function vecInput(v, onChange, step = 0.1) {
+  const wrap = h('div', { class: 'vf-vec' });
+  const ins = ['x', 'y', 'z'].map((c, k) => {
+    const i = h('input', { class: c, type: 'number', step, value: +(+v[k]).toFixed(4) });
+    i.addEventListener('change', () => onChange(ins.map((x) => +x.value || 0)));
+    i.addEventListener('keydown', (e) => e.stopPropagation());
+    return i;
+  });
+  wrap.append(...ins);
+  return wrap;
+}
+const fmt = (v) => v.map((x) => (+x).toFixed(3)).join(', ');
+
+/** Run a command, toast errors / warnings; returns the result or null. */
+export async function run(app, name, params = {}, okMsg = null) {
+  try {
+    const r = await app.commands.run(name, params);
+    const warn = r?.warning || (Array.isArray(r) ? r.map((x) => x?.warning).filter(Boolean).join('; ') : null);
+    if (warn) app.toast(warn, 'warn', 6000);
+    else if (okMsg) app.toast(typeof okMsg === 'function' ? okMsg(r) : okMsg, 'ok');
+    return r;
+  } catch (e) {
+    app.toast(String(e.message || e), 'error', 6000);
+    return null;
+  }
+}
+
+const BADGE = { room: 'ROOM', portal: 'PORTAL', collision: 'COL', entity: 'ENT', lod: 'LOD' };
+export const badgeFor = (obj) => BADGE[getFivem(obj)?.type] || null;
+
+// ───────── panel ─────────
+export function renderPanel(app, el) {
+  const o = app.sm.active;
+  const sel = app.sm.selection;
+  if (o) el.append(objectSection(app, o, sel));
+  else el.append(section('Object', hint('Select an object to tag it as drawable, collision, room, portal, entity or LOD.')));
+  el.append(toolsSection(app, sel));
+  el.append(sceneSection(app));
+  el.append(validationSection(app));
+}
+
+function objectSection(app, o, sel) {
+  const f = getFivem(o) || {};
+  const type = fivemType(o);
+  const names = sel.map((x) => x.name);
+  const setType = (patch) => run(app, 'fivem_set_type', { objects: names, ...patch });
+  const tris = o.userData.vf.editMesh.triangleCount();
+  const s = section(`FiveM — ${o.name}${sel.length > 1 ? ` (+${sel.length - 1})` : ''}`);
+  const typeOpts = [['', getFivem(o) ? '(clear)' : '(untagged)'], ...FIVEM_TYPES];
+  s.append(row('Type', select(typeOpts, getFivem(o) ? type : '', (v) => (v ? setType({ type: v }) : run(app, 'fivem_clear', { objects: names })))));
+  const roomNames = rooms(app).map((r) => r.name);
+  const roomSel = () => row('Room', select([['', '(none / auto)'], ...roomNames], f.room || '', (v) => setType({ room: v || null })));
+
+  if (type === 'drawable' || type === 'lod') {
+    s.append(row('Shader', select(Object.keys(SHADER_PRESETS), f.shader || 'default', (v) => setType({ shader: v }))));
+    if (f.shader === 'emissivenight') s.append(row('Emissive ×', input(f.emissiveMultiplier ?? 1, (v) => setType({ emissive_multiplier: v }), 'number', { step: 0.1 })));
+    if (f.shader) s.append(hint(SHADER_PRESETS[f.shader]?.description || ''));
+    s.append(roomSel());
+    s.append(row('LOD dist', input(f.lodDist ?? '', (v) => setType({ lod_dist: v }), 'number', { step: 5, placeholder: 'auto' })));
+    if (type === 'lod') {
+      s.append(row('LOD level', select(LOD_LEVELS, f.lodLevel || 'MED', (v) => setType({ lod_level: v }))));
+      s.append(row('LOD of', h('span', { class: 'grow' }, f.lodOf || '?')));
+    }
+    s.append(budgetRow(tris, BUDGETS.drawableTris));
+  } else if (type === 'collision') {
+    s.append(row('Material', select(COLLISION_MATERIALS, f.collisionMaterial || 'DEFAULT', (v) => run(app, 'fivem_set_collision_material', { object: o.name, material: v }))));
+    const nFace = Object.keys(f.faceCollisionMaterials || {}).length;
+    if (nFace) {
+      const counts = {};
+      for (const m of Object.values(f.faceCollisionMaterials)) counts[m] = (counts[m] || 0) + 1;
+      s.append(hint(`Per-face: ${Object.entries(counts).map(([m, c]) => `${c}× ${m}`).join(', ')}`));
+    }
+    if (app.mode === 'edit' && app.edit?.obj === o && app.edit.selFaces?.size) {
+      const faces = [...app.edit.selFaces];
+      let mat = COLLISION_MATERIALS[1];
+      s.append(row(`${faces.length} faces`, h('div', { class: 'vf-vec' },
+        select(COLLISION_MATERIALS, mat, (v) => { mat = v; }),
+        btn('Apply', () => run(app, 'fivem_set_collision_material', { object: o.name, material: mat, faces }, `Set ${faces.length} faces to ${mat}`)))));
+    } else s.append(hint('Per-face materials: select faces in Edit Mode (Tab), then apply here.'));
+    s.append(roomSel());
+    s.append(budgetRow(tris, BUDGETS.collisionTris));
+  } else if (type === 'room') {
+    const b = worldBoxGta(o);
+    s.append(row('Min (GTA)', h('span', { class: 'grow' }, fmt(b.min))), row('Max (GTA)', h('span', { class: 'grow' }, fmt(b.max))));
+    const members = app.sm.objects.filter((x) => getFivem(x)?.room === o.name);
+    s.append(hint(`${members.length} objects assigned.`));
+    s.append(btns(btn('Select contents', () => app.sm.select(members.length ? members : [o]))));
+  } else if (type === 'portal') {
+    const pd = f.portal || {};
+    const setPortal = (patch) => { setFivem(o, { portal: { fromRoom: '', toRoom: 'exterior', flags: 0, opacity: 0, ...pd, ...patch } }); app.events.emit('scene'); app.commit('Portal'); };
+    s.append(row('From room', select(['', ...roomNames], pd.fromRoom || '', (v) => setPortal({ fromRoom: v }))));
+    s.append(row('To room', select([['exterior', 'exterior (exit)'], ...roomNames], isExteriorRoom(pd.toRoom) ? 'exterior' : pd.toRoom, (v) => setPortal({ toRoom: v }))));
+    s.append(row('Flags', input(pd.flags ?? 0, (v) => setPortal({ flags: v | 0 }), 'number')));
+    s.append(row('Opacity', input(pd.opacity ?? 0, (v) => setPortal({ opacity: +v || 0 }), 'number')));
+    const pi = portalInfo(app, o);
+    s.append(row('Winding', h('span', { class: 'vf-badge ' + (pi.winding_ok === false ? 'err' : pi.winding_ok ? 'ok' : 'warn') }, pi.winding_ok === false ? 'FLIPPED' : pi.winding_ok ? 'OK' : '?')));
+    for (const p of pi.problems) s.append(hint('⚠ ' + p));
+    if (pi.winding_ok === false) s.append(btns(btn('Fix winding', () => run(app, 'fivem_fix_portals', {}, 'Portal winding fixed'), 'primary')));
+  } else if (type === 'entity') {
+    s.append(row('Archetype', input(f.archetype || '', (v) => setType({ archetype: v.trim() }))));
+    s.append(row('Flags', input(f.flags ?? ENTITY_FLAGS.STATIC, (v) => setType({ flags: v | 0 }), 'number')));
+    s.append(btns(btn('Static (1572896)', () => setType({ flags: ENTITY_FLAGS.STATIC })), btn('Door (0)', () => setType({ flags: ENTITY_FLAGS.DOOR }))));
+    s.append(row('LOD dist', input(f.lodDist ?? '', (v) => setType({ lod_dist: v }), 'number', { step: 5, placeholder: 'auto' })));
+    s.append(roomSel());
+    const pos = objectPosGta(o), q = objectQuatGta(o);
+    s.append(row('Pos (GTA)', vecInput(pos, (v) => run(app, 'fivem_set_transform', { object: o.name, position: v }))));
+    s.append(row('Heading', input(+quatToHeading(q).toFixed(2), (v) => run(app, 'fivem_set_transform', { object: o.name, heading: v }), 'number', { step: 15 })));
+    s.append(hint(`quat wxyz (GTA): ${q.map((x) => x.toFixed(4)).join(', ')}`));
+    s.append(btns(btn('Snap to ground', () => snapEntity(app, o))));
+  }
+  if (!getFivem(o)) s.append(hint(`${tris} tris · untagged objects export as drawables.`));
+  // object issues
+  const iss = objectIssues(app, o);
+  if (iss.length) s.append(h('ul', { class: 'vf-list' }, ...iss.map((i) => h('li', {}, h('span', { class: 'vf-badge ' + lvl(i.level) }, i.level.toUpperCase()), ' ', i.message))));
+  return s;
+}
+
+async function snapEntity(app, o) {
+  const p = objectPosGta(o);
+  const hit = await app.commands.run('fivem_raycast_down', { x: p[0], y: p[1], from_z: p[2] + 1, ignore: [o.name] }).catch((e) => ({ hit: false, error: e.message }));
+  if (!hit.hit) { app.toast('No surface below', 'warn'); return; }
+  await run(app, 'fivem_set_transform', { object: o.name, position: [p[0], p[1], hit.z] }, `Snapped to ${hit.object} at z ${hit.z}`);
+}
+
+const lvl = (l) => (l === 'error' ? 'err' : l === 'warn' ? 'warn' : 'ok');
+
+function budgetRow(tris, budget) {
+  const over = tris > budget;
+  return row('Tris', h('span', { class: 'grow' }, `${tris.toLocaleString()} / ${budget.toLocaleString()} `, h('span', { class: 'vf-badge ' + (over ? 'err' : tris > budget * 0.8 ? 'warn' : 'ok') }, over ? 'OVER' : 'OK')));
+}
+
+function toolsSection(app, sel) {
+  const names = sel.map((o) => o.name);
+  const s = section('Tools');
+  const needSel = (fn) => () => (names.length ? fn() : app.toast('Select objects first', 'warn'));
+  s.append(btns(
+    btn('Room from selection', needSel(() => createRoomDialog(app, names))),
+    btn('Collision from selection', needSel(() => run(app, 'fivem_make_collision', { objects: names }, (r) => `Collision: ${r.map((x) => x.name).join(', ')}`))),
+    btn('Portal from quad', needSel(() => portalFromQuadDialog(app, app.sm.active))),
+    btn('Place entity…', () => placeEntityDialog(app)),
+    btn('Wall with openings…', () => wallDialog(app)),
+    btn('Generate LODs', needSel(() => lodDialog(app, app.sm.active))),
+    btn('Check mesh (GTA)', needSel(() => checkMeshDialog(app, app.sm.active))),
+    btn('Nudge z-fighting', needSel(() => run(app, 'nudge_coplanar', { object: app.sm.active.name }, (r) => `Moved ${r.moved_faces} faces (${r.pairs} coplanar pairs)`))),
+  ));
+  return s;
+}
+
+function sceneSection(app) {
+  const d = sceneData(app);
+  const set = (patch) => run(app, 'fivem_set_scene', patch);
+  const s = section('MLO / Scene');
+  s.append(row('Prefix', input(d.prefix, (v) => set({ prefix: v.trim() }))));
+  s.append(row('MLO name', input(d.mloName, (v) => set({ mlo_name: v.trim() }))));
+  s.append(row('Ymap name', input(d.ymapName, (v) => set({ ymap_name: v.trim() }))));
+  s.append(row('Origin (GTA)', vecInput(d.originGta, (v) => set({ origin: v }))));
+  s.append(btns(btn('Origin from rooms', () => set({ origin_from: 'rooms' }))));
+  s.append(row('ityp deps', input(d.itypDeps.join(', '), (v) => set({ ityp_deps: v.split(',').map((x) => x.trim()).filter(Boolean) }))));
+  return s;
+}
+
+function validationSection(app) {
+  const r = validate(app);
+  const s = section('Validation');
+  s.append(h('div', {}, h('span', { class: 'vf-badge ' + (r.counts.error ? 'err' : 'ok') }, `${r.counts.error} errors`), ' ',
+    h('span', { class: 'vf-badge ' + (r.counts.warn ? 'warn' : 'ok') }, `${r.counts.warn} warnings`), ' ',
+    hint(`${r.rooms} rooms · ${r.portals} portals · ${r.entities} entities`)));
+  const shown = r.issues.filter((i) => i.level !== 'info' || r.issues.length < 10).slice(0, 40);
+  const ul = h('ul', { class: 'vf-list' });
+  for (const i of shown) {
+    const li = h('li', { style: i.object ? 'cursor:pointer' : '' }, h('span', { class: 'vf-badge ' + lvl(i.level) }, i.level.toUpperCase()), ' ', i.object ? h('b', {}, i.object + ': ') : '', i.message);
+    if (i.object) li.addEventListener('click', () => { const o = app.sm.resolve(i.object); if (o) app.sm.select([o]); });
+    ul.append(li);
+  }
+  if (r.issues.length > shown.length) ul.append(h('li', {}, hint(`… ${r.issues.length - shown.length} more (fivem_validate)`)));
+  s.append(ul);
+  s.append(btns(btn('Fix names', () => run(app, 'fivem_fix_names', {}, (x) => `Renamed ${x.renamed.length}`)), btn('Assign rooms', () => run(app, 'fivem_assign_rooms', {}, (x) => `Assigned ${x.assigned.length}`)), btn('Fix portals', () => run(app, 'fivem_fix_portals', {}, (x) => `Fixed ${x.fixed.length} portals`))));
+  return s;
+}
+
+// ───────── dialogs ─────────
+function form(fields) {
+  const body = h('div', {});
+  const vals = {};
+  for (const [key, label, def, type = 'text', opts] of fields) {
+    let ctl;
+    if (type === 'select') { vals[key] = def; ctl = select(opts, def, (v) => { vals[key] = v; }); }
+    else if (type === 'check') { vals[key] = !!def; ctl = h('input', { type: 'checkbox', class: 'vf-check', checked: !!def }); ctl.addEventListener('change', () => { vals[key] = ctl.checked; }); }
+    else { vals[key] = def; ctl = h('input', { class: 'vf-input', type, value: def ?? '' }); ctl.addEventListener('input', () => { vals[key] = type === 'number' ? +ctl.value : ctl.value; }); ctl.addEventListener('keydown', (e) => e.stopPropagation()); }
+    body.append(row(label, ctl));
+  }
+  return { body, vals };
+}
+const okCancel = [{ label: 'Cancel', value: false }, { label: 'OK', value: true, primary: true }];
+
+export async function createRoomDialog(app, names) {
+  const { body, vals } = form([['name', 'Room name', 'room_' + (rooms(app).length + 1)], ['padding', 'Padding (m)', 0, 'number']]);
+  body.append(hint(`Box fitted to: ${names.join(', ')}`));
+  if (!(await app.ui.dialog({ title: 'Create room', body, buttons: okCancel }))) return;
+  await run(app, 'fivem_create_room', { name: vals.name, fit_to: names, padding: +vals.padding || 0 }, (r) => `Room ${r.name} created`);
+}
+
+export async function portalFromQuadDialog(app, o) {
+  if (!o) return;
+  const em = o.userData.vf.editMesh;
+  let idx = null;
+  if (app.mode === 'edit' && app.edit?.obj === o && app.edit.selFaces?.size === 1) idx = em.faces[[...app.edit.selFaces][0]];
+  else if (em.positions.length === 4) idx = em.faces[0] || [0, 1, 2, 3];
+  if (!idx || idx.length !== 4) { app.toast('Select a 4-vertex quad object (or one quad face in Edit Mode)', 'warn'); return; }
+  o.updateMatrixWorld();
+  const V = new app.THREE.Vector3();
+  const corners = idx.map((i) => toGta(V.fromArray(em.positions[i]).applyMatrix4(o.matrixWorld)));
+  const rn = rooms(app).map((r) => r.name);
+  if (!rn.length) { app.toast('Create rooms first', 'warn'); return; }
+  const { body, vals } = form([['from', 'From room', rn[0], 'select', rn], ['to', 'To room', 'exterior', 'select', ['exterior', ...rn]], ['del', 'Delete source quad', em.positions.length === 4 && getFivem(o)?.type !== 'portal', 'check']]);
+  if (!(await app.ui.dialog({ title: 'Create portal', body, buttons: okCancel }))) return;
+  const r = await run(app, 'fivem_create_portal', { corners, from_room: vals.from, to_room: vals.to }, (x) => `Portal ${x.name} created (${x.exit_portal_count} exit portals)`);
+  if (r && vals.del) { app.sm.remove(o); app.commit('Remove portal source'); }
+}
+
+export async function placeEntityDialog(app) {
+  // default position: where the camera looks (ground hit), in GTA coords
+  const vp = app.viewport;
+  const T = app.THREE;
+  const rc = new T.Raycaster(vp.camera.position.clone(), vp.fly.forward());
+  const hit = rc.intersectObjects(app.sm.objects.filter((o) => o.visible && !['room', 'portal', 'entity'].includes(fivemType(o))), false)[0];
+  const p = toGta(hit ? hit.point : vp.camera.position.clone().addScaledVector(vp.fly.forward(), 5));
+  const { body, vals } = form([['archetype', 'Archetype', ''], ['x', 'X', +p[0].toFixed(3), 'number'], ['y', 'Y', +p[1].toFixed(3), 'number'], ['z', 'Z', +p[2].toFixed(3), 'number'], ['heading', 'Heading°', 0, 'number'], ['flags', 'Flags (blank = auto)', ''], ['snap', 'Snap to ground', true, 'check']]);
+  body.append(hint('Flags auto: 1572896 for static props, 0 for doors.'));
+  if (!(await app.ui.dialog({ title: 'Place entity (GTA coords)', body, buttons: okCancel }))) return;
+  if (!vals.archetype) { app.toast('Archetype required', 'warn'); return; }
+  await run(app, 'fivem_place_entity', { archetype: vals.archetype.trim(), position: [+vals.x, +vals.y, +vals.z], heading: +vals.heading || 0, snap_to_ground: vals.snap, ...(String(vals.flags).trim() !== '' ? { flags: +vals.flags } : {}) }, (r) => `Placed ${r.archetype}${r.room ? ' in ' + r.room : ''}`);
+}
+
+export async function wallDialog(app) {
+  const { body, vals } = form([['axis', 'Axis', 'x', 'select', ['x', 'y']], ['c', 'Centre line (y or x)', 0, 'number'], ['a0', 'Start', 0, 'number'], ['a1', 'End', 5, 'number'], ['z0', 'Bottom z', 0, 'number'], ['z1', 'Top z', 3, 'number'], ['thick', 'Thickness', 0.2, 'number'], ['openings', 'Openings', '1,2,0,2.1'], ['uv', 'UV per metre', 1, 'number'], ['name', 'Name', `${sceneData(app).prefix}_wall`]]);
+  body.append(hint('Openings: "a0,a1,z0,z1; a0,a1,z0,z1" along the wall axis (GTA coords).'));
+  if (!(await app.ui.dialog({ title: 'Wall with openings (GTA)', body, buttons: okCancel }))) return;
+  const openings = String(vals.openings || '').split(';').map((s) => s.split(',').map(Number)).filter((a) => a.length === 4 && a.every(Number.isFinite)).map(([a0, a1, z0, z1]) => ({ a0, a1, z0, z1 }));
+  await run(app, 'fivem_wall_with_openings', { axis: vals.axis, c: +vals.c, a0: +vals.a0, a1: +vals.a1, z0: +vals.z0, z1: +vals.z1, thick: +vals.thick, openings, uv_scale: +vals.uv || 1, name: vals.name }, (r) => `Wall ${r.name}: ${r.quads} quads`);
+}
+
+export async function lodDialog(app, o) {
+  if (!o) return;
+  const { body, vals } = form([['levels', 'Ratios (MED,LOW,VLOW)', '0.5, 0.25, 0.1']]);
+  body.append(hint(`${o.name}: ${o.userData.vf.editMesh.triangleCount()} tris. Each ratio = fraction of triangles kept.`));
+  if (!(await app.ui.dialog({ title: 'Generate LODs', body, buttons: okCancel }))) return;
+  const levels = String(vals.levels).split(',').map(Number).filter((x) => x > 0 && x <= 1);
+  if (!levels.length) return;
+  await run(app, 'fivem_generate_lod', { object: o.name, levels }, (r) => r.lods.map((l) => `${l.level}: ${l.tris_after} tris`).join(' · '));
+}
+
+export async function checkMeshDialog(app, o) {
+  if (!o) return;
+  const r = await run(app, 'fivem_check_mesh', { object: o.name, against_scene: true, max_results: 50 });
+  if (!r) return;
+  const body = h('div', { style: 'max-height:60vh;overflow:auto;min-width:420px' });
+  const c = r.counts;
+  body.append(h('div', { class: 'vf-stat' }, ...Object.entries(c).flatMap(([k, v]) => [h('span', {}, k.replace(/_/g, ' ')), h('span', { class: 'vf-badge ' + (v ? 'warn' : 'ok') }, String(v))])));
+  body.append(hint(`${r.faces} faces · ${r.ms} ms · coordinates GTA (Z-up)${r.others_checked.length ? ' · compared with ' + r.others_checked.join(', ') : ''}`));
+  const ul = h('ul', { class: 'vf-list' });
+  const add = (k, fmtItem) => (r[k] || []).slice(0, 15).forEach((it) => ul.append(h('li', {}, h('b', {}, k.replace(/_/g, ' ') + ': '), fmtItem(it))));
+  add('open_edges', (e) => `${fmt(e.a)} → ${fmt(e.b)}`);
+  add('t_junctions', (e) => `${fmt(e.point)}${e.vertex_object ? ' (' + e.vertex_object + ')' : ''}`);
+  add('flipped', (e) => `${fmt(e.point)} faces ${e.faces.join('/')}`);
+  add('coplanar', (e) => `${fmt(e.center)} faces ${e.faces.join('/')} ${e.other_object ? 'vs ' + e.other_object : ''} (${e.overlap_area} m², gap ${e.separation})`);
+  add('degenerate', (e) => `face ${e.face} at ${fmt(e.center)} (${e.reason})`);
+  add('duplicate_vertices', (e) => `${fmt(e.point)}`);
+  add('non_manifold_edges', (e) => `${fmt(e.a)} → ${fmt(e.b)}`);
+  body.append(ul);
+  const buttons = [{ label: 'Close', value: null }];
+  if (c.coplanar) buttons.push({ label: 'Nudge coplanar', value: 'nudge' });
+  if (c.flipped || c.duplicate_vertices) buttons.push({ label: 'Re-weld & fix normals', value: 'normals' });
+  if (c.open_edges || c.t_junctions) buttons.push({ label: 'Snap boundary to neighbours', value: 'snap' });
+  const v = await app.ui.dialog({ title: `Check mesh — ${o.name}`, body, buttons });
+  if (v === 'nudge') await run(app, 'nudge_coplanar', { object: o.name }, (x) => `Moved ${x.moved_faces} faces`);
+  if (v === 'normals') await run(app, 'recompute_normals_region', { object: o.name }, (x) => `Welded ${x.welded}, flipped ${x.flipped}`);
+  if (v === 'snap') await run(app, 'snap_boundary', { object: o.name }, (x) => `Snapped ${x.snapped_to_vertex}, split ${x.split_edges}, projected ${x.projected_to_edge}`);
+}
+
+export async function validateDialog(app) {
+  const r = validate(app);
+  const body = h('div', { style: 'max-height:60vh;overflow:auto;min-width:460px' });
+  body.append(hint(`${r.counts.error} errors · ${r.counts.warn} warnings · ${r.counts.info} info`));
+  body.append(h('ul', { class: 'vf-list' }, ...r.issues.map((i) => h('li', {}, h('span', { class: 'vf-badge ' + lvl(i.level) }, i.level.toUpperCase()), ' ', i.object ? h('b', {}, i.object + ': ') : '', i.message))));
+  await app.ui.dialog({ title: 'FiveM validation', body, buttons: [{ label: 'Close', value: true, primary: true }] });
+}
+
+export async function sceneDialog(app) {
+  const d = sceneData(app);
+  const { body, vals } = form([['prefix', 'Prefix', d.prefix], ['mlo', 'MLO name', d.mloName], ['ymap', 'Ymap name', d.ymapName], ['ox', 'Origin X', d.originGta[0], 'number'], ['oy', 'Origin Y', d.originGta[1], 'number'], ['oz', 'Origin Z', d.originGta[2], 'number']]);
+  if (!(await app.ui.dialog({ title: 'FiveM scene settings', body, buttons: okCancel }))) return;
+  await run(app, 'fivem_set_scene', { prefix: vals.prefix, mlo_name: vals.mlo, ymap_name: vals.ymap, origin: [+vals.ox, +vals.oy, +vals.oz] }, 'Scene settings saved');
+}
+
+export async function exportDialog(app) {
+  const res = await app.native?.openDialog?.({ title: 'Export FiveM resource to folder', properties: ['openDirectory', 'createDirectory'] });
+  const dir = Array.isArray(res) ? res[0] : res?.filePaths?.[0] || (typeof res === 'string' ? res : null);
+  if (!dir) return;
+  const r = await run(app, 'fivem_export_resource', { dir });
+  if (r) app.toast(`FiveM resource exported to ${r.dir || dir}`, 'ok', 6000);
+}
