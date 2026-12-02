@@ -27,6 +27,9 @@ class JobQueue {
   }
 }
 
+const FAV = '★ Favorites';
+const NO_FAV = 'No favorites yet. Click the ★ on an item to add it.';
+
 export class LibraryPanel {
   constructor(app, ui) {
     this.app = app;
@@ -157,7 +160,36 @@ export class LibraryPanel {
     return search;
   }
 
-  _chips(cats, st, total, onChange) {
+  // ---------------------------------------------------------------- favorites (kept in settings, all projects)
+  _favs(kind) { return new Set(this.app.settings.get(kind === 'prop' ? 'favProps' : 'favTextures') || []); }
+  _isFav(kind, id) { return this._favs(kind).has(id); }
+  toggleFav(kind, id, name = id) {
+    const f = this._favs(kind), on = !f.delete(id);
+    if (on) f.add(id);
+    this.app.settings.set(kind === 'prop' ? 'favProps' : 'favTextures', [...f]);
+    for (const b of this.root?.querySelectorAll?.('.lib-star') || document.querySelectorAll('.lib-star')) if (b._fav === kind + '|' + id) b.classList.toggle('on', on);
+    this._favChanged?.();
+    this.app.toast(on ? `★ ${name} added to favorites` : `${name} removed from favorites`, 'info', 1800);
+    return on;
+  }
+  _star(kind, id, name) {
+    const b = el('button', { class: 'lib-star' + (this._isFav(kind, id) ? ' on' : ''), 'data-tip': 'Add to or remove from favorites. Find them under the ★ Favorites category.' }, '★');
+    b._fav = kind + '|' + id;
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.toggleFav(kind, id, name); });
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    return b;
+  }
+  /** Entries shown for a library tab, honouring the Favorites category. */
+  _listFor(lib, kind, st) {
+    const fav = st.category === FAV;
+    const items = this.ext.search(lib.id, { text: st.filter, category: fav ? 'All' : st.category, includeMaps: fav || st.includeMaps, limit: Infinity }).items;
+    if (!fav) return items;
+    const f = this._favs(kind);
+    return items.filter((e) => f.has(e.id));
+  }
+  _favCount(lib, kind) { const f = this._favs(kind); if (!f.size) return 0; let n = 0; for (const e of lib.entries || []) if (f.has(e.id)) n++; return n; }
+
+  _chips(cats, st, total, onChange, favCount = null) {
     const wrap = el('div', { class: 'lib-cats' });
     const chip = (name, count) => {
       const b = el('button', { class: 'lib-cat' + ((st.category || 'All') === name ? ' on' : '') }, name, el('span', { class: 'lib-cat-n' }, count.toLocaleString()));
@@ -165,6 +197,11 @@ export class LibraryPanel {
       return b;
     };
     wrap.append(chip('All', total));
+    if (favCount) {
+      const c = chip(FAV, favCount());
+      wrap.append(c);
+      this._favChanged = () => { if (!c.isConnected) return; c.querySelector('.lib-cat-n').textContent = favCount().toLocaleString(); if (st.category === FAV) onChange(); };
+    }
     for (const c of cats) wrap.append(chip(c.name, c.count));
     return wrap;
   }
@@ -484,13 +521,12 @@ export class LibraryPanel {
 
     const grid = el('div', { class: 'lib-grid gtx-grid' });
     const update = () => {
-      const res = this.ext.search(lib.id, { text: st.filter, category: st.category, includeMaps: st.includeMaps, limit: Infinity });
-      this._textureGrid(grid, res.items, lib);
+      this._textureGrid(grid, this._listFor(lib, 'texture', st), lib, st);
     };
     const cats = this.ext.categories(lib.id, { includeMaps: st.includeMaps });
     const total = cats.reduce((n, c) => n + c.count, 0);
-    if (st.category !== 'All' && !cats.some((c) => c.name === st.category)) st.category = 'All';
-    r.append(this._search(st, update, 'Search name, tag or ytd…'), this._chips(cats, st, total, update), grid,
+    if (st.category !== 'All' && st.category !== FAV && !cats.some((c) => c.name === st.category)) st.category = 'All';
+    r.append(this._search(st, update, 'Search name, tag or ytd…'), this._chips(cats, st, total, update, () => this._favCount(lib, 'texture')), grid,
       el('div', { class: 'vf-hint lib-foot' }, 'Click to apply to the selected object\'s current material slot · right-click for options'));
     update();
   }
@@ -504,7 +540,7 @@ export class LibraryPanel {
     t.classList.toggle('none', !o);
   }
 
-  _textureGrid(grid, items, lib) {
+  _textureGrid(grid, items, lib, st = {}) {
     const gt = this.gt;
     this._io?.disconnect();
     this.fileQueue.clear(); this.toolQueue.clear();
@@ -527,7 +563,7 @@ export class LibraryPanel {
         } });
       }
     }, { root: grid, rootMargin: '200px' });
-    const empty = lib.count ? 'No matches.' : 'This library is empty.';
+    const empty = st.category === FAV && !st.filter ? NO_FAV : lib.count ? 'No matches.' : 'This library is empty.';
     this._pagedGrid(grid, items, (e) => this._textureCard(e), empty);
   }
 
@@ -539,7 +575,7 @@ export class LibraryPanel {
     const thumb = el('div', { class: 'gtx-thumb' + (can ? ' loading' : ' namecard') },
       el('span', { class: 'gtx-thumb-name' }, e.name), badge ? el('span', { class: 'gtx-badge' }, badge) : null);
     const card = el('div', { class: 'lib-card gtx-card', title: `${e.name}\n${e.category}${badge ? ' · ' + badge : ''}${e.alpha ? ' · alpha' : ''}\n${e.ytd || e.file || ''}${e.tags.length ? '\nTags: ' + e.tags.join(', ') : ''}` },
-      thumb, el('div', { class: 'lib-name' }, e.name), el('div', { class: 'lib-sub' }, e.category));
+      thumb, el('div', { class: 'lib-name' }, e.name), el('div', { class: 'lib-sub' }, e.category), this._star('texture', e.id, e.name));
     card._entry = e;
     card.removeAttribute('title');
     this._hoverZoom(card, {
@@ -560,6 +596,7 @@ export class LibraryPanel {
       { label: 'Apply (embed copy)', action: () => this.applyTexture(e, { embed: true }) },
       { label: 'Apply (reference vanilla, no copy)', disabled: !e.ytd, action: () => this.applyTexture(e, { embed: false }) },
       { separator: true },
+      { label: this._isFav('texture', e.id) ? 'Remove From Favorites' : 'Add to Favorites', action: () => this.toggleFav('texture', e.id, e.name) },
       { label: 'Copy Name', action: () => copy(e.name) },
       { label: 'Copy YTD Path', disabled: !e.ytd, action: () => copy(e.ytd) },
     ], e.name);
@@ -596,12 +633,11 @@ export class LibraryPanel {
     if (notes.length) r.append(el('div', { class: 'gtx-notices' }, ...notes));
     const grid = el('div', { class: 'lib-grid gtp-grid' });
     const update = () => {
-      const res = this.ext.search(lib.id, { text: st.filter, category: st.category, limit: Infinity });
-      this._pagedGrid(grid, res.items, (p) => this._propCard(p, lib), lib.count ? 'No matches.' : 'This library is empty.');
+      this._pagedGrid(grid, this._listFor(lib, 'prop', st), (p) => this._propCard(p, lib), st.category === FAV && !st.filter ? NO_FAV : lib.count ? 'No matches.' : 'This library is empty.');
     };
     const cats = this.ext.categories(lib.id);
-    if (st.category !== 'All' && !cats.some((c) => c.name === st.category)) st.category = 'All';
-    r.append(this._search(st, update, 'Search props…'), this._chips(cats, st, lib.count, update), grid,
+    if (st.category !== 'All' && st.category !== FAV && !cats.some((c) => c.name === st.category)) st.category = 'All';
+    r.append(this._search(st, update, 'Search props…'), this._chips(cats, st, lib.count, update, () => this._favCount(lib, 'prop')), grid,
       el('div', { class: 'vf-hint lib-foot' }, 'Click: place as a FiveM entity marker · drag onto a surface · Shift+click (or right-click → Import as Editable Mesh): bring in the real model with its textures'));
     update();
   }
@@ -613,7 +649,7 @@ export class LibraryPanel {
     const icon = el('div', { class: 'gtp-icon' + (canPrev ? ' loading' : '') }, '▣');
     const card = el('div', { class: 'lib-card gtp-card', draggable: 'true' },
       icon,
-      el('div', { class: 'gtp-text' }, el('div', { class: 'lib-name' }, p.name), el('div', { class: 'lib-sub' }, [p.category, size].filter(Boolean).join(' · '))));
+      el('div', { class: 'gtp-text' }, el('div', { class: 'lib-name' }, p.name), el('div', { class: 'lib-sub' }, [p.category, size].filter(Boolean).join(' · '))), this._star('prop', p.id, p.name));
     const info = () => `${p.name}\n${p.category}${size ? ' · ' + size : ''}${p.ytyp ? '\n' + p.ytyp : ''}${p.tags.length ? '\nTags: ' + p.tags.join(', ') : ''}${canPrev ? '' : '\n(link your GTA V folder and install converter 1.2+ to see the model)'}`;
     if (canPrev) {
       // render the real model when the card scrolls into view
@@ -644,6 +680,7 @@ export class LibraryPanel {
       this.ui._popup(e, [
         { label: 'Place Where Looking', action: () => this.placeProp(p) },
         { label: 'Import as Editable Mesh', sc: 'Shift+Click', disabled: !this.app.propPreviews?.available(), action: () => this.app.importGtaProp(p.name).catch((err) => this.app.toast(`Could not import ${p.name}: ${cleanError(err)}`, 'error', 7000)) },
+        { label: this._isFav('prop', p.id) ? 'Remove From Favorites' : 'Add to Favorites', action: () => this.toggleFav('prop', p.id, p.name) },
         { label: 'Copy Name', action: () => navigator.clipboard.writeText(p.name).then(() => this.app.toast('Copied ' + p.name)) },
       ], p.name);
     });

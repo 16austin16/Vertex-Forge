@@ -24,6 +24,8 @@ const DEFAULTS = {
   exportWeldDistance: 0.0001,
   exportFormat: 'obj',
   recentFiles: [],
+  favProps: [],             // library favorites: prop names
+  favTextures: [],          // and texture ids (ytd|name)
   autosaveMinutes: 2,       // crash-recovery copy of unsaved work (0 = off)
   lastSession: null,        // { file } opened or saved last
   libraryDir: null,          // asset library folder (default: Documents/Vertex Forge Library)

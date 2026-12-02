@@ -252,3 +252,10 @@ button[data-tip], .vf-btn[data-tip] { cursor: pointer; }
 .gtp-icon.failed { opacity: .45; }
 @keyframes gtpPulse { 50% { opacity: .45; } }
 .gtp-card .gtp-icon { width: 56px; height: 56px; font-size: 18px; }
+
+/* library favorites */
+.gtx-card, .gtp-card { position: relative; }
+.lib-star { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: #0008; color: #bbb; font-size: 14px; line-height: 22px; cursor: pointer; opacity: 0; z-index: 2; }
+.lib-card:hover .lib-star, .lib-star:focus-visible { opacity: .85; }
+.lib-star:hover { color: #ffd34d; opacity: 1 !important; }
+.lib-star.on { color: #ffd34d; opacity: 1; }
