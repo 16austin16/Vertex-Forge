@@ -66,23 +66,40 @@ export class Viewport {
   }
 
   _setupGrid() {
+    // The grid follows the camera (snapped to its major cells, so lines stay fixed in the world) and
+    // scales by powers of 10 with height, like Blender: it's always there, even at GTA map coordinates.
     this.grid = new THREE.Group();
     this.grid.name = '__grid__';
-    const minor = new THREE.GridHelper(200, 200, 0x3a3a3a, 0x353535);
+    this.gridMove = new THREE.Group();
+    const minor = new THREE.GridHelper(400, 400, 0x3a3a3a, 0x353535);
     minor.material.depthWrite = false;
-    const major = new THREE.GridHelper(200, 20, 0x4a4a4a, 0x474747);
+    const major = new THREE.GridHelper(400, 40, 0x4a4a4a, 0x474747);
     major.material.depthWrite = false;
+    this.gridMove.add(minor, major);
+    // world axes stay at the true origin (red = X, blue = Z), long enough to be seen from anywhere
+    const L = 100000;
     const axes = new THREE.LineSegments(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-100, 0, 0), new THREE.Vector3(100, 0, 0), new THREE.Vector3(0, 0, -100), new THREE.Vector3(0, 0, 100)]),
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-L, 0, 0), new THREE.Vector3(L, 0, 0), new THREE.Vector3(0, 0, -L), new THREE.Vector3(0, 0, L)]),
       new THREE.LineBasicMaterial({ vertexColors: true, depthWrite: false }),
     );
     axes.geometry.setAttribute('color', new THREE.Float32BufferAttribute([0.85, 0.25, 0.3, 0.85, 0.25, 0.3, 0.3, 0.5, 0.95, 0.3, 0.5, 0.95], 3));
     axes.position.y = 0.0005;
-    this.grid.add(minor, major, axes);
+    axes.frustumCulled = false;
+    this.grid.add(this.gridMove, axes);
     this.grid.renderOrder = -1;
     this.scene.add(this.grid);
     this.grid.visible = this.app.settings.get('showGrid');
     this.app.settings.on('change:showGrid', (v) => { this.grid.visible = v; this.requestRender(); });
+  }
+
+  /** Keep the grid under the camera; cell size 1 m near the ground, 10 m / 100 m … higher up. */
+  _updateGrid() {
+    const c = this.camera.position;
+    const h = Math.abs(c.y);
+    const scale = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, h / 25)))));
+    const step = 10 * scale; // major cell
+    this.gridMove.scale.setScalar(scale);
+    this.gridMove.position.set(Math.round(c.x / step) * step, 0, Math.round(c.z / step) * step);
   }
 
   _setupResize() {
@@ -114,6 +131,7 @@ export class Viewport {
   }
 
   render() {
+    this._updateGrid();
     this.fill.position.copy(this.camera.position);
     this.fill.target.position.copy(this.camera.position).add(this.fly.forward());
     this.app.events.emit('beforeRender');

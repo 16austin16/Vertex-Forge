@@ -525,10 +525,23 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
   async function installZip(zipPath) {
     const dest = path.dirname(defaultToolPath);
     await fs.promises.mkdir(dest, { recursive: true });
-    await new Promise((resolve, reject) => {
-      // Windows 10+ ships bsdtar, which reads zip files
-      execFile('tar', ['-xf', zipPath, '-C', dest], { windowsHide: true, timeout: 120000 }, (e, so, se) => (e ? reject(new ToolError('Could not unpack ' + zipPath + ': ' + (se || e.message), 'INSTALL_FAILED')) : resolve()));
+    // Use Windows' own bsdtar (reads zip) by full path: a GNU tar from Git/MSYS earlier on PATH treats "C:" as a host.
+    const sysTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    const unpack = (cmd, args) => new Promise((resolve, reject) => {
+      execFile(cmd, args, { windowsHide: true, timeout: 180000 }, (e, so, se) => (e ? reject(new Error(String(se || e.message).trim())) : resolve()));
     });
+    try {
+      if (!(await exists(sysTar))) throw new Error('no System32 tar.exe');
+      await unpack(sysTar, ['-xf', zipPath, '-C', dest]);
+    } catch (e1) {
+      try {
+        // fallback: PowerShell Expand-Archive (paths passed as arguments, not interpolated into the script)
+        await unpack('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+          'param($z,$d) Expand-Archive -LiteralPath $z -DestinationPath $d -Force', zipPath, dest]);
+      } catch (e2) {
+        throw new ToolError(`Could not unpack ${zipPath}: ${e1.message}; ${e2.message}`, 'INSTALL_FAILED');
+      }
+    }
     if (!(await nonEmptyFile(defaultToolPath))) throw new ToolError('The zip did not contain vf-gtatex.exe', 'INSTALL_FAILED');
     return { ok: true, toolPath: defaultToolPath, version: await version(defaultToolPath) };
   }
