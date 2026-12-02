@@ -15,6 +15,8 @@ import { registerCoreCommands } from './api/coreCommands.js';
 import { startRpc } from './api/rpc.js';
 import { UI } from './ui/UI.js';
 import { Extensions } from './core/Extensions.js';
+import { registerAnalysisCommands } from './core/analysis.js';
+import { AssetLibrary, registerLibraryCommands } from './library/AssetLibrary.js';
 
 export class App {
   constructor() {
@@ -40,6 +42,10 @@ export class App {
     this._wireEvents();
     this._wireKeys();
     registerCoreCommands(this);
+    registerAnalysisCommands(this);
+    this.library = new AssetLibrary(this);
+    registerLibraryCommands(this);
+    try { await this.library.init(); } catch (e) { console.error('[library]', e); }
     await this.extensions.loadBuiltins();
     this.ui.build();
     this.newScene(true);
@@ -337,6 +343,7 @@ export class App {
       if (k === 'KeyF' && !e.shiftKey) return run(() => this.frameSelection());
       if (k === 'Delete' || k === 'KeyX') return run(() => this.deleteSelected());
       if (k === 'Escape') return run(() => (this.mode === 'edit' ? (this.edit.selVerts.clear(), this.edit.selFaces.clear(), this.edit.rebuildOverlay()) : this.sm.deselectAll()));
+      if (k === 'KeyL' && !e.shiftKey && !e.altKey) return run(() => this.ui.library.toggle());
       if (k === 'KeyH') return run(() => { for (const o of this.sm.selection) o.visible = e.altKey ? true : !o.visible; if (e.altKey) this.sm.objects.forEach((o) => (o.visible = true)); this.events.emit('scene'); this.viewport.requestRender(); });
       if (k === 'KeyZ' && e.altKey) return run(() => { this.edit.xray = !this.edit.xray; this.edit.rebuildOverlay(); this.toast('X-ray ' + (this.edit.xray ? 'on' : 'off')); });
       if (k === 'Numpad7') return run(() => this.viewFrom('top'));

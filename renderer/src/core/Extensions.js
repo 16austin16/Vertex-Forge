@@ -49,7 +49,8 @@ export class Extensions {
   }
 
   filterExport(obj, opts) {
-    for (const ext of this.enabled()) if (ext.filterExport && ext.filterExport(this.app, obj, opts) === false) return false;
+    // ask every extension (enabled or not) so its helper objects never leak into generic exports
+    for (const ext of this.list) if (ext.filterExport && ext.filterExport(this.app, obj, opts) === false) return false;
     return true;
   }
 

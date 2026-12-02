@@ -1,7 +1,7 @@
 // Vertex Forge — Electron main process.
 // Responsibilities: window, native file dialogs / fs for the renderer, and the
 // local HTTP RPC bridge (127.0.0.1) that the MCP server uses to drive the app.
-const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -51,6 +51,22 @@ ipcMain.handle('fs:read', async (_e, filePath, encoding) => {
   return encoding === 'utf8' ? buf.toString('utf8') : buf.toString('base64');
 });
 ipcMain.handle('fs:exists', async (_e, filePath) => fs.existsSync(filePath));
+ipcMain.handle('fs:list', async (_e, dir, suffix) => {
+  try {
+    const names = await fs.promises.readdir(dir);
+    return names.filter((n) => !suffix || n.endsWith(suffix));
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+});
+ipcMain.handle('fs:delete', async (_e, filePath) => { await fs.promises.rm(filePath, { force: true }); return true; });
+ipcMain.handle('fs:mkdir', async (_e, dir) => { await fs.promises.mkdir(dir, { recursive: true }); return true; });
+ipcMain.handle('shell:open', async (_e, p) => shell.openPath(p));
+ipcMain.handle('dialog:folder', async (_e, opts) => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], ...(opts || {}) });
+  return r.canceled ? null : r.filePaths[0];
+});
 ipcMain.handle('app:info', async () => ({
   bridgePort: BRIDGE_PORT,
   userData: app.getPath('userData'),

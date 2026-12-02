@@ -266,6 +266,22 @@ command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply). up_axis 
   path: z.string().describe('Absolute file path'), up_axis: z.enum(['Y', 'Z']).optional(), scale: z.number().optional(),
 });
 command('save_project', 'Save the scene as a .vforge project (path optional if already saved).', { path: z.string().optional() });
+
+// ----- asset library (reusable meshes shared by every project)
+command('library_list', 'List assets in the mesh library (shared across projects): name, category, tags, tris, size.', {
+  search: z.string().optional().describe('Filter by name or tag'), category: z.string().optional(),
+});
+command('library_save', 'Save objects to the library as one reusable asset (stored relative to their bottom-centre, with a thumbnail).', {
+  objects: z.array(z.string()).min(1), name: z.string(), category: z.string().optional().describe('default "General"'),
+  tags: z.array(z.string()).optional(), overwrite: z.boolean().optional().describe('Replace an existing asset with the same name'),
+});
+command('library_insert', 'Insert a library asset into the scene. position = world point (Y-up) where its bottom-centre lands; default = where the camera aims.', {
+  asset: z.string().describe('Asset name or id'), position: Vec3('[x,y,z] world point (Y-up)').optional(),
+});
+command('library_delete', 'Delete an asset from the library folder.', { asset: z.string() });
+command('nudge_coplanar', 'Fix z-fighting: move the smaller face of each coplanar overlapping pair out along its normal.', {
+  object: z.string(), distance: z.number().optional().describe('metres, default 0.002'), against_scene: z.boolean().optional(),
+});
 command('open_project', 'Open a .vforge project file.', { path: z.string() }, { annotations: { destructiveHint: true } });
 command('new_scene', 'Clear the scene WITHOUT a save prompt. with_cube adds the default cube.', { with_cube: z.boolean().optional() },
   { annotations: { destructiveHint: true } });

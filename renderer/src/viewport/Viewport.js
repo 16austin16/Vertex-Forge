@@ -139,6 +139,43 @@ export class Viewport {
     return url;
   }
 
+  /** Square PNG thumbnail of just these objects, from a 3/4 angle. */
+  renderThumbnail(objects, size = 192) {
+    const box = new THREE.Box3();
+    objects.forEach((o) => box.expandByObject(o));
+    if (box.isEmpty()) return null;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 10000);
+    const dist = Math.max(sphere.radius, 0.05) / Math.sin(THREE.MathUtils.degToRad(35 / 2)) * 1.05;
+    cam.position.copy(sphere.center).add(new THREE.Vector3(1, 0.75, 1.2).normalize().multiplyScalar(dist));
+    cam.lookAt(sphere.center);
+    cam.updateMatrixWorld();
+    const keep = new Set(objects);
+    const hidden = [];
+    const hide = (o) => { if (o.visible) { o.visible = false; hidden.push(o); } };
+    this.app.sm.objects.forEach((o) => { if (!keep.has(o)) hide(o); });
+    objects.forEach((o) => o.children.forEach(hide)); // selection outlines, wireframes, edit overlays
+    [this.grid, this.gizmoHelper, this.overlays].forEach(hide);
+    const oldBg = this.scene.background;
+    this.scene.background = new THREE.Color(0x3a3a3c);
+    const oldSize = this.renderer.getSize(new THREE.Vector2());
+    const oldRatio = this.renderer.getPixelRatio();
+    this.fill.position.copy(cam.position);
+    this.fill.target.position.copy(sphere.center);
+    try {
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(size, size, false);
+      this.renderer.render(this.scene, cam);
+      return this.dom.toDataURL('image/png');
+    } finally {
+      this.scene.background = oldBg;
+      hidden.forEach((o) => (o.visible = true));
+      this.renderer.setPixelRatio(oldRatio);
+      this.renderer.setSize(oldSize.x, oldSize.y, false);
+      this.render();
+    }
+  }
+
   // ---------- picking ----------
   ndc(e) {
     const r = this.dom.getBoundingClientRect();

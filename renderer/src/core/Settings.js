@@ -19,6 +19,7 @@ const DEFAULTS = {
   exportWeldDistance: 0.0001,
   exportFormat: 'obj',
   recentFiles: [],
+  libraryDir: null,          // asset library folder (default: Documents/Vertex Forge Library)
 };
 
 export class Settings extends Events {

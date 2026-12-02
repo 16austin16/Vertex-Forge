@@ -38,6 +38,7 @@ export class ActionBar {
       null,
       ['Import', 'Ctrl+I', () => a.importDialog()],
       ['Export', 'Ctrl+E', () => ui.showExportDialog()],
+      ['Library', 'L', () => ui.library.toggle()],
       null,
       ['↶ Undo', 'Ctrl+Z', () => a.undo()],
       ['↷ Redo', 'Ctrl+Y', () => a.redo()],
@@ -107,7 +108,7 @@ export class ActionBar {
     }
     const sel = a.sm.selection.length;
     return [
-      { group: 'Add', items: [['+ Add ▾', 'right-click empty space', (ev) => ui._popup(ev, Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })))]] },
+      { group: 'Add', items: [['+ Add ▾', 'right-click empty space', (ev) => ui._popup(ev, Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })))], ['Library', 'L', () => ui.library.toggle()], ['Save to Library', '', () => ui.library.saveSelection(), !sel]] },
       { group: 'Select', items: [
         ['All', 'Ctrl+A', () => a.sm.selectAll()],
         ['None', 'Esc', () => a.sm.deselectAll(), !sel],

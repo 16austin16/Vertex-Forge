@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { el, vec3Input, numInput, row, section, btn } from './dom.js';
 import { EXPORT_FORMATS } from '../io/exporters.js';
 import { ActionBar } from './ActionBar.js';
+import { LibraryPanel } from './LibraryPanel.js';
 
 const ICONS = {
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l13 8-6 1.5L9 19z"/></svg>',
@@ -12,6 +13,7 @@ const ICONS = {
   cube: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 18l4-12 8 4-4 8z"/><circle cx="4" cy="18" r="1.6"/><circle cx="8" cy="6" r="1.6"/><circle cx="16" cy="10" r="1.6"/><circle cx="12" cy="18" r="1.6"/></svg>',
   frame: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/></svg>',
+  library: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M16.5 13.5v6M13.5 16.5h6"/></svg>',
   export: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M4 15v5h16v-5"/></svg>',
   help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7v.5M12 17.5v.1"/></svg>',
 };
@@ -35,6 +37,9 @@ export class UI {
     this._wire();
     this.updateStatus();
     this.actionBar.build();
+    this.library = new LibraryPanel(this.app, this);
+    this.library.build();
+    this.app.events.on('selection', () => this.library.syncSaveButton());
     document.getElementById('vp-nav-hint').textContent = 'WASD fly · hold Wheel/Right-mouse to look · right-click = menu · F1 help';
   }
 
@@ -82,6 +87,9 @@ export class UI {
         { separator: true },
         { label: 'Import…', sc: 'Ctrl+I', action: () => a.importDialog() },
         { label: 'Export (triangulated + optimised)…', sc: 'Ctrl+E', action: () => this.showExportDialog() },
+        { separator: true },
+        { label: 'Asset Library', sc: 'L', action: () => this.library.toggle() },
+        { label: 'Save Selection to Library…', action: () => this.library.saveSelection() },
         { separator: true },
         { label: 'Settings…', action: () => this.showSettings() },
       ] },
@@ -202,6 +210,10 @@ export class UI {
     const ed = el('div', { class: 'tb', title: 'Edit mode (Tab)', 'data-mode': 'edit', html: ICONS.edit });
     ed.addEventListener('click', () => a.setMode(a.mode === 'edit' ? 'object' : 'edit'));
     tb.append(ed);
+    const lb = el('div', { class: 'tb', title: 'Asset library (L)', html: ICONS.library });
+    lb.addEventListener('click', () => this.library.toggle());
+    tb.append(lb);
+    a.events.on('library', (open) => lb.classList.toggle('active', open));
     const fr = el('div', { class: 'tb', title: 'Frame selected (F)', html: ICONS.frame });
     fr.addEventListener('click', () => a.frameSelection());
     tb.append(fr);
@@ -312,6 +324,7 @@ export class UI {
           { separator: true },
           { label: 'Frame Selected', sc: 'F', action: () => a.frameSelection() },
           { label: 'Hide', sc: 'H', action: () => { sel.forEach((s) => (s.visible = false)); a.sm.deselectAll(); a.events.emit('scene'); a.viewport.requestRender(); } },
+          { label: 'Save to Library…', action: () => this.library.saveSelection() },
           { label: 'Export Selected…', action: () => this.showExportDialog() },
           { separator: true },
           { label: 'Delete', sc: 'X', action: () => a.deleteSelected() },
@@ -320,6 +333,8 @@ export class UI {
         title = 'Scene';
         items = [
           { label: 'Add', submenu: Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })) },
+          { label: 'Insert From Library', submenu: a.library.items.length ? a.library.items.slice(0, 40).map((it) => ({ label: it.name + '  (' + (it.category || 'General') + ')', action: () => a.library.insert(it.id) })) : [{ label: 'Library is empty', disabled: true }] },
+          { label: 'Open Library', sc: 'L', action: () => this.library.toggle(true) },
           { label: 'Select All', sc: 'Ctrl+A', action: () => a.sm.selectAll() },
           { label: 'Show All Hidden', sc: 'Alt+H', action: () => { a.sm.objects.forEach((s) => (s.visible = true)); a.events.emit('scene'); a.viewport.requestRender(); } },
           { label: 'Frame All', sc: 'F', action: () => a.frameSelection() },
@@ -754,6 +769,7 @@ export class UI {
     K('Ctrl+J', 'Join selected into active');
     K('H | Alt+H', 'Hide / show all');
     K('Tab', 'Toggle Edit mode');
+    K('L', 'Open / close the asset library (click or drag an asset to place it)');
     H('Edit mode');
     K('1 | 2 | 3', 'Vertex / edge / face select');
     K('E', 'Extrude (move mouse, click to confirm)');
