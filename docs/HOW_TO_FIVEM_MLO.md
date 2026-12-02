@@ -75,6 +75,7 @@ Use whatever modelling tools suit you. These are the quickest:
 - **Grab** (`G`): the selection follows the mouse until you click. `X`, `Y` or `Z` locks an axis, `Shift` + the key locks the other two, and typing a number sets the distance. `Esc` or right-click cancels.
 - **Auto-merge** (above the viewport, Edit mode): vertices you move or extrude onto another vertex or edge are joined to it. **Weld** / **Merge by Distance** does the same afterwards.
 - **Snapping** (🧲 above the viewport, or `Shift+Tab`): while you move something with the gizmo, its closest corner jumps to the vertex, edge, midpoint or face under the mouse. Choose what to snap to in the list. Hold `Ctrl` to flip it for one move. With one axis locked, the move lines up with the whole edge under the mouse; turn on **Each** (Edit mode) to line up every selected vertex by itself.
+- **Select Similar** (`Shift+G` in Edit mode): pick one wall-top edge, choose **Same Height (Y)**, then `E`, `Y` and a number to raise every wall top together.
 - **Loop Cut** (`Ctrl+R` in Edit mode): point at an edge, click, slide the new line, click again. 🧲 Snap lines it up with other geometry; typing a number sets the distance. Needs four-sided faces; use the Knife on triangles.
 - **Knife** (`K` in Edit mode): drag a line across the view to slice every visible face under it. Select faces first to slice only those.
 - **Add → Cube**, then scale it, for floors, ceilings and roof slabs. In Edit mode (`Tab`), **Extrude** (`E`), **Inset** (`I`) and **Merge faces** (right-click) shape them further.

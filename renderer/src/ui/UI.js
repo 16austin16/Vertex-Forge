@@ -165,6 +165,7 @@ export class UI {
         { separator: true },
         { label: 'Flip Normals', action: () => this._inEdit(() => a.edit.flip()) },
         { label: 'Recalculate Normals Outside', sc: 'Shift+N', action: () => this._inEdit(() => a.edit.recalcNormals()) },
+        { label: 'Select Similar', submenu: a.edit.similarItems().map((x) => (x.separator ? x : { ...x, action: () => this._inEdit(x.action) })) },
         { label: 'Select Linked', sc: 'Ctrl+L', action: () => this._inEdit(() => a.edit.selectLinked()) },
         { separator: true },
         { label: 'Check Mesh (problems)…', action: () => this.showCheckMesh() },
@@ -348,6 +349,7 @@ export class UI {
       if (nV) {
         items.push(
           { separator: true },
+          { label: 'Select Similar', submenu: e.similarItems() },
           { label: 'Select Linked', sc: 'Ctrl+L', action: () => e.selectLinked() },
           nF ? { label: 'Select Faces Facing Same Way', action: () => e.selectFacing(5) } : null,
           { label: 'Deselect All', sc: 'Esc', action: () => { e.selVerts.clear(); e.selFaces.clear(); e.rebuildOverlay(); a.events.emit('editSelection'); } },
@@ -1157,6 +1159,7 @@ export class UI {
     K('G', 'Grab: move the selection with the mouse (X / Y / Z lock an axis, Shift+axis locks a plane, type a distance, click = confirm, Esc = cancel)');
     K('E', 'Extrude faces, or an edge into a new face (move mouse, click to confirm)');
     K('Shift+Tab', 'Snapping on / off (grid, vertex, edge, midpoint, face); hold Ctrl to flip it while moving');
+    K('Shift+G', 'Select similar: same height, same X / Z, same plane, facing the same way, open edges');
     K('Ctrl+R', 'Loop cut: add a line across a run of four-sided faces, then slide it (snaps; type a distance)');
     K('K', 'Knife: drag a line to slice the faces under it (selected faces only, if any are selected)');
     K('I', 'Inset faces');

@@ -80,6 +80,7 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | `1` `2` `3` | Vertex / edge / face (Edit mode) |
 | `E` `I` `Shift+F` `M` | Extrude faces or edges / inset / fill / merge vertices |
 | Union / Subtract / Intersect buttons | Combine 2+ selected solids; Subtract cuts the others out of the last one selected |
+| `Shift+G` | Select similar: same height, plane, facing, open edges |
 | `Ctrl+R` | Loop cut: add a line across a run of four-sided faces and slide it (snaps) |
 | `K` | Knife: drag a line to slice faces (`Shift` cuts through hidden faces, `Ctrl` snaps the angle) |
 | `Alt+M` `Ctrl+T` `P` | Merge faces / triangulate / separate to new object |

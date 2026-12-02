@@ -86,6 +86,7 @@ export class ActionBar {
           ['All', 'Ctrl+A', () => e.selectAll()],
           ['None', 'Esc', () => { e.selVerts.clear(); e.selFaces.clear(); e.rebuildOverlay(); a.events.emit('editSelection'); }, !nV],
           ['Linked', 'Ctrl+L', () => e.selectLinked(), !nV],
+          ['Similar ▾', 'Shift+G', (ev) => ui._popup(ev, e.similarItems(), 'Select similar')],
           ['X-ray', 'Alt+Z', () => { e.xray = !e.xray; e.rebuildOverlay(); this.render(); }, false, e.xray],
         ] },
         { group: 'Faces', items: [

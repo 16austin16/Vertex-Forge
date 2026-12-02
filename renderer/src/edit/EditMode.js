@@ -40,6 +40,7 @@ export class EditMode {
   }
 
   setSelectMode(m) {
+    if (m === 'face') this._openOnly = false;
     if (m === this.selectMode) return;
     // convert selection
     if (m === 'face') this.selFaces = this.selectedFaceSet();
@@ -295,6 +296,7 @@ export class EditMode {
   }
 
   _applySel(set, items, mode, group = false) {
+    this._openOnly = false;
     const before = set.size;
     if (mode === 'replace') { set.clear(); items.forEach((i) => set.add(i)); return true; }
     if (mode === 'add') { items.forEach((i) => set.add(i)); return set.size !== before; }
@@ -309,6 +311,7 @@ export class EditMode {
   }
 
   selectAll() {
+    this._openOnly = false;
     if (this.selectMode === 'face') {
       if (this.selFaces.size === this.mesh.faces.length) this.selFaces.clear();
       else this.mesh.faces.forEach((_, i) => this.selFaces.add(i));
@@ -318,6 +321,75 @@ export class EditMode {
     }
     this.rebuildOverlay();
     this.app.events.emit('editSelection');
+  }
+
+  /** Edges used by exactly one face: [[a,b],...]. */
+  openEdges() {
+    const c = new Map();
+    for (const f of this.mesh.faces) f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = a < b ? a + '_' + b : b + '_' + a; c.set(k, (c.get(k) || 0) + 1); });
+    return [...c].filter(([, n]) => n === 1).map(([k]) => k.split('_').map(Number));
+  }
+
+  /**
+   * Select everything like the selection.
+   * kind: 'y' | 'x' | 'z' = level with it on that world axis (vertices / edges), 'plane' = faces on the same plane,
+   * 'facing' = faces facing the same way, 'open' = every open edge. From open edges, only open edges are added.
+   */
+  selectSimilar(kind, tol = 0.001) {
+    const m = this.mesh, done = (n, what) => {
+      this.rebuildOverlay();
+      this.app.events.emit('editSelection');
+      this.app.toast(n ? `Selected ${n} ${what}` : `No ${what} found`, n ? 'ok' : 'warn');
+      return n;
+    };
+    this.obj.updateMatrixWorld();
+    const W = m.positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(this.obj.matrixWorld));
+    if (kind === 'open') {
+      const open = this.openEdges();
+      if (this.selectMode !== 'edge') this.setSelectMode('edge');
+      this.selVerts = new Set(open.flat());
+      this._openOnly = true;
+      return done(open.length, 'open edges');
+    }
+    if (kind === 'plane' || kind === 'facing') {
+      const fs = [...this.selectedFaceSet()];
+      if (!fs.length) { this.app.toast('Select a face first', 'warn'); return 0; }
+      const nm = new THREE.Matrix3().getNormalMatrix(this.obj.matrixWorld), N = (fi) => m.faceNormal(fi, new THREE.Vector3()).applyMatrix3(nm).normalize();
+      const planes = fs.map((fi) => { const n = N(fi); return { n, d: n.dot(W[m.faces[fi][0]]) }; });
+      const out = new Set();
+      m.faces.forEach((f, fi) => {
+        const n = N(fi);
+        if (planes.some((p) => n.dot(p.n) > 0.9998 && (kind === 'facing' || f.every((v) => Math.abs(p.n.dot(W[v]) - p.d) <= tol)))) out.add(fi);
+      });
+      if (this.selectMode !== 'face') this.setSelectMode('face');
+      this.selFaces = out;
+      return done(out.size, 'faces');
+    }
+    const vs = this.selectedVertSet();
+    if (!vs.size) { this.app.toast('Select a vertex or an edge first', 'warn'); return 0; }
+    const levels = [...new Set([...vs].map((v) => W[v][kind]))];
+    const level = (v) => levels.some((l) => Math.abs(W[v][kind] - l) <= tol);
+    if (this.selectMode === 'vertex') {
+      this.selVerts = new Set(W.map((_, v) => v).filter(level));
+      return done(this.selVerts.size, 'vertices');
+    }
+    // edges: both ends on the same level
+    const flat = ([a, b]) => Math.abs(W[a][kind] - W[b][kind]) <= tol && level(a);
+    const key = ([a, b]) => (a < b ? a + '_' + b : b + '_' + a);
+    const open = this.openEdges(), openKeys = new Set(open.map(key));
+    const picked = this.selectedEdges();
+    const onlyOpen = this.selectMode === 'edge' && picked.length > 0 && picked.every((e) => openKeys.has(key(e)));
+    const list = (onlyOpen ? open : m.edges()).filter(flat);
+    if (this.selectMode !== 'edge') this.setSelectMode('edge');
+    this.selVerts = new Set(list.flat());
+    this._openOnly = onlyOpen;
+    return done(list.length, `${onlyOpen ? 'open ' : ''}edges`);
+  }
+
+  /** Menu of selectSimilar choices. */
+  similarItems() {
+    const it = (label, kind) => ({ label, action: () => this.selectSimilar(kind) });
+    return [it('Same Height (Y)', 'y'), it('Same X', 'x'), it('Same Z', 'z'), { separator: true }, it('Faces on the Same Plane', 'plane'), it('Faces Facing the Same Way', 'facing'), { separator: true }, it('All Open Edges', 'open')];
   }
 
   selectLinked() {
@@ -358,7 +430,7 @@ export class EditMode {
   }
 
   extrude(distance = null) {
-    const fs = this.selectedFaceSet();
+    const fs = this._openOnly ? new Set() : this.selectedFaceSet(); // open edges picked by Select Similar stay edges
     if (!fs.size) { this.extrudeEdges(); return; }
     const res = this.mesh.extrudeFaces(fs);
     if (this.selectMode === 'face') this.selFaces = fs; else this.selVerts = res.verts;
@@ -373,7 +445,8 @@ export class EditMode {
 
   /** Pull selected edges out into new faces; the mouse moves the new edge. */
   extrudeEdges() {
-    const edges = this.selectedEdges();
+    let edges = this.selectedEdges();
+    if (this._openOnly) { const open = new Set(this.openEdges().map(([a, b]) => (a < b ? a + '_' + b : b + '_' + a))); edges = edges.filter(([a, b]) => open.has(a < b ? a + '_' + b : b + '_' + a)); }
     if (!edges.length) { this.app.toast('Select an edge (or faces) to extrude', 'warn'); return; }
     const before = this.mesh.clone(), selV = new Set(this.selVerts);
     const r = this.mesh.extrudeEdges(edges);
