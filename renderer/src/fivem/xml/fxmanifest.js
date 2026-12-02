@@ -1,7 +1,8 @@
 // fxmanifest.lua for a FiveM map resource.
 //
-// `this_is_a_map 'yes'` makes FiveM load the resource's ymaps/ytyps as map data; any .ytyp also needs a
-// `data_file 'DLC_ITYP_REQUEST'` entry so its archetypes are registered before the ymaps stream in.
+// `this_is_a_map 'yes'` makes FiveM load the resource's ymaps/ytyps as map data. Prop ytyps of plain maps
+// get a `data_file 'DLC_ITYP_REQUEST'` entry. NEVER request an MLO/interior ytyp that way: it must load
+// through _manifest.ymf, and force-loading it crashed the game in testing (GTA5_b3889.exe+93AFD7).
 // (_manifest.ymf in stream/ is picked up automatically; it needs no data_file line.)
 
 const luaStr = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;

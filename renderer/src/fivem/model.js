@@ -162,6 +162,7 @@ export function setSceneData(app, patch) {
   if (patch.ymapName != null) d.ymapName = String(patch.ymapName);
   if (patch.originGta != null) d.originGta = patch.originGta.slice(0, 3).map(Number);
   if (patch.itypDeps != null) d.itypDeps = [...patch.itypDeps].map(String);
+  if (patch.mloRotation != null) d.mloRotation = patch.mloRotation.slice(0, 4).map(Number); // [w,x,y,z] GTA, raw in CMloInstanceDef
   return d;
 }
 

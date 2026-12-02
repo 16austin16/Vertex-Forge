@@ -141,7 +141,7 @@
    <textureDictionary />
    <clipDictionary />
    <drawableDictionary />
-   <physicsDictionary />
+   <physicsDictionary>qzx_milo_</physicsDictionary>
    <assetType>ASSET_TYPE_ASSETLESS</assetType>
    <assetName />
    <extensions />

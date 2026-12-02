@@ -350,14 +350,16 @@ export function registerFivemCommands(app) {
 
   R({
     name: 'fivem_set_scene',
-    description: 'Scene settings: prefix (resource prefix, lowercase), mlo_name, origin [x,y,z] GTA (MLO origin; drawables export relative to it), origin_from: "rooms" (centre-bottom of all rooms), ymap_name, ityp_deps.',
-    params: { prefix: 'string?', mlo_name: 'string?', origin: '[x,y,z]?', origin_from: "'rooms'?", ymap_name: 'string?', ityp_deps: 'string[]?' },
+    description: 'Scene settings: prefix (resource prefix, lowercase), mlo_name, origin [x,y,z] GTA (MLO origin; drawables export relative to it), origin_from: "rooms" (centre-bottom of all rooms), ymap_name, ityp_deps (vanilla prop ytyps), heading (deg) or quaternion_wxyz for the MLO instance rotation (the interior is exported as modelled and rotated in game).',
+    params: { prefix: 'string?', mlo_name: 'string?', origin: '[x,y,z]?', origin_from: "'rooms'?", ymap_name: 'string?', ityp_deps: 'string[]?', heading: 'number? deg', quaternion_wxyz: '[w,x,y,z]?' },
     run: (a, p) => {
       const patch = {};
       if (p.prefix != null) patch.prefix = p.prefix;
       if (p.mlo_name != null) patch.mloName = p.mlo_name;
       if (p.ymap_name != null) patch.ymapName = p.ymap_name;
-      if (p.ityp_deps != null) patch.itypDeps = list(p.ityp_deps);
+      if (p.ityp_deps != null) patch.itypDeps = (typeof p.ityp_deps === 'string' ? p.ityp_deps.split(',') : list(p.ityp_deps)).map((x) => String(x).trim()).filter(Boolean);
+      if (p.quaternion_wxyz) patch.mloRotation = p.quaternion_wxyz.map(Number);
+      else if (p.heading != null) patch.mloRotation = headingToQuat(+p.heading);
       if (p.origin) patch.originGta = vec3(p.origin, 'origin');
       else if (p.origin_from === 'rooms') {
         const R = a.sm.objects.filter((o) => fivemType(o) === 'room');

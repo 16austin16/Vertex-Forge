@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <BoundsFile>
  <Bounds type="Composite">
-  <BoxMin x="94.96" y="194.96" z="29.96" />
-  <BoxMax x="105.04" y="205.04" z="33.04" />
-  <BoxCenter x="100" y="200" z="31.5" />
-  <SphereCenter x="100" y="200" z="31.5" />
+  <BoxMin x="-5.04" y="-5.04" z="-0.04" />
+  <BoxMax x="5.04" y="5.04" z="3.04" />
+  <BoxCenter x="0" y="0" z="1.5" />
+  <SphereCenter x="0" y="0" z="1.5" />
   <SphereRadius value="7.268416" />
   <Margin value="0" />
   <Volume value="1" />
@@ -19,10 +19,10 @@
   <UnkType value="1" />
   <Children>
    <Item type="GeometryBVH">
-    <BoxMin x="94.96" y="194.96" z="29.96" />
-    <BoxMax x="105.04" y="205.04" z="33.04" />
-    <BoxCenter x="100" y="200" z="31.5" />
-    <SphereCenter x="100" y="200" z="31.5" />
+    <BoxMin x="-5.04" y="-5.04" z="-0.04" />
+    <BoxMax x="5.04" y="5.04" z="3.04" />
+    <BoxCenter x="0" y="0" z="1.5" />
+    <SphereCenter x="0" y="0" z="1.5" />
     <SphereRadius value="7.268416" />
     <Margin value="0.04" />
     <Volume value="1" />
@@ -43,7 +43,7 @@
     </CompositeTransform>
     <CompositeFlags1>MAP_WEAPON, MAP_DYNAMIC, MAP_ANIMAL, MAP_COVER, MAP_VEHICLE</CompositeFlags1>
     <CompositeFlags2>VEHICLE_NOT_BVH, VEHICLE_BVH, PED, RAGDOLL, ANIMAL, ANIMAL_RAGDOLL, OBJECT, PLANT, PROJECTILE, EXPLOSION, FORKLIFT_FORKS, TEST_WEAPON, TEST_CAMERA, TEST_AI, TEST_SCRIPT, TEST_VEHICLE_WHEEL, GLASS</CompositeFlags2>
-    <GeometryCenter x="100" y="200" z="31.5" />
+    <GeometryCenter x="0" y="0" z="1.5" />
     <UnkFloat1 value="0" />
     <UnkFloat2 value="0.0025" />
     <Materials>

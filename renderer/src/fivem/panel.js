@@ -195,6 +195,8 @@ function sceneSection(app) {
   s.append(tippedRow("Name of the .ymap that places the interior in the world. Convention: same as the MLO name.", 'Ymap name', input(d.ymapName, (v) => set({ ymap_name: v.trim() }))));
   s.append(tippedRow("World position (GTA X, Y, Z) of the MLO origin. All interior geometry and collision is exported relative to this point, and the ymap places the MLO here.", 'Origin (GTA)', vecInput(d.originGta, (v) => set({ origin: v }))));
   s.append(btns(tipped("Sets the MLO origin to the centre-bottom of all rooms. Use this once the rooms are built, before exporting.", btn('Origin from rooms', () => set({ origin_from: 'rooms' })))));
+  const qh = Array.isArray(d.mloRotation) ? quatToHeadingLocal(d.mloRotation) : 0;
+  s.append(tippedRow('Heading (°)', 'Rotation of the whole interior in the world (MLO instance heading, degrees about Z). The interior is exported as modelled and turned by this amount in game; entities and collision rotate with it.', input(+qh.toFixed(2), (v) => set({ heading: +v || 0 }), 'number', { step: 15 })));
   s.append(tippedRow("Comma-separated vanilla .ytyp names your props come from (e.g. v_int_1). Written into _manifest.ymf so the game loads them before your interior.", 'ityp deps', input(d.itypDeps.join(', '), (v) => set({ ityp_deps: v.split(',').map((x) => x.trim()).filter(Boolean) }))));
   return s;
 }
@@ -353,3 +355,5 @@ export async function exportDialog(app) {
 /** Hover description (styled tooltip, see UI.js data-tip). */
 function tipped(text, node) { node.dataset.tip = text; return node; }
 function tippedRow(text, label, ...controls) { const r = row(label, ...controls); r.dataset.tip = text; return r; }
+
+function quatToHeadingLocal(q) { return (2 * Math.atan2(q[3], q[0]) * 180) / Math.PI; }

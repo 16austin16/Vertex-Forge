@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CPackFileMetaData>
- <MapDataGroups />
- <HDTxdBindingArray />
- <imapDependencies />
- <imapDependencies_2>
+ <MapDataGroups itemType="CMapDataGroup" />
+ <HDTxdBindingArray itemType="CHDTxdAssetBinding" />
+ <imapDependencies itemType="CImapDependency" />
+ <imapDependencies_2 itemType="CImapDependencies">
   <Item>
    <imapName>qzx_milo_</imapName>
    <manifestFlags>INTERIOR_DATA</manifestFlags>
@@ -12,12 +12,18 @@
    </itypDepArray>
   </Item>
  </imapDependencies_2>
- <itypDependencies_2 />
- <Interiors>
+ <itypDependencies_2 itemType="CItypDependencies">
+  <Item>
+   <itypName>qzx</itypName>
+   <manifestFlags>INTERIOR_DATA</manifestFlags>
+   <itypDepArray />
+  </Item>
+ </itypDependencies_2>
+ <Interiors itemType="CInteriorBoundsFiles">
   <Item>
    <Name>qzx_milo_</Name>
    <Bounds>
-    <Item>qzx_col</Item>
+    <Item>qzx_milo_</Item>
    </Bounds>
   </Item>
  </Interiors>

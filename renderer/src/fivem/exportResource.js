@@ -119,7 +119,7 @@ export async function collectFiveMResource(app, opts = {}) {
     vanillaTextureNames: null,   // Set|Array of vanilla texture names (exact clash check)
     isVanillaTextureName: null,  // (name) => boolean
     solidColourTextures: true,   // untextured materials get an 8×8 PNG of their colour
-    collisionSpace: 'world',     // 'world' | 'local'
+    collisionSpace: null,        // null = 'local' for MLOs (moves/rotates with the instance), 'world' for plain maps
     mloEntityRotations: 'inverted', // 'inverted' (CodeWalker/Sollumz) | 'raw' (wishlist)
     writeYmf: null,              // null = only for MLOs
     skipHidden: false,
@@ -139,13 +139,17 @@ export async function collectFiveMResource(app, opts = {}) {
   const originApp = gtaToApp(originGta);
   const mloName = sanitizeName(sd.mloName || `${prefix}_milo_`);
   const ytypName = sanitizeName(o.ytypName || prefix);
-  const colName = sanitizeName(o.collisionName || `${prefix}_col`);
 
   const objs = app.sm.objects.filter((ob) => !(o.skipHidden && !ob.visible));
   const byType = (t) => objs.filter((ob) => typeOf(ob) === t);
   const rooms = byType('room');
   const portals = byType('portal');
   const isMlo = rooms.length > 0 || portals.length > 0;
+  // MLO collision lives in the archetype's physics dictionary: local space, named like the MLO archetype
+  const colSpace = o.collisionSpace || (isMlo ? 'local' : 'world');
+  const colName = sanitizeName(o.collisionName || (isMlo ? mloName : `${prefix}_col`));
+  // MLO instance rotation (scene setting), written raw in CMloInstanceDef
+  const mloRotation = Array.isArray(sd.mloRotation) && sd.mloRotation.length === 4 ? sd.mloRotation.map(Number) : [1, 0, 0, 0];
   let ymapName = sanitizeName(sd.ymapName || `${prefix}_milo_`);
   if (!isMlo && ymapName === `${prefix}_milo_`) ymapName = `${prefix}_map`;
 
@@ -274,7 +278,9 @@ export async function collectFiveMResource(app, opts = {}) {
   const prepMesh = async (ob, ydrName, state) => {
     const f = getF(ob);
     const room = isMlo ? roomOf(f.room, null) : 0;
-    const defaultColour0 = isMlo && room > 0 ? o.interiorColour0 : o.exteriorColour0;
+    // inside an MLO everything gets the interior ambient (0,140,0) unless it is explicitly placed in limbo/exterior
+    const explicitlyOutside = f.room && isExterior(f.room);
+    const defaultColour0 = isMlo && (room > 0 || !explicitlyOutside) ? o.interiorColour0 : o.exteriorColour0;
     const em = buildExportMesh(ob, { ...meshOpts, defaultColour0 });
     const mats = Array.isArray(em.mats) && em.mats.length ? em.mats : [em.mat || {}];
     const groups = Array.isArray(em.groups) && em.groups.length ? em.groups : [{ mat: 0, start: 0, count: em.indices.length }];
@@ -350,7 +356,7 @@ export async function collectFiveMResource(app, opts = {}) {
   const colObjs = byType('collision');
   let collisionInfo = null;
   if (colObjs.length) {
-    const offset = o.collisionSpace === 'local' ? [0, 0, 0] : originGta;
+    const offset = colSpace === 'local' ? [0, 0, 0] : originGta;
     const meshes = colObjs.map((c) => {
       const m = collisionMeshFor(c, originGta, offset);
       m.roomId = isMlo ? roomOf(getF(c).room, null) : 0;
@@ -360,8 +366,8 @@ export async function collectFiveMResource(app, opts = {}) {
     const ybn = buildYbn({ name: colName, meshes });
     warnings.push(...ybn.warnings);
     add(`stream/${colName}.ybn.xml`, ybn.xml);
-    collisionInfo = { name: colName, children: ybn.childCount, triangles: ybn.triCount, space: o.collisionSpace };
-    if (o.collisionSpace !== 'local') notes.push(`Collision ${colName}.ybn is in GTA world space (MLO origin ${originGta.join(', ')} added); static .ybn files are not transformed by any entity.`);
+    collisionInfo = { name: colName, children: ybn.childCount, triangles: ybn.triCount, space: colSpace };
+    if (colSpace !== 'local') notes.push(`Collision ${colName}.ybn is in GTA world space (MLO origin ${originGta.join(', ')} added); static .ybn files are not transformed by any entity.`);
   } else {
     warnings.push('no collision objects: players and vehicles will fall through / walk through the geometry');
   }
@@ -427,6 +433,7 @@ export async function collectFiveMResource(app, opts = {}) {
     }
     const mlo = {
       name: mloName, lodDist: o.mloLodDist ?? 300, flags: 0, mloFlags: 0,
+      physicsDictionary: collisionInfo && colSpace === 'local' ? colName : '',
       rooms: roomDefs.map(({ obj, ...r }) => r), portals: portalDefs, entities: mloEntities, entitySets: [],
       invertEntityRotations: o.mloEntityRotations !== 'raw',
     };
@@ -438,7 +445,7 @@ export async function collectFiveMResource(app, opts = {}) {
     const mb = mloBounds(mloEntities);
     ymapRes = buildYmap({
       name: ymapName, entities: [],
-      mloInstance: { archetypeName: mloName, position: originGta, rotation: [1, 0, 0, 0], lodDist: o.mloInstanceLodDist ?? 300,
+      mloInstance: { archetypeName: mloName, position: originGta, rotation: mloRotation, lodDist: o.mloInstanceLodDist ?? 300,
         numExitPortals: ytypRes.stats.exitPortals, flags: o.mloInstanceFlags ?? 1572872, bbMin: mb?.min, bbMax: mb?.max },
     });
     add(`stream/${ymapName}.ymap.xml`, ymapRes.xml);
@@ -457,12 +464,15 @@ export async function collectFiveMResource(app, opts = {}) {
   const writeYmf = o.writeYmf ?? isMlo;
   if (writeYmf) {
     add('stream/_manifest.ymf.pso.xml', buildYmfXml({
-      imapDependencies: [{ imapName: ymapName, manifestFlags: isMlo ? 'INTERIOR_DATA' : '', itypDepArray: [ytypName, ...(sd.itypDeps || []).map(sanitizeName)] }],
+      // ymap -> interior ytyp; interior ytyp -> vanilla prop ytyps; interior -> its collision
+      imapDependencies: [{ imapName: ymapName, manifestFlags: isMlo ? 'INTERIOR_DATA' : '', itypDepArray: [ytypName] }],
+      itypDependencies: [{ itypName: ytypName, manifestFlags: isMlo ? 'INTERIOR_DATA' : '', itypDepArray: cleanDeps(sd.itypDeps).filter((d) => d !== ytypName) }],
       interiors: isMlo ? [{ name: mloName, bounds: collisionInfo ? [colName] : [] }] : [],
     }));
   }
 
-  add('fxmanifest.lua', buildFxmanifest({ description: `${prefix} ${isMlo ? 'MLO' : 'map'} (Vertex Forge export)`, ytyps: [ytypName] }));
+  // Interior ytyps must load only via _manifest.ymf: force-loading one with DLC_ITYP_REQUEST crashes the game.
+  add('fxmanifest.lua', buildFxmanifest({ description: `${prefix} ${isMlo ? 'MLO' : 'map'} (Vertex Forge export)`, ytyps: isMlo ? [] : [ytypName] }));
 
   const report = {
     mode: isMlo ? 'mlo' : 'map',
@@ -635,6 +645,14 @@ function makeTextureManager({ o, prefix, warnings, notes }) {
   };
 }
 
+/** ityp dependency names: accepts arrays, comma lists or JSON strings; drops empties. */
+function cleanDeps(v) {
+  let list = v;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { list = list.split(','); } }
+  if (!Array.isArray(list)) list = list ? [list] : [];
+  return [...new Set(list.flatMap((x) => String(x).split(',')).map((x) => sanitizeName(x.trim().replace(/\.ytyp$/i, ''))).filter(Boolean))];
+}
+
 function mloBounds(entities) {
   const b = entities.filter((e) => e.bbMin && e.bbMax);
   if (!b.length) return null;
@@ -721,7 +739,7 @@ function buildReadme(r, files) {
  * @param {(q:{ytd:string,name:string})=>Promise<Uint8Array|null>} [options.getGameTextureDDS]  original DDS for mat.gta.embed
  * @param {(bytes:Uint8Array, mime:string)=>Promise<{rgba,width,height}|null>} [options.imageDecoder]  extra image decoder
  * @param {Set<string>|string[]} [options.vanillaTextureNames]  exact vanilla-name clash check
- * @param {'world'|'local'} [options.collisionSpace='world']
+ * @param {'world'|'local'|null} [options.collisionSpace=null]  null: 'local' for MLOs, 'world' for maps
  * @param {'inverted'|'raw'} [options.mloEntityRotations='inverted']
  * @param {boolean|null} [options.writeYmf=null]  null = only for MLOs
  * @param {string} [options.ytypName]  default = prefix

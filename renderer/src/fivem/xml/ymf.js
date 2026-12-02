@@ -12,40 +12,43 @@ import { XmlWriter } from './xmlUtil.js';
 
 /**
  * @param {Object} p
- * @param {Array<{imapName:string, itypDepArray:string[], manifestFlags?:string}>} p.imapDependencies
+ * @param {Array<{imapName:string, itypDepArray:string[], manifestFlags?:string}>} p.imapDependencies   ymap -> ytyps
+ * @param {Array<{itypName:string, itypDepArray:string[], manifestFlags?:string}>} [p.itypDependencies] ytyp -> ytyps
  * @param {Array<{name:string, bounds:string[]}>} [p.interiors]
  * @returns {string}
  */
 export function buildYmfXml(p) {
   const w = new XmlWriter();
-  w.open('CPackFileMetaData');
-  w.leaf('MapDataGroups');
-  w.leaf('HDTxdBindingArray');
-  w.leaf('imapDependencies');
-  const deps = p.imapDependencies || [];
-  if (!deps.length) w.leaf('imapDependencies_2');
-  else {
-    w.open('imapDependencies_2');
-    for (const d of deps) {
+  const deps = (list, nameKey, nameTag, itemType) => {
+    const items = (list || []).filter((d) => d && d[nameKey]);
+    if (!items.length) { w.leaf(nameTag, { itemType }); return; }
+    w.open(nameTag, { itemType });
+    for (const d of items) {
       w.open('Item');
-      w.text('imapName', d.imapName);
+      w.text(nameKey, d[nameKey]);
       w.text('manifestFlags', d.manifestFlags ?? 'INTERIOR_DATA');
-      w.open('itypDepArray');
-      for (const t of d.itypDepArray || []) w.text('Item', t);
-      w.close('itypDepArray');
+      const arr = (d.itypDepArray || []).filter(Boolean);
+      if (!arr.length) w.leaf('itypDepArray');
+      else { w.open('itypDepArray'); for (const t of arr) w.text('Item', t); w.close('itypDepArray'); }
       w.close('Item');
     }
-    w.close('imapDependencies_2');
-  }
-  w.leaf('itypDependencies_2');
+    w.close(nameTag);
+  };
+  w.open('CPackFileMetaData');
+  w.leaf('MapDataGroups', { itemType: 'CMapDataGroup' });
+  w.leaf('HDTxdBindingArray', { itemType: 'CHDTxdAssetBinding' });
+  w.leaf('imapDependencies', { itemType: 'CImapDependency' });
+  deps(p.imapDependencies, 'imapName', 'imapDependencies_2', 'CImapDependencies');
+  deps(p.itypDependencies, 'itypName', 'itypDependencies_2', 'CItypDependencies');
   const ints = (p.interiors || []).filter((i) => i && i.name);
-  if (!ints.length) w.leaf('Interiors');
+  if (!ints.length) w.leaf('Interiors', { itemType: 'CInteriorBoundsFiles' });
   else {
-    w.open('Interiors');
+    w.open('Interiors', { itemType: 'CInteriorBoundsFiles' });
     for (const i of ints) {
       w.open('Item');
       w.text('Name', i.name);
-      if ((i.bounds || []).length) { w.open('Bounds'); for (const b of i.bounds) w.text('Item', b); w.close('Bounds'); } else w.leaf('Bounds');
+      const b = (i.bounds || []).filter(Boolean);
+      if (b.length) { w.open('Bounds'); for (const x of b) w.text('Item', x); w.close('Bounds'); } else w.leaf('Bounds');
       w.close('Item');
     }
     w.close('Interiors');

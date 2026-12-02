@@ -96,7 +96,7 @@ namespace VfGtaTex
 
         static void LoadKeys(string game)
         {
-            try { GTA5Keys.LoadFromPath(game, Gen9(game), null); }
+            try { CwCompat.LoadKeys(game, Gen9(game)); }
             catch (Exception ex) { throw new Exception("could not load the game's decryption keys: " + ex.Message); }
             if (GTA5Keys.PC_AES_KEY == null) throw new Exception("could not load the game's decryption keys");
         }
@@ -111,7 +111,7 @@ namespace VfGtaTex
             if (_rm != null && string.Equals(_rmGame, game, StringComparison.OrdinalIgnoreCase)) return _rm;
             LoadKeys(game);
             var rm = new RpfManager();
-            rm.Init(game, Gen9(game), s => { }, s => Console.Error.WriteLine(s), false, false);
+            CwCompat.InitRpf(rm, game, Gen9(game), s => { }, s => Console.Error.WriteLine(s));
             _rm = rm; _rmGame = game;
             return rm;
         }
@@ -452,6 +452,39 @@ namespace VfGtaTex
             return null;
         }
 
+    }
+
+    /// Works with both CodeWalker API generations: current master (gen9 flag) and 30 dev46 (no gen9 flag).
+    static class CwCompat
+    {
+        public static void LoadKeys(string game, bool gen9)
+        {
+            var t = typeof(GTA5Keys);
+            var m3 = t.GetMethod("LoadFromPath", new[] { typeof(string), typeof(bool), typeof(string) });
+            try
+            {
+                if (m3 != null) { m3.Invoke(null, new object[] { game, gen9, null }); return; }
+                var m2 = t.GetMethod("LoadFromPath", new[] { typeof(string), typeof(string) })
+                         ?? throw new MissingMethodException("GTA5Keys.LoadFromPath");
+                if (gen9) throw new NotSupportedException("this CodeWalker build does not support GTA V Enhanced");
+                m2.Invoke(null, new object[] { game, null });
+            }
+            catch (System.Reflection.TargetInvocationException ex) { throw ex.InnerException ?? ex; }
+        }
+
+        public static void InitRpf(RpfManager rm, string game, bool gen9, Action<string> status, Action<string> error)
+        {
+            var t = typeof(RpfManager);
+            var withGen9 = t.GetMethod("Init", new[] { typeof(string), typeof(bool), typeof(Action<string>), typeof(Action<string>), typeof(bool), typeof(bool) });
+            try
+            {
+                if (withGen9 != null) { withGen9.Invoke(rm, new object[] { game, gen9, status, error, false, false }); return; }
+                var old = t.GetMethod("Init", new[] { typeof(string), typeof(Action<string>), typeof(Action<string>), typeof(bool), typeof(bool) })
+                          ?? throw new MissingMethodException("RpfManager.Init");
+                old.Invoke(rm, new object[] { game, status, error, false, false });
+            }
+            catch (System.Reflection.TargetInvocationException ex) { throw ex.InnerException ?? ex; }
+        }
     }
 
     /// minimal PNG writer (8-bit RGBA, zlib from System.IO.Compression)
