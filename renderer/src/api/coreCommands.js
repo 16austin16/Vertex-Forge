@@ -243,8 +243,13 @@ export function registerCoreCommands(app) {
       const r = await a.exportTo(p.path, format, opts);
       return r;
     } });
-  R({ name: 'import', description: 'Import obj/glb/gltf/fbx/stl/ply. up_axis: source file up axis (Z for Blender/GTA OBJ exports).', params: { path: 'string', up_axis: 'string?', scale: 'number?' },
-    run: async (a, p) => (await a.importPath(p.path, { upAxis: p.up_axis || 'Y', scale: p.scale })).map((o) => objInfo(o)) });
+  R({ name: 'import', description: 'Import obj/glb/gltf/fbx/stl/ply, GTA model XML (.ydr/.yft/.ydd .xml) or a map (.ymap.xml: models are read from the linked GTA V). up_axis: source up axis for OBJ-type files. world_coords:true keeps/uses GTA world placement (gta_position [X,Y,Z] GTA + heading put the origin there; blank keeps the file coordinates); false drops it where the camera aims. Without world_coords files keep their own coordinates.',
+    params: { path: 'string', up_axis: 'string?', scale: 'number?', world_coords: 'bool?', gta_position: '[X,Y,Z]?', heading: 'number?', radius: 'number? (ymap)', max: 'number? (ymap)' },
+    run: async (a, p) => {
+      if (p.world_coords == null && p.gta_position == null && !/\.ymap\.xml$/i.test(p.path)) return (await a.importPath(p.path, { upAxis: p.up_axis || 'Y', scale: p.scale })).map((o) => objInfo(o));
+      const objs = await a.importWithOptions({ source: 'file', path: p.path, worldCoords: p.world_coords ?? true, gtaPos: p.gta_position || null, heading: p.heading || 0, upAxis: p.up_axis || 'auto', scale: p.scale || 1, ymap: { around: p.radius ? 'camera' : 'all', radius: p.radius || 0, max: p.max || 150, hires: false } });
+      return (objs || []).map((o) => objInfo(o));
+    } });
   R({ name: 'save_project', description: 'Save .vforge project (path optional if already saved).', params: { path: 'string?' }, run: async (a, p) => ({ path: await a.saveProject(false, p.path || a.filePath || null) }) });
   R({ name: 'open_project', description: 'Open a .vforge project.', params: { path: 'string' }, run: async (a, p) => ({ path: await a.openProject(p.path) }) });
   R({ name: 'new_scene', description: 'Clear the scene (no save prompt).', params: { with_cube: 'bool?' }, run: (a, p) => { a.newScene(!!p.with_cube); return { ok: true }; } });

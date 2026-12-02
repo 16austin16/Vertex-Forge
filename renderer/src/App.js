@@ -10,7 +10,10 @@ import { isTyping } from './viewport/FlyCamera.js';
 import { EditMode } from './edit/EditMode.js';
 import { exportObjects, EXPORT_FORMATS } from './io/exporters.js';
 import { importFile } from './io/importers.js';
-import { importGtaXml, isGtaXml, importGtaModel, registerGtaImportCommands } from './io/gtaXmlImport.js';
+import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands } from './io/gtaXmlImport.js';
+import { importYmap, isYmapXml } from './io/ymapImport.js';
+import { showImportDialog } from './ui/ImportDialog.js';
+import { toApp as gtaToApp, quatToApp as gtaQuatToApp, headingToQuat, wxyzToThree } from './fivem/coords.js';
 import { CommandRegistry } from './api/commands.js';
 import { registerCoreCommands } from './api/coreCommands.js';
 import { startRpc } from './api/rpc.js';
@@ -173,6 +176,7 @@ export class App {
   }
 
   commit(label) {
+    if (this._suspendCommit) return;
     this.sm.history.commit(label);
     this.updateTitle();
   }
@@ -444,9 +448,148 @@ export class App {
     return p;
   }
 
-  async importDialog() {
-    const p = (await this.native.openDialog({ title: 'Import', filters: [{ name: '3D models', extensions: ['obj', 'glb', 'gltf', 'fbx', 'stl', 'ply', 'xml'] }, { name: 'GTA V model XML (CodeWalker)', extensions: ['xml'] }] }))?.[0];
-    if (p) return this.importPath(p, { upAxis: /\.(obj|fbx|stl|ply)$/i.test(p) ? this.settings.get('exportUpAxis') : 'Y' });
+  async importDialog() { return showImportDialog(this.ui); }
+
+  /**
+   * Place freshly imported objects. worldCoords=false: sit on the surface where the camera aims.
+   * worldCoords=true + gtaPos: the import's origin goes to that GTA point, turned by heading (deg);
+   * worldCoords=true without gtaPos: keep the coordinates from the file.
+   */
+  placeImported(objs, { worldCoords = false, gtaPos = null, heading = 0 } = {}) {
+    if (!objs.length) return;
+    if (!worldCoords) {
+      const box = new THREE.Box3();
+      objs.forEach((o) => { o.updateMatrixWorld(true); box.expandByObject(o); });
+      if (box.isEmpty()) return;
+      const anchor = box.getCenter(new THREE.Vector3()); anchor.y = box.min.y;
+      const delta = this.library.defaultDropPoint().clone().sub(anchor);
+      objs.forEach((o) => o.position.add(delta));
+    } else if (gtaPos) {
+      const target = new THREE.Vector3().fromArray(gtaToApp(gtaPos));
+      const q = wxyzToThree(gtaQuatToApp(headingToQuat(heading || 0)));
+      objs.forEach((o) => { o.position.applyQuaternion(q).add(target); o.quaternion.premultiply(q); });
+    }
+    objs.forEach((o) => o.updateMatrixWorld(true));
+    this.sm.transformsCommitted(objs);
+  }
+
+  /** The import window's action. Everything lands as one undo step. */
+  async importWithOptions(o) {
+    let objs = [];
+    this._suspendCommit = true;
+    try {
+      if (this.mode === 'edit') this.setMode('object');
+      if (o.source === 'prop') {
+        if (!o.prop) { this.toast('Enter a GTA V prop name', 'warn'); return null; }
+        this.toast(`Importing ${o.prop} from GTA V…`, 'info', 2500);
+        const built = await buildGtaModel(this, o.prop, { progress: (m) => this.status(m) });
+        const obj = this.sm.addMesh(built.editMesh, { name: built.name, mats: built.mats });
+        objs = [obj];
+      } else {
+        const p = o.path;
+        if (!p) { this.toast('Choose a file to import', 'warn'); return null; }
+        if (isYmapXml(p)) {
+          const cam = this.viewport.camera.position;
+          const camGta = [cam.x, -cam.z, cam.y];
+          const sd = this.extensions.get('fivem')?.serialize?.(this) || {};
+          const center = o.ymap?.around === 'mlo' ? (sd.originGta || camGta) : o.ymap?.around === 'all' ? null : camGta;
+          const r = await importYmap(this, p, { worldCoords: o.worldCoords, center, radius: o.ymap?.around === 'all' ? 0 : o.ymap?.radius || 0, max: o.ymap?.max || 150, texsize: o.ymap?.hires ? 4096 : 256, progress: (m) => this.status(m) });
+          objs = r.objects;
+          const rep = r.report;
+          this.toast(`Placed ${rep.placed} object(s) from ${rep.models} model(s)${rep.failed.length ? `; ${rep.failed.length} model(s) not found` : ''}${rep.requested > rep.placed ? ` (of ${rep.requested} in range, limited)` : ''}`, rep.failed.length ? 'warn' : 'ok', 8000);
+          if (rep.failed.length) this.ui.dialog({ title: 'Some models were not found', body: Object.assign(document.createElement('pre'), { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto', textContent: rep.failed.join(String.fromCharCode(10)) }) });
+          this.status('');
+          this.sm.select(objs);
+          return objs;
+        }
+        if (isGtaXml(p)) objs = await this.importGtaXmlPath(p);
+        else {
+          const upAxis = o.upAxis === 'auto' ? (/\.(obj|fbx|stl|ply)$/i.test(p) ? 'Z' : 'Y') : o.upAxis;
+          objs = await this.importPath(p, { upAxis, scale: o.scale || 1 });
+        }
+      }
+      // "world coordinates" with no position typed: look up where the game's map places this model
+      let located = false;
+      if (o.worldCoords && !o.gtaPos && (o.source === 'prop' || isGtaXml(o.path))) located = await this.placeFromGameMap(objs, o.source === 'prop' ? o.prop : null);
+      if (!located) this.placeImported(objs, { worldCoords: o.worldCoords, gtaPos: o.gtaPos, heading: o.heading });
+      this.sm.select(objs);
+      this.frameIfFar(objs);
+      return objs;
+    } catch (e) {
+      console.error(e);
+      this.toast('Import failed: ' + (e.message || e), 'error', 9000);
+      return null;
+    } finally {
+      this._suspendCommit = false;
+      this.status('');
+      if (objs && objs.length) this.commit('Import');
+    }
+  }
+
+  /**
+   * Put imported GTA models where the game's map files place them. Each object is looked up by its model
+   * name; with several placements the user picks one (nearest to the camera first).
+   * @returns true if at least one object was placed
+   */
+  async placeFromGameMap(objs, name = null, choose = null) {
+    const gt = this.gtaTextures, n = this.native.gtatex;
+    if (!gt?.toolOk || !gt?.gameDir || !n?.locate) { this.toast('Link your GTA V folder (Library → GTA V Textures) to look up map positions; the file coordinates were kept.', 'warn', 7000); return false; }
+    const cam = this.viewport.camera.position, camG = [cam.x, -cam.z, cam.y];
+    let any = false;
+    for (const o of objs) {
+      const model = (name || o.name).toLowerCase().replace(/\.\d{3}$/, '');
+      this.status(`Looking up ${model} in the GTA V map (the first lookup indexes the whole map and takes about a minute)…`);
+      let r;
+      try { r = await n.locate(gt.gameDir, gt.toolPath, { name: model }); } catch (e) { this.toast(`Map lookup failed: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error', 9000); continue; }
+      const dist = (p) => Math.hypot(p.position[0] - camG[0], p.position[1] - camG[1], p.position[2] - camG[2]);
+      const list = (r.placements || []).sort((a, b) => dist(a) - dist(b));
+      if (!list.length) { this.toast(`${model} isn't placed in any map file (it may be inside an interior, or placed by a script). File coordinates kept.`, 'warn', 8000); continue; }
+      const pick = list.length === 1 ? list[0] : choose ? choose(list) : await this._choosePlacement(model, list);
+      if (!pick) continue;
+      this.applyPlacement(o, pick);
+      any = true;
+      this.toast(`${model} placed at GTA ${pick.position.map((v) => v.toFixed(2)).join(', ')} (${pick.ymap})`, 'ok', 6000);
+    }
+    this.status('');
+    this.sm.transformsCommitted(objs);
+    return any;
+  }
+
+  applyPlacement(o, p) {
+    o.position.fromArray(gtaToApp(p.position));
+    o.quaternion.copy(wxyzToThree(gtaQuatToApp(p.rotation)));
+    o.scale.set(p.scaleXY || 1, p.scaleZ || 1, p.scaleXY || 1);
+    o.updateMatrixWorld(true);
+  }
+
+  /** Dialog: pick one of several map placements. */
+  async _choosePlacement(model, list) {
+    const sel = document.createElement('select');
+    sel.className = 'vf-select'; sel.size = Math.min(14, list.length); sel.style.width = '100%';
+    const cam = this.viewport.camera.position;
+    list.slice(0, 300).forEach((p, i) => {
+      const d = Math.hypot(p.position[0] - cam.x, p.position[1] + cam.z, p.position[2] - cam.y);
+      const op = document.createElement('option');
+      op.value = i; op.selected = i === 0;
+      op.textContent = `${p.position.map((v) => v.toFixed(1)).join(', ')}  ·  ${p.ymap}${p.mlo ? ' (interior)' : ''}  ·  ${d < 1000 ? d.toFixed(0) + ' m' : (d / 1000).toFixed(1) + ' km'} away`;
+      sel.append(op);
+    });
+    const body = document.createElement('div');
+    body.style.minWidth = '560px';
+    const hint = document.createElement('div'); hint.className = 'vf-hint'; hint.style.marginBottom = '6px';
+    hint.textContent = `${model} is placed ${list.length} times in the map. Choose which one to use (nearest to the camera first):`;
+    body.append(hint, sel);
+    const ok = await this.ui.dialog({ title: 'Which location?', body, buttons: [{ label: 'Keep file coordinates', value: false }, { label: 'Place here', value: true, primary: true }], onOpen: () => sel.focus() });
+    return ok ? list[+sel.value] : null;
+  }
+
+  /** Move the camera to the import when it's far from where the user is looking. */
+  frameIfFar(objs) {
+    if (!objs.length) return;
+    const box = new THREE.Box3();
+    objs.forEach((o) => box.expandByObject(o));
+    if (box.isEmpty()) return;
+    if (box.getCenter(new THREE.Vector3()).distanceTo(this.viewport.camera.position) > 120) this.viewport.fly.frame(box);
   }
 
   async importPath(p, opts = {}) {

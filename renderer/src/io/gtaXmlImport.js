@@ -31,7 +31,7 @@ function shaderKey(fileName) {
 
 /** Parse one <Drawable>-like element into { name, editMesh, shaders }. */
 function parseDrawable(d, fallbackName) {
-  const name = text(kid(d, 'Name')) || fallbackName;
+  const name = (text(kid(d, 'Name')) || fallbackName).replace(/\.#[a-z]{2}$/i, ''); // CodeWalker writes "name.#dr"
   const sg = kid(d, 'ShaderGroup');
   const embedded = new Map(); // texture name (lower) -> FileName
   for (const it of kids(kid(sg, 'TextureDictionary'), 'Item')) embedded.set(text(kid(it, 'Name')).toLowerCase(), text(kid(it, 'FileName')) || text(kid(it, 'Name')) + '.dds');
@@ -181,16 +181,16 @@ const f32 = (b64) => new Float32Array(b64ToBytes(b64).buffer);
 const u16 = (b64) => new Uint16Array(b64ToBytes(b64).buffer);
 
 /**
- * Import a GTA V model (prop archetype name) as an editable object with full-size textures.
+ * Build (don't place) a GTA V model by archetype name: editable mesh + material slots with textures.
  * Textures embedded in the model come with it; others are pulled from the game via the texture catalog.
- * @returns {Promise<{ object, report:{textures:{model:[],game:[],missing:[]}, tris, file} }>}
+ * @returns {Promise<{ name, editMesh, mats, textures:{model:[],game:[],missing:[]}, tris, file }>}
  */
-export async function importGtaModel(app, name, { position = null, progress } = {}) {
+export async function buildGtaModel(app, name, { progress, texsize = 4096 } = {}) {
   const gt = app.gtaTextures;
   if (!app.native.gtatex?.model) throw new Error('Restart Vertex Forge to enable game model import');
   if (!gt?.toolOk || !gt?.gameDir) throw new Error('Link your GTA V folder first (Library → GTA V Textures → Link game folder)');
   progress?.(`Reading ${name} from GTA V…`);
-  const r = await app.native.gtatex.model(gt.gameDir, gt.toolPath, { name, texsize: 4096 });
+  const r = await app.native.gtatex.model(gt.gameDir, gt.toolPath, { name, texsize });
   const doc = JSON.parse(await app.native.readFile(r.file, 'utf8'));
   const report = { model: [], game: [], missing: [] };
 
@@ -244,19 +244,33 @@ export async function importGtaModel(app, name, { position = null, progress } = 
     mats.push(mat);
   }
 
-  const a = app;
-  if (a.mode === 'edit') a.setMode('object');
-  const obj = a.sm.addMesh(em, { name, mats });
-  const p = position ? position : a.library?.defaultDropPoint?.();
+  return { name, editMesh: em, mats, textures: report, tris: doc.tris, file: doc.file };
+}
+
+/**
+ * Import a GTA V model (prop archetype name) as an editable object.
+ * position: app-space point ([x,y,z] or Vector3); default = where the camera aims. Placement to GTA
+ * world coordinates is done by App.placeImported.
+ */
+export async function importGtaModel(app, name, { position = null, progress } = {}) {
+  const built = await buildGtaModel(app, name, { progress });
+  if (app.mode === 'edit') app.setMode('object');
+  const obj = app.sm.addMesh(built.editMesh, { name, mats: built.mats });
+  const p = position || app.library?.defaultDropPoint?.();
   if (p) obj.position.set(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2]);
-  a.sm.updateGeometry(obj);
-  a.sm.select([obj]);
-  a.commit('Import ' + name);
-  return { object: obj, report: { textures: report, tris: doc.tris, file: doc.file } };
+  app.sm.updateGeometry(obj);
+  app.sm.select([obj]);
+  app.commit('Import ' + name);
+  return { object: obj, report: { textures: built.textures, tris: built.tris, file: built.file } };
 }
 
 /** MCP / script commands for importing GTA models. */
 export function registerGtaImportCommands(app) {
-  app.commands.register({ name: 'gta_prop_import', description: 'Import a vanilla GTA V prop (archetype name, e.g. prop_chair_01a) from the linked game as an editable mesh with its textures. position = world point (Y-up); default = where the camera aims.', params: { name: 'string', position: '[x,y,z]?' },
-    run: async (a, p) => { const o = await a.importGtaProp(p.name, p.position || null); return { name: o.name, id: o.userData.vf.id, slots: o.userData.vf.mats.length, tris: o.userData.vf.editMesh.triangleCount() }; } });
+  app.commands.register({ name: 'gta_locate', description: "Find where GTA V's map files place a model (archetype name): GTA position, rotation [w,x,y,z] (true), scale, ymap. First call indexes the whole map (minutes), then it is cached.", params: { name: 'string' },
+    run: async (a, p) => { const gt = a.gtaTextures; if (!gt?.toolOk) throw new Error('Link the GTA V folder first'); return a.native.gtatex.locate(gt.gameDir, gt.toolPath, { name: p.name }); } });
+  app.commands.register({ name: 'gta_place_at_map_location', description: 'Move an imported GTA model object to where the game map places it (nearest placement to the camera, or index).', params: { object: 'string', name: 'string? archetype (default: object name)', index: 'number?' },
+    run: async (a, p) => { const o = a.sm.resolve(p.object); if (!o) throw new Error('Object not found: ' + p.object); const ok = await a.placeFromGameMap([o], p.name || null, (list) => list[p.index ?? 0]); if (ok) a.commit('Place at map location'); return { placed: ok, position: o.position.toArray() }; } });
+  app.commands.register({ name: 'gta_prop_import', description: 'Import a vanilla GTA V prop (archetype name, e.g. prop_chair_01a) from the linked game as an editable mesh with its textures. position = world point (Y-up); default = where the camera aims.', params: { name: 'string', position: '[x,y,z]?', gta_position: '[X,Y,Z]? GTA world coords', heading: 'number? deg' },
+    run: async (a, p) => { if (p.gta_position) { const os = await a.importWithOptions({ source: 'prop', prop: p.name, worldCoords: true, gtaPos: p.gta_position, heading: p.heading || 0 }); const o = os?.[0]; if (!o) throw new Error('Import failed'); return { name: o.name, id: o.userData.vf.id, slots: o.userData.vf.mats.length, tris: o.userData.vf.editMesh.triangleCount(), position: o.position.toArray() }; }
+      const o = await a.importGtaProp(p.name, p.position || null); return { name: o.name, id: o.userData.vf.id, slots: o.userData.vf.mats.length, tris: o.userData.vf.editMesh.triangleCount() }; } });
 }

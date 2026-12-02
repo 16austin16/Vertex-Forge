@@ -262,14 +262,23 @@ command('export',
     up_axis: z.enum(['Y', 'Z']).optional(), apply_transforms: z.boolean().optional(),
     origin: Vec3('[x,y,z]').optional(), weld_distance: z.number().optional(), scale: z.number().optional(),
   });
-command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply). up_axis is the SOURCE file\'s up axis (Z for Blender / GTA OBJ exports; default Y).', {
+command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply), GTA model XML (.ydr/.yft/.ydd .xml) or a GTA map (.ymap.xml). up_axis is the SOURCE file\'s up axis (Z for Blender / GTA OBJ exports; default Y).', {
   path: z.string().describe('Absolute file path'), up_axis: z.enum(['Y', 'Z']).optional(), scale: z.number().optional(),
+  world_coords: z.boolean().optional().describe('Import at GTA world coordinates (default: file coordinates). false: drop where the camera aims'),
+  gta_position: Vec3('[X,Y,Z] GTA world point for the model origin (Z up)').optional(), heading: z.number().optional().describe('degrees about Z'),
+  radius: z.number().optional().describe('ymap: only objects within this many metres of the camera'), max: z.number().int().optional().describe('ymap: max objects (default 150)'),
 });
 command('save_project', 'Save the scene as a .vforge project (path optional if already saved).', { path: z.string().optional() });
 
 // ----- GTA V game models
 command('gta_prop_import', 'Import a vanilla GTA V prop (archetype name, e.g. prop_chair_01a) from the linked game as an editable mesh with its textures. Needs the GTA V folder linked and converter 1.2+.', {
   name: z.string(), position: Vec3('[x,y,z] world point (Y-up)').optional(),
+  gta_position: Vec3('[X,Y,Z] GTA world coordinates (Z up)').optional(), heading: z.number().optional().describe('degrees about Z'),
+});
+
+command('gta_locate', "Find where GTA V's map files place a model (archetype name): GTA position, rotation, scale and ymap. The first call indexes the whole map (minutes), then it's cached.", { name: z.string() });
+command('gta_place_at_map_location', 'Move an imported GTA model to where the game map places it (nearest placement to the camera, or the given index from gta_locate sorted by distance).', {
+  object: z.string(), name: z.string().optional(), index: z.number().int().optional(),
 });
 
 // ----- material library

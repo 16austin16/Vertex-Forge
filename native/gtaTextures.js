@@ -357,7 +357,7 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
   /** Run the tool; resolves with the parsed JSON object (ok:true) or rejects with ToolError. */
   const serveOk = new Map(); // tool path -> bool (tool has version/serve)
   async function viaServe(tool, args, timeout, partial) {
-    if (!['export', 'export-batch', 'check', 'model'].includes(args[0])) return null;
+    if (!['export', 'export-batch', 'check', 'model', 'locate'].includes(args[0])) return null;
     if (/\.(js|cjs|mjs)$/i.test(tool)) return null;
     if (!serveOk.has(tool)) serveOk.set(tool, !!(await version(tool)));
     if (!serveOk.get(tool)) return null;
@@ -552,6 +552,14 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
     try { return await p; } finally { modelInflight.delete(key); }
   }
 
+  /** Where the game's map files place a model. First call indexes every map file (minutes), then it's cached. */
+  async function locate(gameDir, toolPath, { name } = {}) {
+    if (!name) throw new ToolError('locate needs a name', 'BAD_ARGS');
+    assertGame(gameDir);
+    const cache = path.join(path.dirname(cacheDir), 'gta-cache', 'placements.bin');
+    return run(toolPath, ['locate', '--game', gameDir, '--name', String(name).toLowerCase(), '--cache', cache], 30 * 60e3);
+  }
+
   async function index(gameDir, toolPath, outFile) {
     assertGame(gameDir);
     const out = outFile || path.join(cacheDir, 'index.json');
@@ -643,7 +651,7 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
     return { ok: true, toolPath: defaultToolPath, version: await version(defaultToolPath) };
   }
 
-  return { check, exportOne, exportBatch, model, index, readCatalog, readSampleCatalog, scanFolder, findGame, clearCache, defaults, version, convertResource, installZip, cacheDir, dataDir, defaultToolPath };
+  return { check, exportOne, exportBatch, model, locate, index, readCatalog, readSampleCatalog, scanFolder, findGame, clearCache, defaults, version, convertResource, installZip, cacheDir, dataDir, defaultToolPath };
 }
 
 // ---------------------------------------------------------------- IPC
@@ -663,6 +671,7 @@ function register(ipcMain, app) {
   h('gtatex:scanFolder', (dir) => svc.scanFolder(dir));
   h('gtatex:clearCache', () => svc.clearCache());
   h('gtatex:version', (toolPath) => svc.version(toolPath));
+  h('gtatex:locate', (gameDir, toolPath, opts) => svc.locate(gameDir, toolPath, opts));
   h('gtatex:model', (gameDir, toolPath, opts) => svc.model(gameDir, toolPath, opts));
   h('gtatex:convertResource', (toolPath, dir, opts) => svc.convertResource(toolPath, dir, opts));
   h('gtatex:installZip', (zipPath) => { killServeClients(); return svc.installZip(zipPath); });
