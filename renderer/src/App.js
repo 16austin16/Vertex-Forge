@@ -14,6 +14,8 @@ import { isYbnXml, parseYbnXml } from './io/ybnImport.js';
 import { dirOf, baseOf } from './io/texturePull.js';
 import { applyStyle, refreshStyles } from './fivem/style.js';
 import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands, pullTextures } from './io/gtaXmlImport.js';
+import { Snapper } from './viewport/Snapper.js';
+import { booleanObjects } from './core/boolean.js';
 import { importYmap, isYmapXml, ymapContents, importOccluders } from './io/ymapImport.js';
 import { showImportDialog } from './ui/ImportDialog.js';
 import { toApp as gtaToApp, quatToApp as gtaQuatToApp, headingToQuat, wxyzToThree } from './fivem/coords.js';
@@ -152,6 +154,25 @@ export class App {
     this.commit('Join');
   }
 
+  /** Union / subtract / intersect the selection (subtract: the others are cut out of the active object). */
+  booleanSelected(op) {
+    const target = this.sm.active, others = this.sm.selection.filter((o) => o !== target);
+    if (!target || !others.length) { this.toast('Select 2 or more objects first', 'warn'); return null; }
+    if (this.mode === 'edit') this.setMode('object');
+    try {
+      const r = booleanObjects(this, target, others, op);
+      const label = { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' }[op];
+      this.commit(label);
+      if (r.open.length) this.toast(`${label} done, but ${r.open.join(', ')} ${r.open.length > 1 ? 'are' : 'is'} not a closed solid, so check the result for holes (Ctrl+Z to undo)`, 'warn', 8000);
+      else this.toast(`${label}: ${r.object.name} now has ${r.faces.toLocaleString()} faces`);
+      return r.object;
+    } catch (e) {
+      console.error(e);
+      this.toast(`Could not ${op}: ${e.message || e}`, 'error', 7000);
+      return null;
+    }
+  }
+
   /** Bake object transform into the mesh (like Blender's Apply All Transforms). */
   applyTransforms(objs = this.sm.selection) {
     for (const o of objs) {
@@ -228,6 +249,12 @@ export class App {
     this.events.emit('tool', tool);
   }
 
+  toggleSnap(on = !this.settings.get('snapOn')) {
+    this.settings.set('snapOn', on);
+    this.ui?._syncHeader();
+    this.status(on ? 'Snapping on (hold Ctrl to move freely)' : 'Snapping off (hold Ctrl to snap)');
+  }
+
   _attachGizmo() {
     const g = this.viewport.gizmo;
     if (this.tool === 'select') { g.detach(); this.viewport.requestRender(); return; }
@@ -239,17 +266,29 @@ export class App {
 
   _wireGizmo() {
     const g = this.viewport.gizmo;
+    this.snap = new Snapper(this);
     let start = null;
     g.addEventListener('mouseDown', () => {
-      if (this.mode === 'edit') { this.edit.beginTransform(); return; }
+      updateSnap();
+      const vis = this.sm.objects.filter((o) => o.visible);
+      if (this.mode === 'edit') {
+        this.edit.beginTransform();
+        if (g.mode === 'translate') this.snap.begin({ src: this.edit._xf.startWorld, objects: vis, editObj: this.edit.obj, movingVerts: new Set(this.edit._xf.verts) });
+        return;
+      }
       const a = this.sm.active;
       a.updateMatrixWorld();
       start = {
         activeInv: a.matrixWorld.clone().invert(),
         others: this.sm.selection.filter((o) => o !== a).map((o) => ({ o, m: o.matrixWorld.clone() })),
       };
+      if (g.mode === 'translate') {
+        const src = this.sm.selection.flatMap((o) => { o.updateMatrixWorld(); return o.userData.vf.editMesh.positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(o.matrixWorld)); });
+        this.snap.begin({ src, objects: vis.filter((o) => !this.sm.selection.includes(o)) });
+      }
     });
     g.addEventListener('objectChange', () => {
+      this.snap.apply();
       if (this.mode === 'edit') { this.edit.applyTransform(); return; }
       if (!start) return;
       const a = this.sm.active;
@@ -261,18 +300,21 @@ export class App {
       this.events.emit('transform');
     });
     g.addEventListener('mouseUp', () => {
+      this.snap.end();
       if (this.mode === 'edit') { this.edit.endTransform(); return; }
       if (start) { start = null; this.sm.transformsCommitted(this.sm.selection); this.commit(this.tool === 'move' ? 'Move' : this.tool === 'rotate' ? 'Rotate' : 'Scale'); this.events.emit('transform'); }
     });
-    // Ctrl = snapping while dragging
+    // the magnet button turns snapping on; holding Ctrl flips it while dragging
     const updateSnap = (e) => {
-      const snap = e.ctrlKey;
-      g.setTranslationSnap(snap ? this.settings.get('gridSize') : null);
+      if (e) this.snap.ctrl = !!e.ctrlKey;
+      const snap = this.snap.on;
+      g.setTranslationSnap(snap && this.snap.mode === 'grid' ? this.settings.get('gridSize') : null);
       g.setRotationSnap(snap ? THREE.MathUtils.degToRad(this.settings.get('rotateSnap')) : null);
       g.setScaleSnap(snap ? 0.1 : null);
     };
     window.addEventListener('keydown', updateSnap);
     window.addEventListener('keyup', updateSnap);
+    window.addEventListener('blur', () => updateSnap({ ctrlKey: false }));
   }
 
   _wireEvents() {
@@ -376,6 +418,7 @@ export class App {
         return;
       }
       if (fly.consumes(e)) return;
+      if (k === 'Tab' && e.shiftKey) return run(() => this.toggleSnap());
       if (k === 'Tab') return run(() => this.setMode(this.mode === 'edit' ? 'object' : 'edit'));
       if (k === 'KeyG') return run(() => this.setTool('move'));
       if (k === 'KeyR') return run(() => this.setTool('rotate'));

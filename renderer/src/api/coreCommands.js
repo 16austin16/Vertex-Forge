@@ -1,5 +1,6 @@
 // Core commands — structured operations available to menus, MCP and scripts.
 // Coordinates are the app's native space: Y-up, metres. Rotations in degrees (XYZ Euler).
+import { booleanObjects } from '../core/boolean.js';
 import { remapFaceData } from '../edit/EditMode.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
@@ -137,6 +138,15 @@ export function registerCoreCommands(app) {
       a.sm.select([...os.filter((o) => o !== t), t]);
       a.joinSelected();
       return objInfo(t);
+    } });
+  R({ name: 'boolean', description: 'Solid modelling on closed meshes. op: union (one solid, insides removed) | subtract (cut objects out of target) | intersect (keep the overlap). The other objects are removed.', params: { op: 'string', target: 'string', objects: 'string[]' },
+    run: (a, p) => {
+      if (a.mode === 'edit') a.setMode('object');
+      const t = need(a, p.target), os = p.objects.map((r) => need(a, r)).filter((o) => o !== t);
+      if (!os.length) throw new Error('Give at least one other object');
+      const r = booleanObjects(a, t, os, p.op);
+      a.commit('Boolean ' + p.op);
+      return { ...objInfo(t), not_closed: r.open };
     } });
   R({ name: 'apply_transforms', description: 'Bake position/rotation/scale into the mesh vertices.', params: { objects: 'string[]' },
     run: (a, p) => { const os = p.objects.map((r) => need(a, r)); a.applyTransforms(os); return os.map((o) => objInfo(o)); } });

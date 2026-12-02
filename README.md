@@ -74,9 +74,11 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 |---|---|
 | Click / Shift+click / drag | Select / toggle / box select |
 | `G` `R` `T` `V` | Move / rotate / scale gizmo / select only (hold `Ctrl` while dragging to snap) |
+| `Shift+Tab` | Snapping on / off: grid, vertex, edge, edge midpoint or face |
 | `Tab` | Toggle Edit mode |
 | `1` `2` `3` | Vertex / edge / face (Edit mode) |
 | `E` `I` `Shift+F` `M` | Extrude / inset / fill / merge vertices |
+| Union / Subtract / Intersect buttons | Combine 2+ selected solids; Subtract cuts the others out of the last one selected |
 | `K` | Knife: drag a line to slice faces (`Shift` cuts through hidden faces, `Ctrl` snaps the angle) |
 | `Alt+M` `Ctrl+T` `P` | Merge faces / triangulate / separate to new object |
 | `X` / `Del` | Delete |

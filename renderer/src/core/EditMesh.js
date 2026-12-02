@@ -161,10 +161,12 @@ export class EditMesh {
     else pts = P.map((p) => new THREE.Vector2(p[2], p[0] * Math.sign(nrm.y || 1)));
     let tris = THREE.ShapeUtils.triangulateShape(pts, []);
     if (!tris.length) { tris = []; for (let i = 1; i < n - 1; i++) tris.push([0, i, i + 1]); }
+    // ear clipping drops corners that lie on a straight edge; that would leave cracks, so keep every corner
+    if (tris.length !== n - 2) tris = clipAllCorners(pts) || Array.from({ length: n - 2 }, (_, i) => [0, i + 1, i + 2]);
     // ensure winding matches face normal
     return tris.map((t) => {
       _a.fromArray(P[t[0]]); _b.fromArray(P[t[1]]).sub(_a); _c.fromArray(P[t[2]]).sub(_a);
-      return _b.cross(_c).dot(nrm) < 0 ? [t[0], t[2], t[1]] : t;
+      return _b.cross(_c).dot(nrm) < -1e-10 ? [t[0], t[2], t[1]] : t;
     });
   }
 
@@ -825,6 +827,37 @@ export class EditMesh {
 }
 
 function dist2(p, q) { const dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2]; return dx * dx + dy * dy + dz * dz; }
+/** Triangulate a simple polygon using every corner, including those on straight edges. null if it can't. */
+function clipAllCorners(pts) {
+  const area = (a, b, c) => (pts[b].x - pts[a].x) * (pts[c].y - pts[a].y) - (pts[b].y - pts[a].y) * (pts[c].x - pts[a].x);
+  let total = 0;
+  pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; total += p.x * q.y - q.x * p.y; });
+  const s = total < 0 ? -1 : 1, eps = Math.abs(total) * 1e-9;
+  const left = pts.map((_, i) => i), out = [];
+  while (left.length > 3) {
+    let best = -1, bestQ = 0;
+    for (let i = 0; i < left.length; i++) {
+      const a = left[(i + left.length - 1) % left.length], b = left[i], c = left[(i + 1) % left.length];
+      const ar = area(a, b, c) * s;
+      if (ar <= eps) continue;
+      if (left.some((v) => v !== a && v !== b && v !== c && area(a, b, v) * s >= -eps && area(b, c, v) * s >= -eps && area(c, a, v) * s > eps)) continue;
+      // what remains must not collapse to a line
+      let rest = 0;
+      const r = left.filter((_, k) => k !== i);
+      r.forEach((v, k) => { const w = r[(k + 1) % r.length]; rest += pts[v].x * pts[w].y - pts[w].x * pts[v].y; });
+      if (rest * s <= eps) continue;
+      const L = Math.max(pts[a].distanceToSquared(pts[b]), pts[b].distanceToSquared(pts[c]), pts[c].distanceToSquared(pts[a]));
+      const q = ar / L;
+      if (q > bestQ) { bestQ = q; best = i; }
+    }
+    if (best < 0) return null;
+    out.push([left[(best + left.length - 1) % left.length], left[best], left[(best + 1) % left.length]]);
+    left.splice(best, 1);
+  }
+  out.push([...left]);
+  return out;
+}
+
 function triOk(p, q, r, n) {
   _a.fromArray(p); _b.fromArray(q).sub(_a); _c.fromArray(r).sub(_a);
   return _b.cross(_c).dot(n) > 1e-12;

@@ -1,4 +1,5 @@
 // UI — menubar, toolbar, outliner, properties, status bar, dialogs, toasts.
+import { SNAP_MODES } from '../viewport/Snapper.js';
 import * as THREE from 'three';
 import { el, vec3Input, numInput, row, section, btn } from './dom.js';
 import { EXPORT_FORMATS } from '../io/exporters.js';
@@ -130,6 +131,9 @@ export class UI {
         { label: 'Duplicate', sc: 'Ctrl+D', action: () => a.duplicateSelected() },
         { label: 'Delete', sc: 'X / Del', action: () => a.deleteSelected() },
         { label: 'Join', sc: 'Ctrl+J', action: () => a.joinSelected() },
+        { label: 'Union', action: () => a.booleanSelected('union') },
+        { label: 'Subtract (cut others out of active)', action: () => a.booleanSelected('subtract') },
+        { label: 'Intersect (keep the overlap)', action: () => a.booleanSelected('intersect') },
         { separator: true },
         { label: 'Select All', sc: 'Ctrl+A', action: () => (a.mode === 'edit' ? a.edit.selectAll() : a.sm.selectAll()) },
         { label: 'Apply Transforms', action: () => a.applyTransforms() },
@@ -358,6 +362,9 @@ export class UI {
           { separator: true },
           { label: 'Duplicate', sc: 'Ctrl+D', action: () => a.duplicateSelected() },
           { label: 'Join Into Active', sc: 'Ctrl+J', action: () => a.joinSelected(), disabled: sel.length < 2 },
+          { label: 'Union (one solid)', action: () => a.booleanSelected('union'), disabled: sel.length < 2 },
+          { label: 'Subtract From Active', action: () => a.booleanSelected('subtract'), disabled: sel.length < 2 },
+          { label: 'Intersect', action: () => a.booleanSelected('intersect'), disabled: sel.length < 2 },
           { label: 'Rename…', action: async () => { const n = await this.prompt('Name', o.name); if (n) { a.sm.rename(o, n.trim()); a.commit('Rename'); } } },
           { separator: true },
           { label: 'Shade Smooth', action: () => setShade(true) },
@@ -412,7 +419,13 @@ export class UI {
       el('button', { 'data-v': 'vertex', title: '1', onclick: () => a.edit.setSelectMode('vertex') }, 'Vertex'),
       el('button', { 'data-v': 'edge', title: '2', onclick: () => a.edit.setSelectMode('edge') }, 'Edge'),
       el('button', { 'data-v': 'face', title: '3', onclick: () => a.edit.setSelectMode('face') }, 'Face'));
-    h.append(mode, sel);
+    const magnet = el('div', { class: 'seg', id: 'seg-snap' },
+      el('button', { 'data-v': 'snap', 'data-tip': 'Snap while moving with the gizmo (Shift+Tab). The closest corner of what you move jumps to the target under the mouse. Hold Ctrl to flip it for one move.', onclick: () => a.toggleSnap() }, '🧲 Snap'),
+      (() => {
+        const s = el('select', { class: 'vf-select', style: 'width:auto', 'data-tip': 'What to snap to', onchange: () => { a.settings.set('snapTo', s.value); a.toggleSnap(true); s.blur(); } }, ...SNAP_MODES.map(([v, l]) => el('option', { value: v }, l)));
+        return s;
+      })());
+    h.append(mode, sel, magnet);
     a.events.on('editSelection', () => this._syncHeader());
     this._syncHeader();
   }
@@ -420,6 +433,8 @@ export class UI {
   _syncHeader() {
     const a = this.app;
     document.querySelectorAll('#seg-mode button').forEach((b) => b.classList.toggle('active', b.dataset.v === a.mode));
+    const snapSeg = document.getElementById('seg-snap');
+    if (snapSeg) { snapSeg.firstChild.classList.toggle('active', !!a.settings.get('snapOn')); snapSeg.lastChild.value = a.settings.get('snapTo'); }
     const sel = document.getElementById('seg-sel');
     if (sel) {
       sel.style.display = a.mode === 'edit' ? 'flex' : 'none';
@@ -1042,7 +1057,7 @@ export class UI {
         row('Grid size m', num('gridSize', 0.05, 0.001)),
         row('Grid height m', num('gridHeight', 0.5)),
         row('Rotate snap °', num('rotateSnap', 1, 0.1)),
-        el('div', { class: 'vf-hint' }, 'Hold Ctrl while dragging the gizmo to snap.')),
+        el('div', { class: 'vf-hint' }, 'Turn on the magnet above the viewport (Shift+Tab) to snap while moving, and choose what to snap to: grid, vertex, edge, midpoint or face. Hold Ctrl to flip it.')),
       section('Export defaults',
         row('Up axis', sel('exportUpAxis', [['Z', 'Z up'], ['Y', 'Y up']])),
         row('Weld distance', num('exportWeldDistance', 0.0001, 0))),
@@ -1110,6 +1125,7 @@ export class UI {
     H('Edit mode');
     K('1 | 2 | 3', 'Vertex / edge / face select');
     K('E', 'Extrude (move mouse, click to confirm)');
+    K('Shift+Tab', 'Snapping on / off (grid, vertex, edge, midpoint, face); hold Ctrl to flip it while moving');
     K('K', 'Knife: drag a line to slice the faces under it (selected faces only, if any are selected)');
     K('I', 'Inset faces');
     K('Shift+F', 'Fill (make face from selected verts)');

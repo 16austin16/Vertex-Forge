@@ -10,6 +10,8 @@ const DEFAULTS = {
   smoothing: true,
   gridSize: 1,              // snap / grid cell (m)
   gridHeight: 0,            // height (Y) of the floor grid / ground plane for placing objects
+  snapOn: false,            // magnet: snap while moving (Ctrl flips it)
+  snapTo: 'grid',           // grid | auto | vertex | edge | midpoint | face
   rotateSnap: 15,           // degrees
   showGrid: true,
   showWireframe: false,
