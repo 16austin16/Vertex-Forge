@@ -155,6 +155,7 @@ export class UI {
         { separator: true },
         { label: 'Extrude (faces or edges)', sc: 'E', action: () => this._inEdit(() => a.edit.extrude()) },
         { label: 'Inset Faces', sc: 'I', action: () => this._inEdit(async () => { const v = await this.prompt('Inset amount (0-1)', '0.2'); if (v != null) a.edit.inset(parseFloat(v)); }) },
+        { label: 'Loop Cut', sc: 'Ctrl+R', action: () => this._inEdit(() => a.edit.loopCut()) },
         { label: 'Knife (slice faces)', sc: 'K', action: () => this._inEdit(() => a.edit.knife()) },
         { label: 'Fill (make face)', sc: 'Shift+F', action: () => this._inEdit(() => a.edit.fill()) },
         { label: 'Merge at Center', sc: 'M', action: () => this._inEdit(() => a.edit.merge()) },
@@ -320,6 +321,7 @@ export class UI {
           { label: 'Extrude', sc: 'E', action: () => e.extrude() },
           { label: 'Inset…', sc: 'I', action: async () => { const v = await this.prompt('Inset amount (0-1)', '0.2'); if (v != null) e.inset(parseFloat(v)); } },
           { label: 'Subdivide', action: () => e.subdivide() },
+          { label: 'Loop Cut', sc: 'Ctrl+R', action: () => e.loopCut() },
           { label: 'Knife (slice selected faces)', sc: 'K', action: () => e.knife() },
           { label: 'Triangulate', sc: 'Ctrl+T', action: () => e.triangulate() },
           { separator: true },
@@ -1152,6 +1154,7 @@ export class UI {
     K('G', 'Grab: move the selection with the mouse (X / Y / Z lock an axis, Shift+axis locks a plane, type a distance, click = confirm, Esc = cancel)');
     K('E', 'Extrude faces, or an edge into a new face (move mouse, click to confirm)');
     K('Shift+Tab', 'Snapping on / off (grid, vertex, edge, midpoint, face); hold Ctrl to flip it while moving');
+    K('Ctrl+R', 'Loop cut: add a line across a run of four-sided faces, then slide it (snaps; type a distance)');
     K('K', 'Knife: drag a line to slice the faces under it (selected faces only, if any are selected)');
     K('I', 'Inset faces');
     K('Shift+F', 'Fill (make face from selected verts)');

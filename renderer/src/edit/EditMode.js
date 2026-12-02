@@ -1,4 +1,5 @@
 // EditMode — vertex / edge / face editing of one object's EditMesh.
+import { startLoopCut } from './loopCut.js';
 import { grabVerts } from './grab.js';
 import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
@@ -547,6 +548,20 @@ export class EditMode {
     apply();
   }
 
+  // ---------- loop cut ----------
+  loopCut() { if (this.modal?.loop) this.modal.finish(false); else startLoopCut(this.app); }
+
+  applyLoopCut(ring, ts) {
+    const r = this.mesh.loopCut(ring, ts);
+    remapFaceData(this.obj, r.origin);
+    this._afterTopologyChange('Loop cut', { keepFaces: new Set(), keepVerts: r.newVerts });
+    if (this.selectMode === 'face') this.setSelectMode('edge'); // the new line stays selected, ready to move
+    this.selVerts = r.newVerts;
+    this.rebuildOverlay();
+    this.app.events.emit('editSelection');
+    this.app.toast(`Cut ${r.cut} face${r.cut === 1 ? '' : 's'}`);
+  }
+
   // ---------- knife ----------
   /** Slice by a plane given in world space; keeps the selection and per-face data on the resulting pieces. */
   _slice(nWorld, pointWorld, accept, label = 'Knife') {
@@ -624,7 +639,7 @@ export class EditMode {
     const cursor = dom.style.cursor;
     dom.style.cursor = 'crosshair';
     vp.gizmo.detach();
-    const HINT = 'Knife: drag a line across the faces (or click start and end).  Shift = cut through hidden faces too, Ctrl = snap angle to 15°, Esc/Enter = done';
+    const HINT = 'Knife: drag a line across the faces (or click start and end).  Shift = cut through hidden faces too, Ctrl = snap angle to 15°, 🧲 Snap = snap the ends, Esc/Enter = done';
     let start = null, down = null; // start: world point, so the line stays put when the camera moves
     const at = (e) => { const r = dom.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const worldAt = (s) => {
@@ -632,7 +647,16 @@ export class EditMode {
       return new THREE.Vector3(s.x / r.width * 2 - 1, 1 - s.y / r.height * 2, 0.5).unproject(cam).sub(cam.position).normalize().multiplyScalar(5).add(cam.position);
     };
     /** Snap to a visible vertex within 10 px. */
+    const snapper = this.app.snap;
+    const arm = () => snapper.begin({ src: [], objects: this.app.sm.objects.filter((o) => o.visible), start: new THREE.Vector3() }); // again after every cut: the mesh changed
+    arm();
     const snap = (s) => {
+      if (snapper.on && snapper.mode !== 'grid') { // the magnet: vertex, edge, midpoint or face of any object
+        const hit = snapper.target();
+        if (!hit) return null;
+        const q = vp.toScreen(hit.point);
+        return { x: q.x, y: q.y, w: hit.point.clone() };
+      }
       const w = new THREE.Vector3(), q = new THREE.Vector2(), fwd = vp.camera.getWorldDirection(new THREE.Vector3());
       this.obj.updateMatrixWorld();
       const near = [];
@@ -656,7 +680,7 @@ export class EditMode {
       return snap(s) || s;
     };
     const draw = (p) => {
-      dot.style.display = p.w ? '' : 'none';
+      dot.style.display = p.w && !snapper.on ? '' : 'none'; // the magnet has its own marker
       if (p.w) { dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); }
       line.style.display = start ? '' : 'none';
       if (start) { const o = vp.toScreen(start); for (const [k, v] of [['x1', o.x], ['y1', o.y], ['x2', p.x], ['y2', p.y]]) line.setAttribute(k, v); }
@@ -682,6 +706,7 @@ export class EditMode {
       draw(p);
       const n = this.knifeCut({ x: o.x, y: o.y }, p, { through: e.shiftKey || this.xray });
       vp.gizmo.detach();
+      arm();
       if (n) this.app.toast(`Cut ${n} face${n > 1 ? 's' : ''}`);
       else this.app.toast(this.selectedFaceSet().size ? 'Nothing to cut: the line misses the selected faces' : 'Nothing to cut under that line', 'warn');
       this.app.status(HINT);
@@ -700,6 +725,7 @@ export class EditMode {
       window.removeEventListener('pointerup', onUp, true);
       window.removeEventListener('keydown', onKey, true);
       svg.remove();
+      snapper.end();
       dom.style.cursor = cursor;
       this.modal = null;
       this.app.status('');

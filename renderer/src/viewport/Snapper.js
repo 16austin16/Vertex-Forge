@@ -170,6 +170,17 @@ export class Snapper {
     return { point: h.point.clone(), kind: 'Face', plane: n };
   }
 
+  /** The snap target under the mouse, shown with the marker; null if snapping is off or nothing is there. */
+  target() {
+    const hit = this.drag && this.on && this.mode !== 'grid' ? this.find() : null;
+    if (!hit) { this.mark.style.display = 'none'; return null; }
+    const s = this.app.viewport.toScreen(hit.point);
+    this.mark.style.display = '';
+    this.mark.style.left = s.x + 'px'; this.mark.style.top = s.y + 'px';
+    this.mark.firstChild.textContent = hit.kind;
+    return hit;
+  }
+
   _screen(p) {
     const r = this.app.viewport.dom.getBoundingClientRect(), cam = this.app.viewport.camera;
     const v = new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);

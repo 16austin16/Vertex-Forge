@@ -74,6 +74,7 @@ Use whatever modelling tools suit you. These are the quickest:
 - **Extrude an edge** (`E` in Edit mode with an edge selected): pulls it out into a new face. Move the mouse and click; `X`, `Y` or `Z` locks an axis.
 - **Grab** (`G`): the selection follows the mouse until you click. `X`, `Y` or `Z` locks an axis, `Shift` + the key locks the other two, and typing a number sets the distance. `Esc` or right-click cancels.
 - **Snapping** (🧲 above the viewport, or `Shift+Tab`): while you move something with the gizmo, its closest corner jumps to the vertex, edge, midpoint or face under the mouse. Choose what to snap to in the list. Hold `Ctrl` to flip it for one move. With one axis locked, the move lines up with the whole edge under the mouse; turn on **Each** (Edit mode) to line up every selected vertex by itself.
+- **Loop Cut** (`Ctrl+R` in Edit mode): point at an edge, click, slide the new line, click again. 🧲 Snap lines it up with other geometry; typing a number sets the distance. Needs four-sided faces; use the Knife on triangles.
 - **Knife** (`K` in Edit mode): drag a line across the view to slice every visible face under it. Select faces first to slice only those.
 - **Add → Cube**, then scale it, for floors, ceilings and roof slabs. In Edit mode (`Tab`), **Extrude** (`E`), **Inset** (`I`) and **Merge faces** (right-click) shape them further.
 - Keep walls about **0.2–0.3 m thick** and make floor and roof slabs overlap the walls slightly. Gaps let players see the void.

@@ -94,6 +94,7 @@ export class ActionBar {
           ['Inset', 'I', inset, !nF],
           ['Merge Faces', 'Alt+M', () => e.mergeFaces(), nF < 2],
           ['Subdivide', '', () => e.subdivide()],
+          ['Loop Cut', 'Ctrl+R', () => e.loopCut(), false, !!e.modal?.loop],
           ['Knife', 'K', () => e.knife(), false, !!e.modal?.knife],
           ['Triangulate', 'Ctrl+T', () => e.triangulate()],
           ['Duplicate', 'Ctrl+D', () => e.duplicateFaces(), !nF],

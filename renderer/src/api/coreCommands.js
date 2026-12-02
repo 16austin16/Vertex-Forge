@@ -156,7 +156,7 @@ export function registerCoreCommands(app) {
     run: (a, p) => { const o = need(a, p.object); const m = o.userData.vf.editMesh; m.smooth = !!p.smooth; if (p.angle != null) m.autoSmoothAngle = p.angle; a.sm.updateGeometry(o); a.commit('Shading'); return { ok: true }; } });
 
   // ----- mesh editing (structured, no edit-mode needed) -----
-  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | extrude_edges(edges, offset) — pull edges out into new faces (offset local) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object',
+  R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | loop_cut(edges: [[a,b]] one edge, amount 0..1) — cut the ring of quads through it | extrude_edges(edges, offset) — pull edges out into new faces (offset local) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object',
     params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?', edges: '[[a,b],...]?', point: '[x,y,z]? (slice, Y-up)', normal: '[x,y,z]? (slice)' },
     run: (a, p) => {
       const o = need(a, p.object);
@@ -166,6 +166,14 @@ export function registerCoreCommands(app) {
       let extra = {};
       switch (p.op) {
         case 'extrude': { const r = m.extrudeFaces(faces); m.translateVerts(r.verts, r.normal.map((n) => n * (p.distance ?? 1))); extra = { newVerts: [...r.verts] }; break; }
+        case 'loop_cut': {
+          if (!p.edges?.[0]) throw new Error('loop_cut needs edges: [[a,b]]');
+          const ring = m.edgeRing(...p.edges[0]);
+          if (!ring) throw new Error('No four-sided face uses that edge');
+          const r = m.loopCut(ring, ring.edges.map(() => Math.min(0.999, Math.max(0.001, p.amount ?? 0.5))));
+          remapFaceData(o, r.origin);
+          extra = { cut: r.cut, newVerts: [...r.newVerts] }; break;
+        }
         case 'extrude_edges': {
           if (!p.edges?.length) throw new Error('extrude_edges needs edges');
           const r = m.extrudeEdges(p.edges); m.translateVerts(r.verts, p.offset || [0, 1, 0]); m.continueUVs(r);

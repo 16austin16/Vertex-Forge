@@ -411,6 +411,7 @@ export class App {
       if (ctrl && fly.isMoving()) return; // Ctrl = slow movement while flying
       if (ctrl) {
         if (this.mode === 'edit' && k === 'KeyD') return run(() => this.edit.duplicateFaces());
+        if (this.mode === 'edit' && k === 'KeyR') return run(() => this.edit.loopCut());
         if (this.mode === 'edit' && k === 'KeyT') return run(() => this.edit.triangulate());
         if (k === 'KeyZ' && e.shiftKey) return run(() => this.redo());
         if (k === 'KeyZ') return run(() => this.undo());

@@ -807,8 +807,17 @@ export class EditMesh {
       mid.set(k, { v, a, t: side[a] / (side[a] - side[b]) });
     }
     if (!work.some((w) => w.cut)) return { cut: 0, newVerts, origin: this.faces.map((_, i) => i) };
+    return { ...this._applyCuts(work, mid, (v) => side[v] === 0), newVerts };
+  }
 
-    // 3. rebuild: insert the new vertices in every face using a crossed edge, then split the chosen faces
+  /**
+   * Split faces at new edge vertices. work: [{ r: record, o: old face, cut }], mid: edge key -> { v, a, t },
+   * isOn(v): v lies on the cut. Uncut neighbours get the new vertices too.
+   */
+  _applyCuts(work, mid, isOn) {
+    const key = (a, b) => (a < b ? a + '_' + b : b + '_' + a);
+    const lerp = (p, q, t) => p.map((x, i) => x + (q[i] - x) * t);
+    // rebuild: insert the new vertices in every face using a crossed edge, then split the chosen faces
     const recs = [], origin = [];
     let cut = 0;
     for (const w of work) {
@@ -832,7 +841,7 @@ export class EditMesh {
       const add = (corners) => { recs.push(this._pick(r, corners)); origin.push(w.o); };
       const loop = (i, j) => { const out = [i]; for (let k = i; k !== j;) { k = (k + 1) % r.f.length; out.push(k); } return out; };
       if (w.cut) {
-        const on = r.f.map((v, i) => (side[v] === 0 ? i : -1)).filter((i) => i >= 0);
+        const on = r.f.map((v, i) => (isOn(v) ? i : -1)).filter((i) => i >= 0);
         const A = on.length === 2 ? loop(on[0], on[1]) : [], B = on.length === 2 ? loop(on[1], on[0]) : [];
         if (A.length >= 3 && B.length >= 3) { add(A); add(B); cut++; continue; }
       } else if (len === 3 && inserted.length === 1) { // the end of the cut: keep the neighbour as clean triangles
@@ -843,7 +852,54 @@ export class EditMesh {
       add(r.f.map((_, i) => i));
     }
     this._setRecs(recs);
-    return { cut, newVerts, origin };
+    return { cut, origin };
+  }
+
+  /**
+   * The run of four-sided faces through edge a-b, as Blender's edge ring: { edges:[[a,b]…] all pointing the same
+   * way, faces:[…], closed }. null if no four-sided face uses the edge.
+   */
+  edgeRing(a, b) {
+    const key = (x, y) => (x < y ? x + '_' + y : y + '_' + x);
+    const uses = new Map();
+    this.faces.forEach((f, fi) => f.forEach((v, i) => { const k = key(v, f[(i + 1) % f.length]); if (!uses.has(k)) uses.set(k, []); uses.get(k).push(fi); }));
+    const seen = new Set();
+    const walk = (p, q) => {
+      const edges = [], faces = [];
+      for (;;) {
+        const fi = (uses.get(key(p, q)) || []).find((x) => !seen.has(x) && this.faces[x].length === 4);
+        if (fi === undefined) return { edges, faces, closed: false };
+        seen.add(fi);
+        faces.push(fi);
+        const f = this.faces[fi], i = f.indexOf(p), next = f[(i + 1) % 4] === q;
+        [p, q] = next ? [f[(i + 3) % 4], f[(i + 2) % 4]] : [f[(i + 1) % 4], f[(i + 2) % 4]];
+        if (key(p, q) === key(a, b)) return { edges, faces, closed: true };
+        edges.push([p, q]);
+      }
+    };
+    const fwd = walk(a, b);
+    if (!fwd.faces.length) return null;
+    if (fwd.closed) return { edges: [[a, b], ...fwd.edges], faces: fwd.faces, closed: true };
+    const back = walk(a, b);
+    return { edges: [...back.edges.reverse(), [a, b], ...fwd.edges], faces: [...back.faces.reverse(), ...fwd.faces], closed: false };
+  }
+
+  /** Cut a ring (edgeRing) with one line; ts[i] = position along ring.edges[i], 0..1. */
+  loopCut(ring, ts) {
+    this._sync();
+    const key = (x, y) => (x < y ? x + '_' + y : y + '_' + x);
+    const mid = new Map(), newVerts = new Set();
+    ring.edges.forEach(([a, b], i) => {
+      const k = key(a, b);
+      if (mid.has(k)) return;
+      const t = ts[i], p = this.positions[a], q = this.positions[b], v = this.positions.length;
+      this.positions.push(p.map((x, j) => x + (q[j] - x) * t));
+      newVerts.add(v);
+      mid.set(k, { v, a, t });
+    });
+    const cut = new Set(ring.faces);
+    const work = this.faces.map((_, fi) => ({ r: this._rec(fi), o: fi, cut: cut.has(fi) }));
+    return { ...this._applyCuts(work, mid, (v) => newVerts.has(v)), newVerts };
   }
 
   /** Copy selected faces into a new EditMesh (vertices compacted). */
