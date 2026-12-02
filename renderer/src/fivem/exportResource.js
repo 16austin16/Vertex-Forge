@@ -456,7 +456,7 @@ export async function collectFiveMResource(app, opts = {}) {
 
   const writeYmf = o.writeYmf ?? isMlo;
   if (writeYmf) {
-    add('stream/_manifest.ymf.xml', buildYmfXml({
+    add('stream/_manifest.ymf.pso.xml', buildYmfXml({
       imapDependencies: [{ imapName: ymapName, manifestFlags: isMlo ? 'INTERIOR_DATA' : '', itypDepArray: [ytypName, ...(sd.itypDeps || []).map(sanitizeName)] }],
       interiors: isMlo ? [{ name: mloName, bounds: collisionInfo ? [colName] : [] }] : [],
     }));

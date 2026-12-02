@@ -49,7 +49,7 @@ jobs:
           $j = $out | ConvertFrom-Json
           Get-ChildItem -Recurse test-out | Select-Object FullName, Length | Format-Table -AutoSize
           if (-not $j.ok) { Write-Error "conversion failed: $($j.failed | ConvertTo-Json -Depth 4)"; exit 1 }
-          if ($j.count -lt 8) { Write-Error "expected at least 8 converted files, got $($j.count)"; exit 1 }
+          if ($j.count -lt 10) { Write-Error "expected 10 converted files, got $($j.count)"; exit 1 }
 
       - name: Package
         shell: pwsh
