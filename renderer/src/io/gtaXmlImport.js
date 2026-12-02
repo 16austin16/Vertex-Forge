@@ -174,3 +174,89 @@ export async function importGtaXml(app, filePath, opts = {}) {
   }
   return { items, report: { textures: report, drawables: items.length } };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Vanilla props straight from the game (no CodeWalker): vf-gtatex `model` -> editable mesh.
+const f32 = (b64) => new Float32Array(b64ToBytes(b64).buffer);
+const u16 = (b64) => new Uint16Array(b64ToBytes(b64).buffer);
+
+/**
+ * Import a GTA V model (prop archetype name) as an editable object with full-size textures.
+ * Textures embedded in the model come with it; others are pulled from the game via the texture catalog.
+ * @returns {Promise<{ object, report:{textures:{model:[],game:[],missing:[]}, tris, file} }>}
+ */
+export async function importGtaModel(app, name, { position = null, progress } = {}) {
+  const gt = app.gtaTextures;
+  if (!app.native.gtatex?.model) throw new Error('Restart Vertex Forge to enable game model import');
+  if (!gt?.toolOk || !gt?.gameDir) throw new Error('Link your GTA V folder first (Library → GTA V Textures → Link game folder)');
+  progress?.(`Reading ${name} from GTA V…`);
+  const r = await app.native.gtatex.model(gt.gameDir, gt.toolPath, { name, texsize: 4096 });
+  const doc = JSON.parse(await app.native.readFile(r.file, 'utf8'));
+  const report = { model: [], game: [], missing: [] };
+
+  // one material slot per (texture, shader) pair
+  const slotKey = (m) => `${(m.texture || '').toLowerCase()}|${shaderKey(m.shader)}`;
+  const slots = new Map();
+  const positions = [], faces = [], uvs = [], faceMat = [];
+  for (const m of doc.meshes || []) {
+    const key = slotKey(m);
+    if (!slots.has(key)) slots.set(key, { index: slots.size, texture: m.texture, shader: shaderKey(m.shader) });
+    const slot = slots.get(key).index;
+    const P = f32(m.pos), U = m.uv ? f32(m.uv) : null, I = u16(m.idx);
+    const base = positions.length;
+    for (let i = 0; i < P.length; i += 3) positions.push([P[i], P[i + 2], -P[i + 1]]); // GTA Z-up -> Y-up
+    for (let i = 0; i + 2 < I.length; i += 3) {
+      const f = [I[i], I[i + 1], I[i + 2]];
+      if (f[0] === f[1] || f[1] === f[2] || f[0] === f[2]) continue;
+      faces.push(f.map((v) => v + base));
+      uvs.push(f.map((v) => (U ? [U[2 * v], 1 - U[2 * v + 1]] : [0, 0]))); // DirectX V -> OpenGL V
+      faceMat.push(slot);
+    }
+  }
+  if (!faces.length) throw new Error(`${name} has no geometry`);
+  const em = new EditMesh(positions, faces, uvs, faceMat);
+  em.mergeByDistance(1e-5);
+
+  const mats = [];
+  for (const s of [...slots.values()].sort((a, b) => a.index - b.index)) {
+    const mat = { name: s.texture || `${name}_${s.index}`, shader: s.shader, uv: { mode: 'stored', scale: 1 }, color: '#bfbfbf', roughness: 0.7, metalness: 0 };
+    if (s.shader === 'glass_env') mat.opacity = 0.35;
+    if (s.texture) {
+      const emb = doc.textures?.[s.texture] || Object.entries(doc.textures || {}).find(([n]) => n.toLowerCase() === s.texture.toLowerCase())?.[1];
+      if (emb?.png) {
+        mat.map = 'data:image/png;base64,' + emb.png;
+        report.model.push(s.texture);
+      } else {
+        const entry = gt.entries().find((x) => x._name === s.texture.toLowerCase());
+        if (entry) {
+          progress?.(`Pulling ${s.texture} from GTA V…`);
+          try {
+            const info = await gt.previewInfo(entry);
+            mat.map = info.dataURL;
+            mat.gta = { ytd: entry.ytd, name: entry.name, embed: false };
+            if (info.hasAlpha && mat.shader === 'default') mat.shader = 'alpha';
+            report.game.push(s.texture);
+          } catch { report.missing.push(s.texture); }
+        } else report.missing.push(s.texture);
+      }
+      if (mat.map) mat.color = '#ffffff';
+    }
+    mats.push(mat);
+  }
+
+  const a = app;
+  if (a.mode === 'edit') a.setMode('object');
+  const obj = a.sm.addMesh(em, { name, mats });
+  const p = position ? position : a.library?.defaultDropPoint?.();
+  if (p) obj.position.set(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2]);
+  a.sm.updateGeometry(obj);
+  a.sm.select([obj]);
+  a.commit('Import ' + name);
+  return { object: obj, report: { textures: report, tris: doc.tris, file: doc.file } };
+}
+
+/** MCP / script commands for importing GTA models. */
+export function registerGtaImportCommands(app) {
+  app.commands.register({ name: 'gta_prop_import', description: 'Import a vanilla GTA V prop (archetype name, e.g. prop_chair_01a) from the linked game as an editable mesh with its textures. position = world point (Y-up); default = where the camera aims.', params: { name: 'string', position: '[x,y,z]?' },
+    run: async (a, p) => { const o = await a.importGtaProp(p.name, p.position || null); return { name: o.name, id: o.userData.vf.id, slots: o.userData.vf.mats.length, tris: o.userData.vf.editMesh.triangleCount() }; } });
+}

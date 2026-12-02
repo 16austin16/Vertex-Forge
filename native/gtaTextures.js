@@ -533,16 +533,18 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
 
   /** Prop model (mesh + embedded textures) as JSON for previews; cached under userData/gta-models. */
   const modelInflight = new Map();
-  async function model(gameDir, toolPath, { name } = {}) {
+  async function model(gameDir, toolPath, { name, texsize = 256 } = {}) {
     if (!name) throw new ToolError('model needs a name', 'BAD_ARGS');
-    const target = path.join(path.dirname(cacheDir), 'gta-models', safeSegment(String(name).toLowerCase()) + '.json');
+    const full = texsize > 256;
+    // previews use small embedded textures; editable imports ask for full size (separate cache file)
+    const target = path.join(path.dirname(cacheDir), 'gta-models', safeSegment(String(name).toLowerCase()) + (full ? '_full' : '') + '.json');
     if (await nonEmptyFile(target)) return { ok: true, file: target, cached: true };
     const key = target.toLowerCase();
     if (modelInflight.has(key)) return modelInflight.get(key);
     const p = (async () => {
       assertGame(gameDir);
       await fs.promises.mkdir(path.dirname(target), { recursive: true });
-      const j = await run(toolPath, ['model', '--game', gameDir, '--name', String(name).toLowerCase(), '--out', target], T.export);
+      const j = await run(toolPath, ['model', '--game', gameDir, '--name', String(name).toLowerCase(), '--out', target, '--texsize', String(full ? 4096 : 256)], T.export);
       if (!(await nonEmptyFile(target))) throw new ToolError(`vf-gtatex model wrote no file for ${name}`, 'TOOL_OUTPUT');
       return { ok: true, file: target, cached: false, model: j.model, tris: j.tris };
     })();

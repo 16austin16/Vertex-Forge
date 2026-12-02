@@ -10,7 +10,7 @@ import { isTyping } from './viewport/FlyCamera.js';
 import { EditMode } from './edit/EditMode.js';
 import { exportObjects, EXPORT_FORMATS } from './io/exporters.js';
 import { importFile } from './io/importers.js';
-import { importGtaXml, isGtaXml } from './io/gtaXmlImport.js';
+import { importGtaXml, isGtaXml, importGtaModel, registerGtaImportCommands } from './io/gtaXmlImport.js';
 import { CommandRegistry } from './api/commands.js';
 import { registerCoreCommands } from './api/coreCommands.js';
 import { startRpc } from './api/rpc.js';
@@ -55,6 +55,7 @@ export class App {
     this.matLibrary = new MaterialLibrary(this);
     this.propPreviews = new PropPreviews(this);
     registerMaterialLibraryCommands(this);
+    registerGtaImportCommands(this);
     try { await this.matLibrary.init(); } catch (e) { console.error('[materials library]', e); }
     await this.extensions.loadBuiltins();
     this.ui.build();
@@ -478,6 +479,21 @@ export class App {
       this.ui.dialog({ title: 'Some textures were not found', body: Object.assign(document.createElement('pre'), { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto', textContent: `${t.missing.join('\n')}\n\n(${why})` }) });
     }
     return objs;
+  }
+
+  /** Import a vanilla GTA V prop straight from the game as an editable mesh (textures included). */
+  async importGtaProp(name, position = null) {
+    this.toast(`Importing ${name} from GTA V…`, 'info', 2500);
+    try {
+      const { object, report } = await importGtaModel(this, name, { position, progress: (m) => this.status(m) });
+      const t = report.textures;
+      const parts = [`${report.tris.toLocaleString()} tris`];
+      if (t.model.length) parts.push(`${t.model.length} texture(s) from the model`);
+      if (t.game.length) parts.push(`${t.game.length} from texture dictionaries`);
+      if (t.missing.length) parts.push(`${t.missing.length} missing (${t.missing.slice(0, 3).join(', ')}${t.missing.length > 3 ? '…' : ''})`);
+      this.toast(`Imported ${object.name}: ${parts.join(', ')}`, t.missing.length ? 'warn' : 'ok', 7000);
+      return object;
+    } finally { this.status(''); }
   }
 
   /** Export with automatic triangulation & optimisation. */

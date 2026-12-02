@@ -267,6 +267,11 @@ command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply). up_axis 
 });
 command('save_project', 'Save the scene as a .vforge project (path optional if already saved).', { path: z.string().optional() });
 
+// ----- GTA V game models
+command('gta_prop_import', 'Import a vanilla GTA V prop (archetype name, e.g. prop_chair_01a) from the linked game as an editable mesh with its textures. Needs the GTA V folder linked and converter 1.2+.', {
+  name: z.string(), position: Vec3('[x,y,z] world point (Y-up)').optional(),
+});
+
 // ----- material library
 command('material_library_list', 'List library materials: built-in presets (wall, glass, grime…) and saved materials (shared by all projects).', {
   search: z.string().optional(),

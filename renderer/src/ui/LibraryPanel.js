@@ -602,7 +602,7 @@ export class LibraryPanel {
     const cats = this.ext.categories(lib.id);
     if (st.category !== 'All' && !cats.some((c) => c.name === st.category)) st.category = 'All';
     r.append(this._search(st, update, 'Search props…'), this._chips(cats, st, lib.count, update), grid,
-      el('div', { class: 'vf-hint lib-foot' }, 'Click to place where you\'re looking · drag onto a surface · placed as FiveM entity markers'));
+      el('div', { class: 'vf-hint lib-foot' }, 'Click: place as a FiveM entity marker · drag onto a surface · Shift+click (or right-click → Import as Editable Mesh): bring in the real model with its textures'));
     update();
   }
 
@@ -634,12 +634,16 @@ export class LibraryPanel {
       full: canPrev ? () => PP.thumbnail(p.name, 360) : null,
       info,
     });
-    card.addEventListener('click', () => this.placeProp(p));
+    card.addEventListener('click', (ev) => {
+      if (ev.shiftKey && PP?.available()) this.app.importGtaProp(p.name).catch((err) => this.app.toast(`Could not import ${p.name}: ${cleanError(err)}`, 'error', 7000));
+      else this.placeProp(p);
+    });
     card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-vf-prop', JSON.stringify({ lib: lib.id, name: p.name })); e.dataTransfer.effectAllowed = 'copy'; });
     card.addEventListener('contextmenu', (e) => {
       e.preventDefault(); e.stopPropagation();
       this.ui._popup(e, [
         { label: 'Place Where Looking', action: () => this.placeProp(p) },
+        { label: 'Import as Editable Mesh', sc: 'Shift+Click', disabled: !this.app.propPreviews?.available(), action: () => this.app.importGtaProp(p.name).catch((err) => this.app.toast(`Could not import ${p.name}: ${cleanError(err)}`, 'error', 7000)) },
         { label: 'Copy Name', action: () => navigator.clipboard.writeText(p.name).then(() => this.app.toast('Copied ' + p.name)) },
       ], p.name);
     });
