@@ -135,11 +135,11 @@ input[type=color].vf-input { padding: 0 2px; height: 26px; }
 .ab-group { display: flex; align-items: center; gap: 2px; background: #1d1d1de6; border: 1px solid #0008; border-radius: 6px; padding: 3px; box-shadow: 0 4px 14px #0006; }
 .ab-label { color: var(--fg-dim); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; padding: 0 6px 0 4px; }
 .ab { background: var(--bg2); border: 1px solid transparent; color: var(--fg); border-radius: 4px; padding: 4px 8px; font: inherit; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.ab:hover:not(:disabled) { background: var(--bg4); }
-.ab:disabled { opacity: .38; cursor: default; }
+.ab:hover:not(:disabled):not([aria-disabled=true]) { background: var(--bg4); }
+.ab[aria-disabled=true], .ab:disabled { opacity: .38; cursor: default; }
 .ab.on { background: var(--accent2); color: #fff; }
 .ab.primary { background: var(--accent2); color: #fff; }
-.ab.danger:hover:not(:disabled) { background: #5a2523; border-color: var(--danger); }
+.ab.danger:hover:not(:disabled):not([aria-disabled=true]) { background: #5a2523; border-color: var(--danger); }
 .ab kbd { font-family: inherit; font-size: 9.5px; color: var(--fg-dim); background: var(--bg0); border-radius: 3px; padding: 0 4px; }
 .ab.primary kbd, .ab.on kbd { color: #dfe9ff; background: #0003; }
 

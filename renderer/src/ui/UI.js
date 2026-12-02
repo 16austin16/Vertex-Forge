@@ -1,4 +1,5 @@
 // UI — menubar, toolbar, outliner, properties, status bar, dialogs, toasts.
+import { tipTarget, tipFor } from './tips.js';
 import { SNAP_MODES } from '../viewport/Snapper.js';
 import * as THREE from 'three';
 import { el, vec3Input, numInput, row, section, btn } from './dom.js';
@@ -77,25 +78,32 @@ export class UI {
     this._setupTooltips();
   }
 
-  /** Styled hover descriptions for any element with data-tip="…" (shows after a short delay). */
+  /** Styled hover descriptions (tips.js) for every button, menu item and field; shows after a short delay. */
   _setupTooltips() {
     const tip = el('div', { class: 'vf-tip' });
     document.body.append(tip);
     let timer = null, cur = null;
     const hide = () => { clearTimeout(timer); timer = null; cur = null; tip.classList.remove('show'); };
     document.addEventListener('pointerover', (e) => {
-      const t = e.target.closest?.('[data-tip]');
+      const t = tipTarget(e.target);
       if (t === cur) return;
       hide();
       if (!t) return;
+      // the styled tip replaces the browser's own
+      if (t.title) { t.dataset.title = t.title; t.setAttribute('aria-label', t.title); t.removeAttribute('title'); }
+      const text = tipFor(t);
+      // open menus and submenus are not covered by a tip
+      if (!text || (t.classList.contains('menu') && t.classList.contains('open')) || (t.classList.contains('item') && t.querySelector('.dropdown'))) return;
       cur = t;
       timer = setTimeout(() => {
         if (!cur?.isConnected) return;
-        tip.textContent = cur.dataset.tip;
+        tip.textContent = text;
         tip.classList.add('show');
         const r = cur.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
         // prefer the left side of the sidebar control, else below it
         let x = r.left - w - 10, y = r.top + r.height / 2 - h / 2;
+        if (cur.classList.contains('item') || cur.classList.contains('tb')) x = r.right + 10 + w < window.innerWidth ? r.right + 10 : r.left - w - 10; // beside menus and the toolbar
+        else if (cur.classList.contains('ab') || cur.closest('#vp-header, #menubar')) { x = -1; if (r.bottom + h + 10 > window.innerHeight || cur.closest('#action-bar')) { tip.style.left = Math.min(Math.max(6, r.left), window.innerWidth - w - 6) + 'px'; tip.style.top = r.top - h - 8 + 'px'; return; } }
         if (x < 6) { x = Math.min(Math.max(6, r.left), window.innerWidth - w - 6); y = r.bottom + 6; }
         y = Math.min(Math.max(6, y), window.innerHeight - h - 6);
         tip.style.left = x + 'px'; tip.style.top = y + 'px';

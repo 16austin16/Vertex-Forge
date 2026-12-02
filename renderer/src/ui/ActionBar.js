@@ -141,8 +141,8 @@ export class ActionBar {
       const grp = el('div', { class: 'ab-group' });
       if (g.group) grp.append(el('span', { class: 'ab-label' }, g.group));
       for (const [label, key, fn, disabled, on, kind] of g.items) {
-        const b = el('button', { class: `ab ${kind || ''}${on ? ' on' : ''}`, title: key ? `${label} (${key})` : label, disabled: !!disabled }, label, key && !key.includes(' ') ? el('kbd', {}, key) : null);
-        b.addEventListener('click', (ev) => { Promise.resolve(fn(ev)).catch((err) => this.app.toast(String(err.message || err), 'error')); });
+        const b = el('button', { class: `ab ${kind || ''}${on ? ' on' : ''}`, title: key ? `${label} (${key})` : label, 'aria-disabled': disabled ? 'true' : null }, label, key && !key.includes(' ') ? el('kbd', {}, key) : null);
+        b.addEventListener('click', (ev) => { if (disabled) return; Promise.resolve(fn(ev)).catch((err) => this.app.toast(String(err.message || err), 'error')); });
         grp.append(b);
       }
       this.bar.append(grp);
