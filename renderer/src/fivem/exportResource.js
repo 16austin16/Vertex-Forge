@@ -263,10 +263,14 @@ export async function collectFiveMResource(app, opts = {}) {
           out.textures[def.spec] = s || tex.flat('s', state);
           if (!s && shader === 'normal_spec') out.params.specularIntensityMult = Math.round(Math.max(0, Math.min(1, 1 - Number(mat.roughness ?? 0.6))) * 100) / 100;
         }
-        if (shader === 'terrain_cb_w_4lyr') { // single-layer terrain: repeat layer 0, same bump
+        if (shader === 'terrain_cb_w_4lyr') { // imported 4-layer terrain keeps its layers; a missing one repeats layer 0
           for (let l = 1; l < 4; l++) {
-            if (out.textures.TextureSampler_layer0) out.textures[`TextureSampler_layer${l}`] = out.textures.TextureSampler_layer0;
-            out.textures[`BumpSampler_layer${l}`] = out.textures.BumpSampler_layer0;
+            const L = mat.layers?.[l - 1];
+            const ls = tex.stem(L?.name || `${mat.name || ob.name}_l${l}`);
+            const d = L?.map ? await tex.diffuse({ map: L.map, gta: L.gta, name: L.name, opacity: 1 }, fmtShader, ls, `${what} layer ${l}`, state) : out.textures.TextureSampler_layer0;
+            if (d) out.textures[`TextureSampler_layer${l}`] = d;
+            const n = L?.normalMap ? await tex.image(L.normalMap, { kind: 'normal', stem: ls, suffix: 'n', state, what: `${what} layer ${l} normalMap` }) : null;
+            out.textures[`BumpSampler_layer${l}`] = n || out.textures.BumpSampler_layer0;
           }
         }
       }

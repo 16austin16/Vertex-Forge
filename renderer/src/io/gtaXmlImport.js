@@ -4,7 +4,7 @@
 //   2. the texture straight from the linked GTA V install (found by name in the texture catalog), else
 //   3. reported as missing.
 import { EditMesh } from '../core/EditMesh.js';
-import { decodeDDS, rgbaToPngDataURL } from '../gta/ddsDecode.js';
+import { TexturePuller, shaderTextures, slotMissing, dirOf, sepOf, baseOf } from './texturePull.js';
 
 export const isGtaXml = (p) => /\.(ydr|yft|ydd)\.xml$/i.test(p);
 
@@ -14,8 +14,6 @@ const kids = (el, tag) => (el ? [...el.children].filter((c) => c.tagName === tag
 const kid = (el, tag) => kids(el, tag)[0] || null;
 const text = (el) => (el?.textContent || '').trim();
 const b64ToBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
-const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, '');
-const sep = (p) => (p.includes('\\') ? '\\' : '/');
 
 /** GTA shader file -> our shader key. */
 function shaderKey(fileName) {
@@ -45,8 +43,8 @@ function parseDrawable(d, fallbackName) {
     return { name: text(kid(s, 'Name')), fileName: text(kid(s, 'FileName')), params };
   });
 
-  const positions = [], faces = [], uvs = [], faceMat = [], col0 = [];
-  let hasColour = false;
+  const positions = [], faces = [], uvs = [], faceMat = [], col0 = [], col1 = [], col2 = [];
+  let hasColour = false, has1 = false, has2 = false;
   const models = kid(d, 'DrawableModelsHigh') || kid(d, 'DrawableModelsMedium') || kid(d, 'DrawableModels');
   for (const m of kids(models, 'Item')) {
     for (const g of kids(kid(m, 'Geometries'), 'Item')) {
@@ -56,9 +54,11 @@ function parseDrawable(d, fallbackName) {
       const data = [...(vb?.children || [])].find((c) => /^Data\d?$/.test(c.tagName));
       const idx = text(kid(kid(g, 'IndexBuffer'), 'Data')).split(/\s+/).filter(Boolean).map(Number);
       if (!data || !layout.includes('Position') || !idx.length) continue;
-      const pi = layout.indexOf('Position'), ti = layout.indexOf('TexCoord0'), ci = layout.indexOf('Colour0');
+      const pi = layout.indexOf('Position'), ti = layout.indexOf('TexCoord0'), ci = layout.indexOf('Colour0'), c1 = layout.indexOf('Colour1');
+      // Colour1 = terrain blend weights (our channel 2), otherwise channel 1
+      const terrain = shaderKey(shaders[shaderIndex]?.fileName) === 'terrain_cb_w_4lyr';
       const base = positions.length;
-      const vUV = [], vCol = [];
+      const vUV = [], vCol = [], vC1 = [];
       for (const line of text(data).split(/\r?\n/)) {
         if (!line.trim()) continue;
         const comps = line.trim().split(/\s{2,}/).map((c) => c.trim().split(/\s+/).map(Number));
@@ -74,6 +74,7 @@ function parseDrawable(d, fallbackName) {
         const t = ti >= 0 ? comps[ti] : null;
         vUV.push(t ? [t[0], 1 - t[1]] : [0, 0]); // DirectX V -> OpenGL V
         if (ci >= 0) { hasColour = true; vCol.push(comps[ci].slice(0, 4).map((x) => Math.round(x))); } else vCol.push(null);
+        vC1.push(c1 >= 0 ? comps[c1].slice(0, 4).map((x) => Math.round(x)) : null);
       }
       for (let i = 0; i + 2 < idx.length; i += 3) {
         const f = [idx[i], idx[i + 1], idx[i + 2]];
@@ -81,11 +82,15 @@ function parseDrawable(d, fallbackName) {
         faces.push(f.map((v) => v + base));
         uvs.push(f.map((v) => vUV[v].slice()));
         col0.push(f.map((v) => vCol[v] || [255, 255, 255, 255]));
+        const w = c1 >= 0 ? f.map((v) => vC1[v]) : null;
+        col1.push(terrain ? null : w);
+        col2.push(terrain ? w : null);
+        if (w) { if (terrain) has2 = true; else has1 = true; }
         faceMat.push(shaderIndex);
       }
     }
   }
-  const em = new EditMesh(positions, faces, uvs, faceMat, hasColour ? { 0: col0 } : null);
+  const em = new EditMesh(positions, faces, uvs, faceMat, { ...(hasColour ? { 0: col0 } : {}), ...(has1 ? { 1: col1 } : {}), ...(has2 ? { 2: col2 } : {}) });
   em.mergeByDistance(1e-5); // GTA splits vertices at UV seams; weld so the mesh is editable (corner UVs kept)
   return { name, editMesh: em, shaders, embedded };
 }
@@ -96,83 +101,106 @@ function parseDrawable(d, fallbackName) {
  */
 export async function importGtaXml(app, filePath, opts = {}) {
   const xml = await app.native.readFile(filePath, 'utf8');
+  const base = baseOf(filePath);
+  const drawables = drawablesOf(xml, base);
+  const puller = new TexturePuller(app, { dirs: [dirOf(filePath) + sepOf(filePath) + base], owner: base, progress: opts.progress }); // CodeWalker: textures in a folder named after the file
+  const items = [];
+  for (let di = 0; di < drawables.length; di++) {
+    const d = parseDrawable(drawables[di], drawables.length > 1 ? `${base}_${di}` : base);
+    if (!d.editMesh.faces.length) continue;
+    const list = d.shaders.length ? d.shaders : [{ params: {}, fileName: 'default.sps', name: 'default' }];
+    const mats = await Promise.all(list.map(async (s, si) => {
+      const tex = shaderTextures(s.params);
+      const mat = { name: slotName(s, si), shader: shaderKey(s.fileName), uv: { mode: 'stored', scale: 1 }, color: '#bfbfbf', roughness: 0.7, metalness: 0 };
+      if (mat.shader === 'emissivenight') mat.emissive = s.params.emissiveMultiplier?.x || 1;
+      if (mat.shader === 'glass_env') mat.opacity = 0.35;
+      return Object.assign(mat, await puller.patchFor(mat, tex, d.embedded));
+    }));
+    items.push({ name: d.name, editMesh: d.editMesh, mats, props: { gtaXml: { path: filePath, index: di } } });
+  }
+  return { items, report: { textures: puller.report, drawables: items.length } };
+}
+
+const slotName = (s, si) => shaderTextures(s.params).map || `${s.name || 'shader'}_${si}`;
+
+/** Drawables of a model XML document. */
+function drawablesOf(xml, base) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const err = doc.querySelector('parsererror');
   if (err) throw new Error('Not valid XML: ' + err.textContent.slice(0, 200));
   const root = doc.documentElement;
-  const base = filePath.replace(/^.*[\\/]/, '').replace(/\.(ydr|yft|ydd)\.xml$/i, '');
   let drawables = [];
   if (root.tagName === 'Drawable') drawables = [root];
   else if (root.tagName === 'Fragment') drawables = [root.querySelector('Drawable')].filter(Boolean);
   else if (root.tagName === 'DrawableDictionary') drawables = kids(root, 'Item');
   else drawables = [...root.getElementsByTagName('Drawable')];
   if (!drawables.length) throw new Error(`No drawable found in ${base} (root <${root.tagName}>)`);
+  return drawables;
+}
 
-  const texDir = dirOf(filePath) + sep(filePath) + base; // CodeWalker: textures in a folder named after the file
-  const gt = app.gtaTextures;
-  const cache = new Map();
-  const report = { folder: [], game: [], missing: [] };
-  const pull = async (name, embeddedFile) => {
-    const k = name.toLowerCase();
-    if (cache.has(k)) return cache.get(k);
-    let res = null;
-    // 1. dds next to the xml
-    const candidates = [embeddedFile, name + '.dds'].filter(Boolean).map((f) => texDir + sep(filePath) + f);
-    for (const c of candidates) {
-      if (!(await app.native.exists(c))) continue;
-      try {
-        const d = decodeDDS(b64ToBytes(await app.native.readFile(c, 'base64')));
-        res = { dataURL: rgbaToPngDataURL(d.data, d.width, d.height), hasAlpha: !!d.hasAlpha, source: 'folder', gta: null };
-        report.folder.push(name);
-        break;
-      } catch { /* try the next candidate */ }
-    }
-    // 2. from the game
-    if (!res && gt?.entries) {
-      const entry = gt.entries().find((x) => x._name === k);
-      if (entry && gt.toolOk) {
-        opts.progress?.(`Pulling ${name} from GTA V…`);
-        try {
-          const info = await gt.previewInfo(entry);
-          res = { dataURL: info.dataURL, hasAlpha: !!info.hasAlpha, source: 'game', gta: { ytd: entry.ytd, name: entry.name, embed: false } };
-          report.game.push(name);
-        } catch { /* fall through to missing */ }
-      }
-    }
-    if (!res) report.missing.push(name);
-    cache.set(k, res);
-    return res;
+/**
+ * Pull the textures that imported objects are missing. Texture names come from (in order) the slot's recorded
+ * names, the model XML the object came from (or one found in the last import folder, or opts.xmlPath), and the
+ * slot's own name. Textures a slot already has are kept unless opts.replace.
+ * @returns {Promise<{objects, slots, textures:{folder,game,missing}, needXml:string[]}>}
+ */
+export async function pullTextures(app, objs, { xmlPath = null, replace = false, progress = null } = {}) {
+  const out = { objects: 0, slots: 0, textures: { folder: [], game: [], missing: [] }, needXml: [] };
+  const cacheXml = new Map();
+  const readXml = async (p) => {
+    if (!cacheXml.has(p)) cacheXml.set(p, (async () => ((await app.native.exists(p)) ? drawablesOf(await app.native.readFile(p, 'utf8'), baseOf(p)) : null))().catch(() => null));
+    return cacheXml.get(p);
   };
-
-  const items = [];
-  for (let di = 0; di < drawables.length; di++) {
-    const d = parseDrawable(drawables[di], drawables.length > 1 ? `${base}_${di}` : base);
-    if (!d.editMesh.faces.length) continue;
-    const mats = [];
-    for (let si = 0; si < Math.max(1, d.shaders.length); si++) {
-      const s = d.shaders[si] || { params: {}, fileName: 'default.sps', name: 'default' };
-      const diff = s.params.DiffuseSampler?.texture || s.params.DiffuseSampler2?.texture;
-      const bump = s.params.BumpSampler?.texture;
-      const spec = s.params.SpecSampler?.texture;
-      const mat = { name: diff || `${s.name || 'shader'}_${si}`, shader: shaderKey(s.fileName), uv: { mode: 'stored', scale: 1 }, color: '#bfbfbf', roughness: 0.7, metalness: 0 };
-      if (mat.shader === 'emissivenight') mat.emissive = s.params.emissiveMultiplier?.x || 1;
-      if (mat.shader === 'glass_env') mat.opacity = 0.35;
-      for (const [key, tex] of [['map', diff], ['normalMap', bump], ['specMap', spec]]) {
-        if (!tex) continue;
-        const r = await pull(tex, d.embedded.get(tex.toLowerCase()));
-        if (!r) continue;
-        mat[key] = r.dataURL;
-        if (key === 'map') {
-          mat.color = '#ffffff';
-          if (r.gta) mat.gta = r.gta;
-          if (r.hasAlpha && mat.shader === 'default') mat.shader = 'alpha';
-        }
-      }
-      mats.push(mat);
+  const importDir = app.settings.get('importDir');
+  await app.gtaTextures?.init?.();
+  for (const o of objs) {
+    const vf = o.userData.vf;
+    const stem = o.name.replace(/\.\d{3}$/, '');
+    const paths = [xmlPath, vf.props.gtaXml?.path, ...(importDir ? ['ydr', 'yft', 'ydd'].map((x) => `${importDir}${sepOf(importDir)}${stem}.${x}.xml`) : [])].filter(Boolean);
+    let d = null, src = null;
+    for (const p of paths) {
+      const list = await readXml(p);
+      if (!list) continue;
+      const all = list.map((e, i) => parseDrawable(e, list.length > 1 ? `${baseOf(p)}_${i}` : baseOf(p)));
+      d = all.find((x) => x.name.toLowerCase() === stem.toLowerCase()) || (all.length === 1 ? all[0] : all[vf.props.gtaXml?.index ?? -1]) || null;
+      if (d) { src = p; break; }
     }
-    items.push({ name: d.name, editMesh: d.editMesh, mats });
+    const puller = new TexturePuller(app, { dirs: src ? [dirOf(src) + sepOf(src) + baseOf(src)] : [], owner: stem, progress });
+    // slot -> shader: same position and name first, then by name
+    const shaderFor = (m, i) => {
+      if (!d) return null;
+      const nm = m.name.replace(/\.\d{3}$/, '').toLowerCase();
+      const hit = (s, si) => s && [slotName(s, si), `${s.name || 'shader'}_${si}`].some((x) => x.toLowerCase() === nm);
+      return hit(d.shaders[i], i) ? d.shaders[i] : d.shaders.find((s, si) => hit(s, si)) || (vf.mats.length === d.shaders.length ? d.shaders[i] : null);
+    };
+    let changed = false, unknown = false;
+    await Promise.all(vf.mats.map(async (m, i) => {
+      const s = shaderFor(m, i);
+      let tex = s ? shaderTextures(s.params) : m.tex || null;
+      if (!tex && !m.map) {
+        const nm = m.name.replace(/\.\d{3}$/, '').toLowerCase();
+        if (app.gtaTextures?.entries?.().some((e) => e._name === nm)) tex = { map: nm, normalMap: null, specMap: null, layers: null };
+        else if (!/^material$/i.test(nm)) unknown = true;
+      }
+      if (!tex || !(replace || slotMissing(m, tex))) return;
+      const patch = await puller.patchFor(replace ? { ...m, map: null, normalMap: null, specMap: null, layers: null } : m, tex, d?.embedded);
+      if (s && (!m.shader || m.shader === 'default')) { const k = shaderKey(s.fileName); if (k !== 'default') patch.shader = k; }
+      if (patch.map || patch.normalMap || patch.specMap || patch.layers?.some((l) => l.map)) { Object.assign(m, patch); changed = true; out.slots++; }
+    }));
+    // terrain blend weights (older imports did not keep them); only when the mesh is unchanged since import
+    const em = vf.editMesh;
+    if (d && vf.mats.some((m) => m.layers) && !em.colors[2] && d.editMesh.colors[2]
+      && d.editMesh.faces.length === em.faces.length && d.editMesh.faceMat.every((x, i) => x === em.faceMat[i])) {
+      em.colors[2] = d.editMesh.colors[2];
+      changed = true;
+    }
+    if (src && changed) vf.props.gtaXml = { path: src, index: vf.props.gtaXml?.index ?? 0 };
+    if (changed) { out.objects++; app.sm._rebuildMaterials(o); app.sm.updateGeometry(o); app.sm.emit('material', o); }
+    if (unknown && !d) out.needXml.push(o.name);
+    for (const k of ['folder', 'game', 'missing']) out.textures[k].push(...puller.report[k]);
   }
-  return { items, report: { textures: report, drawables: items.length } };
+  for (const k of ['folder', 'game', 'missing']) out.textures[k] = [...new Set(out.textures[k])];
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -266,6 +294,13 @@ export async function importGtaModel(app, name, { position = null, progress } = 
 
 /** MCP / script commands for importing GTA models. */
 export function registerGtaImportCommands(app) {
+  app.commands.register({ name: 'pull_textures', description: 'Pull the textures imported GTA models are missing (from the exported .dds folder, else the linked GTA V). objects: names (default: selection, else everything). xml: the model .ydr/.yft/.ydd .xml to read texture names from. replace: reload textures the slots already have.', params: { objects: 'string[]?', xml: 'string?', replace: 'bool?' },
+    run: async (a, p) => {
+      const objs = p.objects ? p.objects.map((n) => { const o = a.sm.resolve(n); if (!o) throw new Error('Object not found: ' + n); return o; }) : a.sm.selection.length ? a.sm.selection : a.sm.objects;
+      const r = await pullTextures(a, [...objs], { xmlPath: p.xml || null, replace: !!p.replace });
+      if (r.objects) a.commit('Pull textures');
+      return r;
+    } });
   app.commands.register({ name: 'gta_locate', description: "Find where GTA V's map files place a model (archetype name): GTA position, rotation [w,x,y,z] (true), scale, ymap. First call indexes the whole map (minutes), then it is cached.", params: { name: 'string' },
     run: async (a, p) => { const gt = a.gtaTextures; if (!gt?.toolOk) throw new Error('Link the GTA V folder first'); return a.native.gtatex.locate(gt.gameDir, gt.toolPath, { name: p.name }); } });
   app.commands.register({ name: 'gta_place_at_map_location', description: 'Move an imported GTA model object to where the game map places it (nearest placement to the camera, or index).', params: { object: 'string', name: 'string? archetype (default: object name)', index: 'number?' },

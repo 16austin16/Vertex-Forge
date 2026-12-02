@@ -170,6 +170,10 @@ export class UI {
         { label: 'Camera Settings…', action: () => this.showSettings() },
       ] },
     ];
+    menus.push({ label: 'Tools', items: [
+      { label: 'Pull Textures', action: () => a.pullTexturesDialog() },
+      { label: 'Check Mesh (problems)…', action: () => this.showCheckMesh() },
+    ] });
     for (const ext of a.extensions.enabled()) {
       if (ext.menu) {
         try { menus.push({ label: ext.menuLabel || ext.name, items: ext.menu(a).map(normalizeItem) }); } catch (e) { console.error(e); }
@@ -363,6 +367,7 @@ export class UI {
           { separator: true },
           { label: 'Frame Selected', sc: 'F', action: () => a.frameSelection() },
           { label: 'Hide', sc: 'H', action: () => { sel.forEach((s) => (s.visible = false)); a.sm.deselectAll(); a.events.emit('scene'); a.viewport.requestRender(); } },
+          { label: 'Pull Textures', action: () => a.pullTexturesDialog() },
           { label: 'Move to Collection', sc: 'M', submenu: this._moveToCollectionItems(sel) },
           { label: 'Save to Library…', action: () => this.library.saveSelection() },
           { label: 'Export Selected…', action: () => this.showExportDialog() },

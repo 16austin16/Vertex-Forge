@@ -211,6 +211,8 @@ export class EditMesh {
     let vertexNormals = null;
     if (this.smooth) vertexNormals = this._smoothCornerNormals(fn);
     const ch = opts.colorChannel;
+    const blendLayer = opts.blendChannel != null ? this.colors[opts.blendChannel] : null; // terrain layer weights
+    const blend = [];
     const allCh = opts.allColors ? Object.keys(this.colors).map(Number) : [];
     const allCols = Object.fromEntries(allCh.map((c) => [c, []]));
     const colLayer = ch != null ? this.colors[ch] : null;
@@ -233,6 +235,7 @@ export class EditMesh {
           nor.push(nn.x, nn.y, nn.z);
           uv.push(fuv[c][0], fuv[c][1]);
           if (ch != null) { const cc = fcol ? fcol[c] : defCol; col.push(cc[0] / 255, cc[1] / 255, cc[2] / 255); }
+          if (blendLayer) { const cc = blendLayer[fi]?.[c]; blend.push(cc ? cc[1] / 255 : 0, cc ? cc[2] / 255 : 0); }
           for (const k of allCh) { const cs = this.colors[k][fi]; const cc = cs ? cs[c] : null; allCols[k].push(...(cc || [-1, -1, -1, -1])); }
           vcount++;
         }
@@ -245,6 +248,7 @@ export class EditMesh {
     const g = new THREE.BufferGeometry();
     for (const gr of groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
     if (ch != null) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    if (blendLayer) g.setAttribute('vfblend', new THREE.Float32BufferAttribute(blend, 2));
     // -1 marks "unset" corners; the exporter fills them with the channel default
     for (const k of allCh) g.setAttribute('vfcolor' + k, new THREE.Int16BufferAttribute(allCols[k], 4));
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

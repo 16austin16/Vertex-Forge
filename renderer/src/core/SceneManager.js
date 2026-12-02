@@ -142,7 +142,7 @@ export class SceneManager extends Events {
   geometryOptions(obj) {
     const vf = obj.userData.vf;
     obj.updateMatrixWorld(true);
-    return { uvOpts: vf.mats.map((m) => m.uv), matrix: obj.matrixWorld, colorChannel: this.vertexColorView ?? null };
+    return { uvOpts: vf.mats.map((m) => m.uv), matrix: obj.matrixWorld, colorChannel: this.vertexColorView ?? null, blendChannel: vf.mats.some((m) => m.layers) ? 2 : null };
   }
 
   updateGeometry(obj) {
@@ -248,6 +248,19 @@ export class SceneManager extends Events {
       mat.emissive = new THREE.Color(m.map ? '#ffffff' : m.color);
       mat.emissiveMap = mat.map;
       mat.emissiveIntensity = Math.min(4, m.emissive / 2 + 0.5);
+    }
+    if (m.map && m.layers?.some((l) => l?.map)) {
+      // GTA 4-layer terrain: layers 1-4 mixed by the vertex weights (green, blue) like the game's shader
+      const t = m.layers.map((l) => this._tex(l?.map || m.map));
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.vfL1 = { value: t[0] }; sh.uniforms.vfL2 = { value: t[1] }; sh.uniforms.vfL3 = { value: t[2] };
+        sh.vertexShader = 'attribute vec2 vfblend;\nvarying vec2 vVfBlend;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvVfBlend = vfblend;');
+        sh.fragmentShader = 'uniform sampler2D vfL1, vfL2, vfL3;\nvarying vec2 vVfBlend;\n' + sh.fragmentShader.replace('#include <map_fragment>', [
+          'vec4 vfA = mix(texture2D(map, vMapUv), texture2D(vfL1, vMapUv), vVfBlend.y);',
+          'vec4 vfB = mix(texture2D(vfL2, vMapUv), texture2D(vfL3, vMapUv), vVfBlend.y);',
+          'diffuseColor *= vec4(mix(vfA, vfB, vVfBlend.x).rgb, 1.0);'].join('\n'));
+      };
+      mat.customProgramCacheKey = () => 'vf-terrain4';
     }
     mat.userData.vfShader = shader;
     return mat;

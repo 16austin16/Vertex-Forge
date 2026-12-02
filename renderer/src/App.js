@@ -10,7 +10,10 @@ import { isTyping } from './viewport/FlyCamera.js';
 import { EditMode } from './edit/EditMode.js';
 import { exportObjects, EXPORT_FORMATS } from './io/exporters.js';
 import { importFile } from './io/importers.js';
-import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands } from './io/gtaXmlImport.js';
+import { isYbnXml, parseYbnXml } from './io/ybnImport.js';
+import { dirOf, baseOf } from './io/texturePull.js';
+import { applyStyle, refreshStyles } from './fivem/style.js';
+import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands, pullTextures } from './io/gtaXmlImport.js';
 import { importYmap, isYmapXml } from './io/ymapImport.js';
 import { showImportDialog } from './ui/ImportDialog.js';
 import { toApp as gtaToApp, quatToApp as gtaQuatToApp, headingToQuat, wxyzToThree } from './fivem/coords.js';
@@ -488,6 +491,7 @@ export class App {
       } else {
         const p = o.path;
         if (!p) { this.toast('Choose a file to import', 'warn'); return null; }
+        if (/[\\/]/.test(p)) this.settings.set('importDir', dirOf(p));
         if (isYmapXml(p)) {
           const cam = this.viewport.camera.position;
           const camGta = [cam.x, -cam.z, cam.y];
@@ -595,6 +599,8 @@ export class App {
   async importPath(p, opts = {}) {
     if (this.mode === 'edit') this.setMode('object');
     if (isGtaXml(p)) return this.importGtaXmlPath(p);
+    if (isYbnXml(p)) return this.importYbnPath(p);
+    if (/\.(ybn|ydr|yft|ydd|ymap|ytd|ytyp)$/i.test(p)) throw new Error('This is a binary GTA file. Export it as XML in CodeWalker, then import the .xml file.');
     const items = await importFile(p, this.native, opts);
     const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mats: it.mats, mat: it.mat }));
     this.sm.select(objs);
@@ -608,7 +614,7 @@ export class App {
     this.toast('Importing ' + p.replace(/^.*[\\/]/, '') + ' and pulling its textures…', 'info', 2500);
     const { items, report } = await importGtaXml(this, p, { progress: (m) => this.status(m) });
     this.status('');
-    const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mats: it.mats }));
+    const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mats: it.mats, props: it.props }));
     this.sm.select(objs);
     this.commit('Import GTA model');
     const t = report.textures;
@@ -617,11 +623,58 @@ export class App {
     if (t.game.length) parts.push(`${t.game.length} from GTA V`);
     if (t.missing.length) parts.push(`${t.missing.length} missing`);
     this.toast('Imported ' + parts.join(', '), t.missing.length ? 'warn' : 'ok', 7000);
-    if (t.missing.length) {
-      const why = this.gtaTextures?.toolOk ? 'not in the export folder and not found in the GTA V texture catalog' : 'not in the export folder; link your GTA V folder (Library → GTA V Textures) to pull vanilla textures';
-      this.ui.dialog({ title: 'Some textures were not found', body: Object.assign(document.createElement('pre'), { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto', textContent: `${t.missing.join('\n')}\n\n(${why})` }) });
-    }
+    if (t.missing.length) this._missingTexturesDialog(t.missing);
     return objs;
+  }
+
+  /** GTA V collision XML (.ybn.xml): one FiveM collision object per bound, with per-face materials. */
+  async importYbnPath(p) {
+    const { items, stats } = parseYbnXml(await this.native.readFile(p, 'utf8'), baseOf(p));
+    const objs = items.map((it) => {
+      const o = this.sm.addMesh(it.editMesh, { name: it.name, position: it.origin, props: { fivem: it.fivem } });
+      applyStyle(this, o);
+      return o;
+    });
+    refreshStyles(this);
+    this.sm.select(objs);
+    this.commit('Import collision');
+    const what = Object.entries(stats.shapes).map(([k, n]) => `${n.toLocaleString()} ${k.toLowerCase()}${n === 1 ? '' : k === 'Box' ? 'es' : 's'}`).join(', ');
+    this.toast(`Imported ${objs.length} collision object(s): ${what}${stats.skipped ? `; ${stats.skipped} unreadable shape(s) skipped` : ''}`, stats.skipped ? 'warn' : 'ok', 7000);
+    return objs;
+  }
+
+  /** Tools → Pull Textures: fill in the textures imported models are missing (selection, else everything). */
+  async pullTexturesDialog() {
+    const objs = this.sm.selection.length ? [...this.sm.selection] : [...this.sm.objects];
+    if (!objs.length) { this.toast('There is nothing to pull textures for', 'warn'); return null; }
+    this.toast(`Pulling textures for ${objs.length} object(s)…`, 'info', 2500);
+    const progress = (m) => this.status(m);
+    try {
+      let r = await pullTextures(this, objs, { progress });
+      // no texture names recorded: ask for the model file they came from
+      if (r.needXml.length) {
+        const p = await this.ui.dialog({ title: 'Which model file?', body: `No texture names are stored for: ${r.needXml.slice(0, 8).join(', ')}${r.needXml.length > 8 ? '…' : ''}. Choose the CodeWalker XML (.ydr.xml / .yft.xml / .ydd.xml) they were imported from to read the names.`, buttons: [{ label: 'Skip', value: false }, { label: 'Choose file…', value: true, primary: true }] })
+          ? (await this.native.openDialog({ title: 'Model XML', defaultPath: this.settings.get('importDir') || undefined, filters: [{ name: 'GTA model XML', extensions: ['xml'] }] }))?.[0] : null;
+        if (p && isGtaXml(p)) {
+          const r2 = await pullTextures(this, r.needXml.map((n) => this.sm.resolve(n)).filter(Boolean), { xmlPath: p, progress });
+          r = { objects: r.objects + r2.objects, slots: r.slots + r2.slots, needXml: r2.needXml, textures: Object.fromEntries(['folder', 'game', 'missing'].map((k) => [k, [...new Set([...r.textures[k], ...r2.textures[k]])]])) };
+        } else if (p) this.toast('That is not a .ydr.xml, .yft.xml or .ydd.xml file', 'warn');
+      }
+      if (r.objects) this.commit('Pull textures');
+      const t = r.textures, n = t.folder.length + t.game.length;
+      this.toast(n || r.objects ? `Pulled ${n} texture(s) into ${r.slots} material slot(s)${t.missing.length ? `; ${t.missing.length} not found` : ''}` : t.missing.length ? `${t.missing.length} texture(s) not found` : 'No missing textures', t.missing.length ? 'warn' : 'ok', 6000);
+      if (t.missing.length) this._missingTexturesDialog(t.missing);
+      return r;
+    } catch (e) {
+      console.error(e);
+      this.toast('Pull textures failed: ' + (e.message || e), 'error', 9000);
+      return null;
+    } finally { this.status(''); }
+  }
+
+  _missingTexturesDialog(missing) {
+    const why = this.gtaTextures?.toolOk ? 'not in the export folder and not found in the GTA V texture catalog' : 'not in the export folder; link your GTA V folder (Library → GTA V Textures) to pull vanilla textures';
+    this.ui.dialog({ title: 'Some textures were not found', body: Object.assign(document.createElement('pre'), { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto', textContent: `${missing.join('\n')}\n\n(${why})` }) });
   }
 
   /** Import a vanilla GTA V prop straight from the game as an editable mesh (textures included). */

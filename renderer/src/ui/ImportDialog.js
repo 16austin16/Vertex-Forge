@@ -1,7 +1,9 @@
 // Import window: pick a file or a GTA V prop, choose where it goes (GTA world coordinates or where you're
 // looking), and set the per-format options.
 import { el, section, row } from './dom.js';
+import { dirOf } from '../io/texturePull.js';
 import { isGtaXml } from '../io/gtaXmlImport.js';
+import { isYbnXml } from '../io/ybnImport.js';
 import { isYmapXml } from '../io/ymapImport.js';
 
 const EXTS = ['obj', 'glb', 'gltf', 'fbx', 'stl', 'ply', 'xml'];
@@ -10,6 +12,8 @@ function kindOf(path) {
   if (!path) return null;
   if (isYmapXml(path)) return 'ymap';
   if (isGtaXml(path)) return 'gtaxml';
+  if (isYbnXml(path)) return 'ybn';
+  if (/\.(ybn|ydr|yft|ydd|ymap|ytd|ytyp)$/i.test(path)) return 'binary';
   const ext = path.split('.').pop().toLowerCase();
   return EXTS.includes(ext) && ext !== 'xml' ? 'model' : null;
 }
@@ -17,6 +21,8 @@ function kindOf(path) {
 const KIND_LABEL = {
   ymap: 'GTA map placement (.ymap.xml): places every object at its real position',
   gtaxml: 'GTA model (.ydr / .yft / .ydd .xml): mesh, materials and textures',
+  ybn: 'GTA collision (.ybn.xml): collision shapes with their materials',
+  binary: 'This is a binary GTA file. Export it as XML in CodeWalker (RPF Explorer → Export XML), then import the .xml file.',
   model: '3D model file',
 };
 
@@ -36,8 +42,8 @@ export async function showImportDialog(ui, preset = {}) {
   // ---- source ----
   const path = inp(st.path, { placeholder: 'Choose a file…', style: 'flex:1' });
   const browse = el('button', { class: 'vf-btn', onclick: async () => {
-    const p = (await a.native.openDialog({ title: 'Import', filters: [{ name: 'All supported', extensions: EXTS }, { name: 'GTA XML (CodeWalker)', extensions: ['xml'] }, { name: 'All files', extensions: ['*'] }] }))?.[0];
-    if (p) { path.value = p; refresh(); }
+    const p = (await a.native.openDialog({ title: 'Import', defaultPath: S.get('importDir') || undefined, filters: [{ name: 'All supported', extensions: EXTS }, { name: 'GTA XML (CodeWalker)', extensions: ['xml'] }, { name: 'All files', extensions: ['*'] }] }))?.[0];
+    if (p) { S.set('importDir', dirOf(p)); path.value = p; refresh(); }
   } }, 'Browse…');
   const prop = inp(st.prop, { placeholder: 'e.g. prop_dumpster_01a' });
   const srcSel = el('select', { class: 'vf-select' }, el('option', { value: 'file' }, 'File'), el('option', { value: 'prop' }, 'GTA V prop (by name, from your game)'));
@@ -87,7 +93,8 @@ export async function showImportDialog(ui, preset = {}) {
       ? (on ? 'Each object goes to its real map position and rotation from the file.' : 'The whole group is moved so it sits where the camera is looking.')
       : on ? (kind === 'gtaxml' || kind === 'prop'
         ? 'Leave the position blank to look up the model\'s real location in your GTA V map files (the first lookup indexes the whole map and takes about a minute). Or type a GTA position (Z is up).'
-        : 'Leave the position blank to keep the coordinates stored in the file. Fill it in to put the model\'s origin at that GTA point (Z is up).')
+        : kind === 'ybn' ? 'Leave the position blank to keep the coordinates stored in the file (map collision is already in world coordinates).'
+          : 'Leave the position blank to keep the coordinates stored in the file. Fill it in to put the model\'s origin at that GTA point (Z is up).')
         : 'Dropped where the camera is looking, sitting on the surface.';
     body.append(sect.place);
     if (kind === 'model') body.append(sect.model);
