@@ -19,6 +19,7 @@ import { registerAnalysisCommands } from './core/analysis.js';
 import { AssetLibrary, registerLibraryCommands } from './library/AssetLibrary.js';
 import { Materials, registerMaterialCommands } from './core/Materials.js';
 import { MaterialLibrary, registerMaterialLibraryCommands } from './library/MaterialLibrary.js';
+import { PropPreviews } from './gta/PropPreviews.js';
 
 export class App {
   constructor() {
@@ -51,6 +52,7 @@ export class App {
     registerLibraryCommands(this);
     try { await this.library.init(); } catch (e) { console.error('[library]', e); }
     this.matLibrary = new MaterialLibrary(this);
+    this.propPreviews = new PropPreviews(this);
     registerMaterialLibraryCommands(this);
     try { await this.matLibrary.init(); } catch (e) { console.error('[materials library]', e); }
     await this.extensions.loadBuiltins();

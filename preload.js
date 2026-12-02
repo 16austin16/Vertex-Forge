@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('vfNative', {
     scanFolder: (dir) => ipcRenderer.invoke('gtatex:scanFolder', dir),
     clearCache: () => ipcRenderer.invoke('gtatex:clearCache'),
     version: (toolPath) => ipcRenderer.invoke('gtatex:version', toolPath),
+    model: (gameDir, toolPath, opts) => ipcRenderer.invoke('gtatex:model', gameDir, toolPath, opts),
     convertResource: (toolPath, dir, opts) => ipcRenderer.invoke('gtatex:convertResource', toolPath, dir, opts),
     installZip: (zipPath) => ipcRenderer.invoke('gtatex:installZip', zipPath),
   },

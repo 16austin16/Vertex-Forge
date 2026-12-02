@@ -84,6 +84,7 @@ export class LibraryPanel {
     const r = this.root;
     if (!r) return;
     this._io?.disconnect(); this._pageIo?.disconnect();
+    this._zoom?.classList.remove('show', 'loading'); // its card is about to be replaced
     this.fileQueue.clear(); this.toolQueue.clear();
     r.innerHTML = '';
     const builtIn = this.tab === ASSETS || this.tab === MATERIALS;
@@ -607,9 +608,32 @@ export class LibraryPanel {
 
   _propCard(p, lib) {
     const size = p.size ? p.size.map((v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1))).join('×') + ' m' : '';
-    const card = el('div', { class: 'lib-card gtp-card', draggable: 'true', title: `${p.name}\n${p.category}${size ? ' · ' + size : ''}${p.ytyp ? '\n' + p.ytyp : ''}${p.tags.length ? '\nTags: ' + p.tags.join(', ') : ''}` },
-      el('div', { class: 'gtp-icon' }, '▣'),
+    const PP = this.app.propPreviews;
+    const canPrev = PP?.available();
+    const icon = el('div', { class: 'gtp-icon' + (canPrev ? ' loading' : '') }, '▣');
+    const card = el('div', { class: 'lib-card gtp-card', draggable: 'true' },
+      icon,
       el('div', { class: 'gtp-text' }, el('div', { class: 'lib-name' }, p.name), el('div', { class: 'lib-sub' }, [p.category, size].filter(Boolean).join(' · '))));
+    const info = () => `${p.name}\n${p.category}${size ? ' · ' + size : ''}${p.ytyp ? '\n' + p.ytyp : ''}${p.tags.length ? '\nTags: ' + p.tags.join(', ') : ''}${canPrev ? '' : '\n(link your GTA V folder and install converter 1.2+ to see the model)'}`;
+    if (canPrev) {
+      // render the real model when the card scrolls into view
+      const load = () => (this.propQueue ||= new JobQueue(2)).push({ alive: () => card.isConnected, run: async () => {
+        try {
+          const url = await PP.thumbnail(p.name, 160);
+          icon.classList.remove('loading');
+          icon.textContent = '';
+          icon.append(el('img', { src: url, draggable: 'false' }));
+        } catch (e) { icon.classList.remove('loading'); icon.classList.add('failed'); icon.dataset.tip = 'No preview: ' + e.message; }
+      } });
+      (this._propIo ||= new IntersectionObserver((ents) => { for (const en of ents) if (en.isIntersecting) { this._propIo.unobserve(en.target); en.target._load?.(); } }, { rootMargin: '200px' }));
+      card._load = load;
+      this._propIo.observe(card);
+    }
+    this._hoverZoom(card, {
+      thumb: () => card.querySelector('.gtp-icon img')?.src || null,
+      full: canPrev ? () => PP.thumbnail(p.name, 360) : null,
+      info,
+    });
     card.addEventListener('click', () => this.placeProp(p));
     card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-vf-prop', JSON.stringify({ lib: lib.id, name: p.name })); e.dataTransfer.effectAllowed = 'copy'; });
     card.addEventListener('contextmenu', (e) => {

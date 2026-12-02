@@ -262,6 +262,41 @@ export class Viewport {
     }
   }
 
+  /** Square PNG of any Object3D (not part of the scene) from a 3/4 angle, in a small studio setup. */
+  renderObjectPreview(object, size = 160) {
+    if (!this._objPrev) {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x3a3a3c);
+      scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3530, 1.5));
+      const sun = new THREE.DirectionalLight(0xffffff, 2.0); sun.position.set(3, 5, 4); scene.add(sun);
+      const fill = new THREE.DirectionalLight(0xbcd4ff, 0.7); fill.position.set(-4, 2, -3); scene.add(fill);
+      this._objPrev = { scene, cam: new THREE.PerspectiveCamera(32, 1, 0.01, 5000) };
+    }
+    const P = this._objPrev;
+    P.scene.add(object);
+    object.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object);
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const r = Math.max(sphere.radius, 0.05);
+    const dist = r / Math.sin(THREE.MathUtils.degToRad(32 / 2)) * 1.08;
+    P.cam.position.copy(sphere.center).add(new THREE.Vector3(1, 0.7, 1.25).normalize().multiplyScalar(dist));
+    P.cam.near = Math.max(0.01, dist - r * 2); P.cam.far = dist + r * 2;
+    P.cam.updateProjectionMatrix();
+    P.cam.lookAt(sphere.center);
+    const oldSize = this.renderer.getSize(new THREE.Vector2()), oldRatio = this.renderer.getPixelRatio();
+    try {
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(size, size, false);
+      this.renderer.render(P.scene, P.cam);
+      return this.dom.toDataURL('image/png');
+    } finally {
+      P.scene.remove(object);
+      this.renderer.setPixelRatio(oldRatio);
+      this.renderer.setSize(oldSize.x, oldSize.y, false);
+      this.render();
+    }
+  }
+
   // ---------- picking ----------
   ndc(e) {
     const r = this.dom.getBoundingClientRect();

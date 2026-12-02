@@ -357,7 +357,7 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
   /** Run the tool; resolves with the parsed JSON object (ok:true) or rejects with ToolError. */
   const serveOk = new Map(); // tool path -> bool (tool has version/serve)
   async function viaServe(tool, args, timeout, partial) {
-    if (!['export', 'export-batch', 'check'].includes(args[0])) return null;
+    if (!['export', 'export-batch', 'check', 'model'].includes(args[0])) return null;
     if (/\.(js|cjs|mjs)$/i.test(tool)) return null;
     if (!serveOk.has(tool)) serveOk.set(tool, !!(await version(tool)));
     if (!serveOk.get(tool)) return null;
@@ -531,6 +531,25 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
     return { ok: failed.length === 0 || files.length > 0, files, failed };
   }
 
+  /** Prop model (mesh + embedded textures) as JSON for previews; cached under userData/gta-models. */
+  const modelInflight = new Map();
+  async function model(gameDir, toolPath, { name } = {}) {
+    if (!name) throw new ToolError('model needs a name', 'BAD_ARGS');
+    const target = path.join(path.dirname(cacheDir), 'gta-models', safeSegment(String(name).toLowerCase()) + '.json');
+    if (await nonEmptyFile(target)) return { ok: true, file: target, cached: true };
+    const key = target.toLowerCase();
+    if (modelInflight.has(key)) return modelInflight.get(key);
+    const p = (async () => {
+      assertGame(gameDir);
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+      const j = await run(toolPath, ['model', '--game', gameDir, '--name', String(name).toLowerCase(), '--out', target], T.export);
+      if (!(await nonEmptyFile(target))) throw new ToolError(`vf-gtatex model wrote no file for ${name}`, 'TOOL_OUTPUT');
+      return { ok: true, file: target, cached: false, model: j.model, tris: j.tris };
+    })();
+    modelInflight.set(key, p);
+    try { return await p; } finally { modelInflight.delete(key); }
+  }
+
   async function index(gameDir, toolPath, outFile) {
     assertGame(gameDir);
     const out = outFile || path.join(cacheDir, 'index.json');
@@ -622,7 +641,7 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
     return { ok: true, toolPath: defaultToolPath, version: await version(defaultToolPath) };
   }
 
-  return { check, exportOne, exportBatch, index, readCatalog, readSampleCatalog, scanFolder, findGame, clearCache, defaults, version, convertResource, installZip, cacheDir, dataDir, defaultToolPath };
+  return { check, exportOne, exportBatch, model, index, readCatalog, readSampleCatalog, scanFolder, findGame, clearCache, defaults, version, convertResource, installZip, cacheDir, dataDir, defaultToolPath };
 }
 
 // ---------------------------------------------------------------- IPC
@@ -642,6 +661,7 @@ function register(ipcMain, app) {
   h('gtatex:scanFolder', (dir) => svc.scanFolder(dir));
   h('gtatex:clearCache', () => svc.clearCache());
   h('gtatex:version', (toolPath) => svc.version(toolPath));
+  h('gtatex:model', (gameDir, toolPath, opts) => svc.model(gameDir, toolPath, opts));
   h('gtatex:convertResource', (toolPath, dir, opts) => svc.convertResource(toolPath, dir, opts));
   h('gtatex:installZip', (zipPath) => { killServeClients(); return svc.installZip(zipPath); });
   app.on('before-quit', killServeClients);
