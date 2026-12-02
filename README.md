@@ -73,7 +73,8 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | Key | Action |
 |---|---|
 | Click / Shift+click / drag | Select / toggle / box select |
-| `G` `R` `T` `V` | Move / rotate / scale gizmo / select only (hold `Ctrl` while dragging to snap) |
+| `G` | Grab: move the selection with the mouse (`X` `Y` `Z` lock, type a distance, click to confirm) |
+| `R` `T` `V` | Rotate / scale gizmo / select only (hold `Ctrl` while dragging to snap) |
 | `Shift+Tab` | Snapping on / off: grid, vertex, edge, edge midpoint or face |
 | `Tab` | Toggle Edit mode |
 | `1` `2` `3` | Vertex / edge / face (Edit mode) |

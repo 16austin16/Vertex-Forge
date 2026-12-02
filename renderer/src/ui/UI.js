@@ -240,7 +240,7 @@ export class UI {
     const a = this.app;
     const tb = document.getElementById('toolbar');
     tb.innerHTML = '';
-    const tools = [['select', 'Select (V)'], ['move', 'Move (G)'], ['rotate', 'Rotate (R)'], ['scale', 'Scale (T)']];
+    const tools = [['select', 'Select (V)'], ['move', 'Move gizmo (press G to grab instead)'], ['rotate', 'Rotate (R)'], ['scale', 'Scale (T)']];
     for (const [id, title] of tools) {
       const b = el('div', { class: 'tb', title, 'data-tool': id, html: ICONS[id] });
       b.addEventListener('click', () => a.setTool(id));
@@ -1129,6 +1129,7 @@ export class UI {
     K('L', 'Open / close the asset library (click or drag an asset to place it)');
     H('Edit mode');
     K('1 | 2 | 3', 'Vertex / edge / face select');
+    K('G', 'Grab: move the selection with the mouse (X / Y / Z lock an axis, Shift+axis locks a plane, type a distance, click = confirm, Esc = cancel)');
     K('E', 'Extrude faces, or an edge into a new face (move mouse, click to confirm)');
     K('Shift+Tab', 'Snapping on / off (grid, vertex, edge, midpoint, face); hold Ctrl to flip it while moving');
     K('K', 'Knife: drag a line to slice the faces under it (selected faces only, if any are selected)');

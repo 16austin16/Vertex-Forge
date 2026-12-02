@@ -15,6 +15,7 @@ import { dirOf, baseOf } from './io/texturePull.js';
 import { applyStyle, refreshStyles } from './fivem/style.js';
 import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands, pullTextures } from './io/gtaXmlImport.js';
 import { cloneShared, packTextures, unpackTextures } from './core/snapshot.js';
+import { grabObjects } from './edit/grab.js';
 import { Snapper } from './viewport/Snapper.js';
 import { booleanObjects } from './core/boolean.js';
 import { importYmap, isYmapXml, ymapContents, importOccluders } from './io/ymapImport.js';
@@ -250,6 +251,13 @@ export class App {
     this.events.emit('tool', tool);
   }
 
+  /** G: grab the selection and move it with the mouse, like Blender. With nothing selected: the move gizmo. */
+  grab() {
+    const any = this.mode === 'edit' ? this.edit.selectedVertSet().size : this.sm.selection.length;
+    if (!any) { this.setTool('move'); return; }
+    if (this.mode === 'edit') this.edit.grab(); else grabObjects(this);
+  }
+
   toggleSnap(on = !this.settings.get('snapOn')) {
     this.settings.set('snapOn', on);
     this.ui?._syncHeader();
@@ -421,7 +429,7 @@ export class App {
       if (fly.consumes(e)) return;
       if (k === 'Tab' && e.shiftKey) return run(() => this.toggleSnap());
       if (k === 'Tab') return run(() => this.setMode(this.mode === 'edit' ? 'object' : 'edit'));
-      if (k === 'KeyG') return run(() => this.setTool('move'));
+      if (k === 'KeyG' && !e.shiftKey && !e.altKey) return run(() => this.grab());
       if (k === 'KeyR') return run(() => this.setTool('rotate'));
       if (k === 'KeyT') return run(() => this.setTool('scale'));
       if (k === 'KeyV') return run(() => this.setTool('select'));

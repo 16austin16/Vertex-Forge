@@ -89,6 +89,7 @@ export class ActionBar {
           ['X-ray', 'Alt+Z', () => { e.xray = !e.xray; e.rebuildOverlay(); this.render(); }, false, e.xray],
         ] },
         { group: 'Faces', items: [
+          ['Move', 'G', () => a.grab(), !nV],
           ['Extrude', 'E', () => e.extrude(), nV < 2],
           ['Inset', 'I', inset, !nF],
           ['Merge Faces', 'Alt+M', () => e.mergeFaces(), nF < 2],
@@ -118,6 +119,7 @@ export class ActionBar {
         ['None', 'Esc', () => a.sm.deselectAll(), !sel],
       ] },
       { group: 'Object', items: [
+        ['Move', 'G', () => a.grab(), !sel],
         ['Duplicate', 'Ctrl+D', () => a.duplicateSelected(), !sel],
         ['Join', 'Ctrl+J', () => a.joinSelected(), sel < 2],
         ['Union', '', () => a.booleanSelected('union'), sel < 2],

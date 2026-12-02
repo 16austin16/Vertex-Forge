@@ -1,4 +1,5 @@
 // EditMode — vertex / edge / face editing of one object's EditMesh.
+import { grabVerts } from './grab.js';
 import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
 
@@ -336,92 +337,18 @@ export class EditMode {
     const before = this.mesh.clone(), selV = new Set(this.selVerts);
     const r = this.mesh.extrudeEdges(edges);
     this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: new Set(r.verts) });
-    this.startGrab(r.verts, 'Extrude edge', () => this.mesh.continueUVs(r), () => {
-      this.obj.userData.vf.editMesh = before;
-      this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: selV });
+    grabVerts(this.app, r.verts, {
+      label: 'Extrude edge',
+      onEnd: () => { this.mesh.continueUVs(r); this._afterTopologyChange('Extrude edge'); },
+      onCancel: () => { this.obj.userData.vf.editMesh = before; this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: selV }); },
     });
   }
 
-  /** Move vertices with the mouse (X / Y / Z lock an axis). onEnd runs before the commit, onCancel undoes the operation. */
-  startGrab(verts, label, onEnd, onCancel) {
-    this.cancelModal();
-    const vp = this.app.viewport, cam = vp.camera, dom = vp.dom, snapper = this.app.snap;
-    this.obj.updateMatrixWorld();
-    const mw = this.obj.matrixWorld.clone(), inv = mw.clone().invert();
-    const list = [...verts], start = list.map((v) => new THREE.Vector3().fromArray(this.mesh.positions[v]).applyMatrix4(mw));
-    const center = start.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(start.length);
-    vp.gizmo.detach();
-    snapper.begin({ src: start, objects: this.app.sm.objects.filter((o) => o.visible), editObj: this.obj, movingVerts: new Set(list), start: center });
-    const under = (x, y) => {
-      const r = dom.getBoundingClientRect();
-      vp.raycaster.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), cam);
-      return vp.raycaster.ray.clone();
-    };
-    const AX = { X: new THREE.Vector3(1, 0, 0), Y: new THREE.Vector3(0, 1, 0), Z: new THREE.Vector3(0, 0, 1) };
-    let axis = null, origin = null, last = null;
-    const delta = new THREE.Vector3();
-    const at = (e) => {
-      const ray = under(e.clientX, e.clientY);
-      if (axis) { // closest point on the axis line to the mouse ray
-        const a = AX[axis], w = center.clone().sub(ray.origin), b = a.dot(ray.direction), den = 1 - b * b;
-        return den < 1e-6 ? null : a.clone().multiplyScalar((b * ray.direction.dot(w) - a.dot(w)) / den);
-      }
-      const n = cam.getWorldDirection(new THREE.Vector3());
-      const p = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, center), new THREE.Vector3());
-      return p ? p.sub(center) : null;
-    };
-    const apply = () => {
-      list.forEach((v, i) => { const p = start[i].clone().add(delta).applyMatrix4(inv); this.mesh.positions[v] = [p.x, p.y, p.z]; });
-      this.app.sm.updateGeometry(this.obj);
-      this.rebuildOverlay();
-      vp.gizmo.detach();
-      this.app.status(`${label}: ${delta.length().toFixed(3)} m${axis ? ` along ${axis}` : ''}  (click/Enter = confirm, Esc/right-click = cancel, X / Y / Z = lock axis, Ctrl = flip snapping)`);
-    };
-    const onMove = (e) => {
-      last = e;
-      snapper.ctrl = e.ctrlKey;
-      const p = at(e);
-      if (!p) return;
-      if (!origin) origin = p.clone();
-      delta.copy(p).sub(origin);
-      const s = snapper.snapDelta(delta);
-      if (s) { delta.copy(s); if (axis) delta.copy(AX[axis]).multiplyScalar(s.dot(AX[axis])); }
-      else if (snapper.on && snapper.mode === 'grid') { const g = this.app.settings.get('gridSize'); for (const k of ['x', 'y', 'z']) delta[k] = Math.round(delta[k] / g) * g; }
-      apply();
-    };
-    const finish = (ok) => {
-      window.removeEventListener('pointermove', onMove, true);
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('keydown', onKey, true);
-      this.modal = null;
-      window.removeEventListener('pointermove', note, true);
-      snapper.ctrl = false;
-      snapper.end();
-      this.app.status('');
-      if (!ok || delta.length() < 1e-6) { onCancel?.(); return; }
-      onEnd?.();
-      this._afterTopologyChange(label);
-    };
-    const onDown = (e) => { e.preventDefault(); e.stopImmediatePropagation(); finish(e.button === 0); };
-    const onKey = (e) => {
-      const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-      if (e.code === 'Escape') { stop(); finish(false); }
-      else if (e.code === 'Enter' || e.code === 'NumpadEnter') { stop(); finish(true); }
-      else if (/^Key[XYZ]$/.test(e.code) && !e.ctrlKey) {
-        stop();
-        axis = axis === e.code[3] ? null : e.code[3];
-        // measure from where the drag began, along the new constraint
-        if (last) { const begin = first; origin = at(begin); onMove(last); }
-      }
-    };
-    let first = null;
-    const note = (e) => { if (!first) { first = { clientX: e.clientX, clientY: e.clientY }; window.removeEventListener('pointermove', note, true); } };
-    window.addEventListener('pointermove', note, true);
-    window.addEventListener('pointermove', onMove, true);
-    window.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('keydown', onKey, true);
-    this.modal = { finish };
-    apply();
+  /** G: move the selection with the mouse. */
+  grab() {
+    const vs = this.selectedVertSet();
+    if (!vs.size) { this.app.toast('Select something to move', 'warn'); return; }
+    grabVerts(this.app, vs, { onEnd: () => { this.rebuildOverlay(); this.app.commit('Move vertices'); } });
   }
 
   inset(amount = 0.2) {
