@@ -17,7 +17,7 @@ From the "FiveM MLOs with Blender MCP" session, which has built two MLOs (a gara
 - `check_mesh(obj)`: open edges, T-junctions, coplanar overlaps, flipped normals, degenerate tris. Return **coordinates**, not just counts.
 - `render_view(camera pos, target, hide_except=[...])` → image.
 - Prop/entity markers: an empty with an archetype name and a visible proxy model; read back the world position and quaternion (w, x, y, z).
-- MLO: rooms (bbox from geometry), portals (4 corners, from/to room, winding checked against the room direction), exit-portal count. **ytyp MLO entity rotations are un-inverted; ymap entity rotations are inverted.**
+- MLO: rooms (bbox from geometry), portals (4 corners, from/to room, winding checked against the room direction), exit-portal count. **ytyp MLO entity rotations and ymap entity rotations are both written inverted in the XML.** (Corrected 2026-12-01 by the FiveM session: "un-inverted" described the value given to Sollumz, which inverts on export. Confirmed in game with 31 vanilla props in the garage MLO. A rotated CMloInstanceDef, which we write un-inverted, is still untested.)
 - Collision: separate col objects with a material per face (CONCRETE, BRICK, METAL_SOLID_SMALL, GLASS…) and holes where render geometry has openings.
 
 ## Export conventions

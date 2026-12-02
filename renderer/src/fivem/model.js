@@ -31,7 +31,7 @@
 //            from `fromRoom` toward `toRoom` (for exit portals: away from the interior).
 //            Corner order = editMesh.faces[0].
 //  - entity: a proxy marker; the object's origin = entity position (at the base), object rotation =
-//            entity rotation. ytyp MLO entity rotations are written as-is ("un-inverted"); ymap
+//            entity rotation. ytyp MLO entity rotations are written INVERTED (confirmed in game); ymap
 //            entity rotations are inverted (conjugate quaternion).
 //
 // ─── Scene-level data ────────────────────────────────────────────────────────────────────────

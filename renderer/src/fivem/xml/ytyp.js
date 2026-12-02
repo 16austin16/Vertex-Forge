@@ -11,8 +11,8 @@
 //    (blend 1, exteriorVisibiltyDepth -1).
 //
 // ROTATIONS — IMPORTANT, read before changing:
-//  The project wishlist / model.js say "ytyp MLO entity rotations are un-inverted". The two reference
-//  implementations disagree with that:
+//  CONFIRMED IN GAME (FiveM session, garage MLO with 31 vanilla props): ytyp MLO entity rotations
+//  must be written INVERTED. This matches both reference implementations:
 //   * CodeWalker YmapFile.cs, YmapEntityDef(mloParent, MCEntityDef ent, ...):
 //       MloRefOrientation = Quaternion.Invert(raw rotation)   → MLO child rotations are stored inverted;
 //   * Sollumz ytyp/ytypexport.py returns `rotation.inverted()` for MLO entities.

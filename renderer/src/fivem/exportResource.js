@@ -13,7 +13,7 @@
 //    local coordinates (only correct if the MLO origin is 0,0,0). See report.notes.
 //
 // Rotation conventions: see xml/ytyp.js header. Defaults follow CodeWalker + Sollumz (MLO entity
-// rotations stored inverted); pass mloEntityRotations:'raw' for the wishlist's un-inverted variant.
+// rotations stored inverted); inverted is confirmed in game (garage MLO, 31 props); 'raw' is kept only as an escape hatch.
 
 import * as THREE from 'three';
 import { buildExportMesh } from '../io/optimize.js';
