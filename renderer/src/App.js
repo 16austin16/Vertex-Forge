@@ -14,7 +14,7 @@ import { isYbnXml, parseYbnXml } from './io/ybnImport.js';
 import { dirOf, baseOf } from './io/texturePull.js';
 import { applyStyle, refreshStyles } from './fivem/style.js';
 import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands, pullTextures } from './io/gtaXmlImport.js';
-import { importYmap, isYmapXml } from './io/ymapImport.js';
+import { importYmap, isYmapXml, ymapContents, importOccluders } from './io/ymapImport.js';
 import { showImportDialog } from './ui/ImportDialog.js';
 import { toApp as gtaToApp, quatToApp as gtaQuatToApp, headingToQuat, wxyzToThree } from './fivem/coords.js';
 import { CommandRegistry } from './api/commands.js';
@@ -493,12 +493,28 @@ export class App {
         if (!p) { this.toast('Choose a file to import', 'warn'); return null; }
         if (/[\\/]/.test(p)) this.settings.set('importDir', dirOf(p));
         if (isYmapXml(p)) {
+          const xml = await this.native.readFile(p, 'utf8');
+          const has = ymapContents(xml), nOccl = has.boxes + has.models;
+          const addOccluders = (offset) => {
+            const oc = importOccluders(this, xml, baseOf(p), offset);
+            this.toast(`Imported occlusion: ${oc.boxes} box(es), ${oc.models} mesh(es)${oc.skipped ? `; ${oc.skipped} unreadable, skipped` : ''}`, oc.skipped ? 'warn' : 'ok', 6000);
+            return oc.objects;
+          };
+          if (!has.entities) { // occlusion-only map
+            if (!nOccl) throw new Error('This map file has no objects and no occlusion');
+            objs = addOccluders(null);
+            this.placeImported(objs, { worldCoords: o.worldCoords });
+            this.sm.select(objs);
+            this.frameIfFar(objs);
+            return objs;
+          }
           const cam = this.viewport.camera.position;
           const camGta = [cam.x, -cam.z, cam.y];
           const sd = this.extensions.get('fivem')?.serialize?.(this) || {};
           const center = o.ymap?.around === 'mlo' ? (sd.originGta || camGta) : o.ymap?.around === 'all' ? null : camGta;
           const r = await importYmap(this, p, { worldCoords: o.worldCoords, center, radius: o.ymap?.around === 'all' ? 0 : o.ymap?.radius || 0, max: o.ymap?.max || 150, texsize: o.ymap?.hires ? 4096 : 256, progress: (m) => this.status(m) });
           objs = r.objects;
+          if (nOccl) objs = [...objs, ...addOccluders(r.offset)];
           const rep = r.report;
           this.toast(`Placed ${rep.placed} object(s) from ${rep.models} model(s)${rep.failed.length ? `; ${rep.failed.length} model(s) not found` : ''}${rep.requested > rep.placed ? ` (of ${rep.requested} in range, limited)` : ''}`, rep.failed.length ? 'warn' : 'ok', 8000);
           if (rep.failed.length) this.ui.dialog({ title: 'Some models were not found', body: Object.assign(document.createElement('pre'), { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto', textContent: rep.failed.join(String.fromCharCode(10)) }) });

@@ -4,7 +4,7 @@ import { el, section, row } from './dom.js';
 import { dirOf } from '../io/texturePull.js';
 import { isGtaXml } from '../io/gtaXmlImport.js';
 import { isYbnXml } from '../io/ybnImport.js';
-import { isYmapXml } from '../io/ymapImport.js';
+import { isYmapXml, ymapContents } from '../io/ymapImport.js';
 
 const EXTS = ['obj', 'glb', 'gltf', 'fbx', 'stl', 'ply', 'xml'];
 
@@ -19,6 +19,7 @@ function kindOf(path) {
 }
 
 const KIND_LABEL = {
+  occl: 'GTA occlusion map (.ymap.xml): occluder boxes and meshes, as see-through reference objects that are never exported',
   ymap: 'GTA map placement (.ymap.xml): places every object at its real position',
   gtaxml: 'GTA model (.ydr / .yft / .ydd .xml): mesh, materials and textures',
   ybn: 'GTA collision (.ybn.xml): collision shapes with their materials',
@@ -78,18 +79,31 @@ export async function showImportDialog(ui, preset = {}) {
       el('div', { class: 'vf-hint' }, 'Reads the models from your linked GTA V install. Each model is loaded once and reused for every copy. Interior instances (MLOs) and LOD copies are skipped.')),
   };
 
+  // what a ymap holds decides which options make sense (occlusion maps place no objects)
+  const contents = new Map(); // path -> counts | null while reading
+  const peek = (p) => {
+    if (contents.has(p)) return contents.get(p);
+    contents.set(p, null);
+    a.native.readFile(p, 'utf8').then((x) => { contents.set(p, ymapContents(x)); if (path.value === p) refresh(); }).catch(() => {});
+    return null;
+  };
+
   const refresh = () => {
     st.source = srcSel.value;
-    const kind = st.source === 'prop' ? 'prop' : kindOf(path.value);
+    let kind = st.source === 'prop' ? 'prop' : kindOf(path.value);
+    const info = kind === 'ymap' ? peek(path.value) : null;
+    if (info && !info.entities && info.boxes + info.models) kind = 'occl';
     const ym = kind === 'ymap';
     body.innerHTML = '';
     body.append(st.source === 'prop' ? section('Source', row('From', srcSel), row('Prop name', prop), el('div', { class: 'vf-hint' }, 'Archetype name from your linked GTA V install (see Library → GTA V Props).')) : sect.file);
-    kindInfo.textContent = path.value ? (KIND_LABEL[kind] || 'Unsupported file type') : '';
+    kindInfo.textContent = path.value ? (KIND_LABEL[kind] || 'Unsupported file type') + (kind === 'occl' ? ` (${info.boxes} boxes, ${info.models} meshes)` : '') : '';
     // placement
     const on = world.checked;
-    for (const i of [x, y, z, heading]) i.disabled = !on || ym;
-    posRow.style.opacity = heading.style.opacity = on && !ym ? '' : '.45';
-    worldHint.textContent = ym
+    for (const i of [x, y, z, heading]) i.disabled = !on || ym || kind === 'occl';
+    posRow.style.opacity = heading.style.opacity = on && !ym && kind !== 'occl' ? '' : '.45';
+    worldHint.textContent = kind === 'occl'
+      ? (on ? 'The occluders keep their real map positions.' : 'The whole group is moved so it sits where the camera is looking.')
+      : ym
       ? (on ? 'Each object goes to its real map position and rotation from the file.' : 'The whole group is moved so it sits where the camera is looking.')
       : on ? (kind === 'gtaxml' || kind === 'prop'
         ? 'Leave the position blank to look up the model\'s real location in your GTA V map files (the first lookup indexes the whole map and takes about a minute). Or type a GTA position (Z is up).'

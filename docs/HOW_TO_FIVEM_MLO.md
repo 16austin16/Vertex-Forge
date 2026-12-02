@@ -46,6 +46,7 @@ Importing the real building or street lets you line up doorways exactly. Use **F
 | A CodeWalker model XML (`.ydr.xml`, `.yft.xml`, `.ydd.xml`) | Choose the file, tick the box, leave the position blank |
 | A CodeWalker collision XML (`.ybn.xml`) | Choose the file, tick the box, leave the position blank. It arrives as collision objects with their materials. Binary `.ybn` files must be exported as XML in CodeWalker first |
 | A CodeWalker map XML (`.ymap.xml`) | Choose the file, tick the box, and set the radius and the maximum number of objects. Everything goes into its own collection |
+| A CodeWalker occlusion map (an `occl` `.ymap.xml`) | Choose the file and tick the box. Boxes are blue, meshes are purple. They are for reference only and are never exported |
 | A location you already know | Tick the box and type GTA X, Y, Z and the heading |
 
 - With the box ticked and no position, GTA models are looked up in your game's map files. The first lookup indexes the whole map (about a minute); later ones are instant. If the map places a model several times, you choose which one.

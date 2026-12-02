@@ -4,7 +4,7 @@ import { decodeDDS, rgbaToPngDataURL } from '../gta/ddsDecode.js';
 const b64ToBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 export const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, '');
 export const sepOf = (p) => (p.includes('\\') ? '\\' : '/');
-export const baseOf = (p) => p.replace(/^.*[\\/]/, '').replace(/\.(ydr|yft|ydd|ybn)\.xml$/i, '');
+export const baseOf = (p) => p.replace(/^.*[\\/]/, '').replace(/\.(ydr|yft|ydd|ybn|ymap)\.xml$/i, '');
 
 // samplers that are not a surface colour
 const NOT_COLOUR = /bump|normal|spec|height|lookup|noise|mask|detail|tint|palette|env|reflect|dirt|wrinkle|snow|distance|cube|foam|flow/i;

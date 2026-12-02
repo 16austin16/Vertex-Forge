@@ -243,7 +243,7 @@ export function registerCoreCommands(app) {
       const r = await a.exportTo(p.path, format, opts);
       return r;
     } });
-  R({ name: 'import', description: 'Import obj/glb/gltf/fbx/stl/ply, GTA model XML (.ydr/.yft/.ydd .xml), GTA collision (.ybn.xml) or a map (.ymap.xml: models are read from the linked GTA V). up_axis: source up axis for OBJ-type files. world_coords:true keeps/uses GTA world placement (gta_position [X,Y,Z] GTA + heading put the origin there; blank keeps the file coordinates); false drops it where the camera aims. Without world_coords files keep their own coordinates.',
+  R({ name: 'import', description: 'Import obj/glb/gltf/fbx/stl/ply, GTA model XML (.ydr/.yft/.ydd .xml), GTA collision (.ybn.xml) or a map (.ymap.xml: models are read from the linked GTA V; occluders come in as see-through reference objects). up_axis: source up axis for OBJ-type files. world_coords:true keeps/uses GTA world placement (gta_position [X,Y,Z] GTA + heading put the origin there; blank keeps the file coordinates); false drops it where the camera aims. Without world_coords files keep their own coordinates.',
     params: { path: 'string', up_axis: 'string?', scale: 'number?', world_coords: 'bool?', gta_position: '[X,Y,Z]?', heading: 'number?', radius: 'number? (ymap)', max: 'number? (ymap)' },
     run: async (a, p) => {
       if (p.world_coords == null && p.gta_position == null && !/\.ymap\.xml$/i.test(p.path)) return (await a.importPath(p.path, { upAxis: p.up_axis || 'Y', scale: p.scale })).map((o) => objInfo(o));
