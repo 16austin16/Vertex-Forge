@@ -13,6 +13,7 @@ const DEFAULTS = {
   snapOn: false,            // magnet: snap while moving (Ctrl flips it)
   snapTo: 'grid',           // grid | auto | vertex | edge | midpoint | face
   snapEach: false,          // axis-locked snapping in Edit mode moves every vertex to the target by itself
+  autoMerge: false,         // weld moved / extruded vertices onto what they touch
   rotateSnap: 15,           // degrees
   showGrid: true,
   showWireframe: false,

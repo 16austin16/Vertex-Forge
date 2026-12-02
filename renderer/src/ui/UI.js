@@ -439,7 +439,8 @@ export class UI {
         return s;
       })(),
       el('button', { 'data-v': 'each', 'data-tip': 'Edit mode, moving along one axis (an arrow, or G then X / Y / Z): every selected vertex lines up with the target by itself, so the whole edge ends up exactly on it. Off: the selection keeps its shape and one corner lines up.', onclick: () => { a.settings.set('snapEach', !a.settings.get('snapEach')); this._syncHeader(); } }, 'Each'));
-    h.append(mode, sel, magnet);
+    const am = el('div', { class: 'seg', id: 'seg-merge' }, el('button', { 'data-tip': 'Auto-merge (Edit mode): after moving or extruding, vertices that land on another vertex or on an edge (within 1 mm) are joined to it, so faces meet without gaps.', onclick: () => { a.settings.set('autoMerge', !a.settings.get('autoMerge')); this._syncHeader(); } }, 'Auto-merge'));
+    h.append(mode, sel, magnet, am);
     a.events.on('editSelection', () => this._syncHeader());
     this._syncHeader();
   }
@@ -447,6 +448,8 @@ export class UI {
   _syncHeader() {
     const a = this.app;
     document.querySelectorAll('#seg-mode button').forEach((b) => b.classList.toggle('active', b.dataset.v === a.mode));
+    const mergeSeg = document.getElementById('seg-merge');
+    if (mergeSeg) { mergeSeg.style.display = a.mode === 'edit' ? 'flex' : 'none'; mergeSeg.firstChild.classList.toggle('active', !!a.settings.get('autoMerge')); }
     const snapSeg = document.getElementById('seg-snap');
     if (snapSeg) { snapSeg.firstChild.classList.toggle('active', !!a.settings.get('snapOn')); snapSeg.querySelector('select').value = a.settings.get('snapTo'); snapSeg.lastChild.classList.toggle('active', !!a.settings.get('snapEach')); snapSeg.lastChild.style.display = a.mode === 'edit' ? '' : 'none'; }
     const sel = document.getElementById('seg-sel');

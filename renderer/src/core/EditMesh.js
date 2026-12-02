@@ -551,6 +551,58 @@ export class EditMesh {
     return before - this.positions.length;
   }
 
+  /**
+   * Make vertices that lie on an edge (within dist) part of it, so faces meet without a T-junction.
+   * vertSet limits which vertices are joined. @returns {{ joined:number, origin:number[] }}
+   */
+  joinVertsToEdges(dist = 0.001, vertSet = null) {
+    this._sync();
+    const P = this.positions;
+    const V = [...(vertSet || P.keys())].sort((a, b) => P[a][0] - P[b][0]);
+    const xs = V.map((v) => P[v][0]);
+    const first = (x) => { let a = 0, b = xs.length; while (a < b) { const m = (a + b) >> 1; if (xs[m] < x) a = m + 1; else b = m; } return a; };
+    const lerp = (p, q, t) => p.map((x, i) => x + (q[i] - x) * t);
+    const cache = new Map();
+    const on = (a, b) => { // [vertex, position along a->b], in order
+      if (a > b) return on(b, a).map(([v, t]) => [v, 1 - t]).reverse();
+      const k = a + '_' + b;
+      if (cache.has(k)) return cache.get(k);
+      const p = P[a], q = P[b], e = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], L2 = e[0] ** 2 + e[1] ** 2 + e[2] ** 2, L = Math.sqrt(L2), out = [];
+      if (L > 2 * dist) for (let i = first(Math.min(p[0], q[0]) - dist); i < V.length && xs[i] <= Math.max(p[0], q[0]) + dist; i++) {
+        const v = V[i], w = P[v];
+        if (v === a || v === b) continue;
+        const t = ((w[0] - p[0]) * e[0] + (w[1] - p[1]) * e[1] + (w[2] - p[2]) * e[2]) / L2;
+        if (t * L <= dist || (1 - t) * L <= dist) continue;
+        if (Math.hypot(w[0] - p[0] - e[0] * t, w[1] - p[1] - e[1] * t, w[2] - p[2] - e[2] * t) <= dist) out.push([v, t]);
+      }
+      out.sort((x, y) => x[1] - y[1]);
+      cache.set(k, out);
+      return out;
+    };
+    const recs = [], origin = [], joined = new Set();
+    this.faces.forEach((f, fi) => {
+      const src = this._rec(fi), len = f.length;
+      const r = { f: [], mat: src.mat, uv: src.uv ? [] : null, col: {} }, at = [];
+      for (const ch in src.col) r.col[ch] = src.col[ch] ? [] : null;
+      for (let i = 0; i < len; i++) {
+        const j = (i + 1) % len;
+        r.f.push(f[i]); r.uv?.push(src.uv[i].slice());
+        for (const ch in r.col) r.col[ch]?.push(src.col[ch][i].slice());
+        for (const [v, t] of on(f[i], f[j])) {
+          if (f.includes(v) || r.f.includes(v)) continue;
+          at.push(r.f.length); joined.add(v);
+          r.f.push(v); r.uv?.push(lerp(src.uv[i], src.uv[j], t));
+          for (const ch in r.col) r.col[ch]?.push(lerp(src.col[ch][i], src.col[ch][j], t).map(Math.round));
+        }
+      }
+      const add = (c) => { recs.push(c ? this._pick(r, c) : at.length ? r : src); origin.push(fi); };
+      if (len === 3 && at.length === 1) { const i = at[0], op = (i + 2) % 4; add([i, (i + 1) % 4, op]); add([op, (i + 3) % 4, i]); } // triangles stay triangles
+      else add(null);
+    });
+    if (joined.size) this._setRecs(recs);
+    return { joined: joined.size, origin };
+  }
+
   _collapseWithMap(map) {
     this._sync();
     const recs = [];

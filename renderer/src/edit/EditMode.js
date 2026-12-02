@@ -219,7 +219,9 @@ export class EditMode {
 
   endTransform() {
     if (!this._xf) return;
+    const moved = this._xf.verts;
     this._xf = null;
+    this._autoMerge(moved);
     this.app.commit('Move vertices');
   }
 
@@ -378,7 +380,7 @@ export class EditMode {
     this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: new Set(r.verts) });
     grabVerts(this.app, r.verts, {
       label: 'Extrude edge',
-      onEnd: () => { this.mesh.continueUVs(r); this._afterTopologyChange('Extrude edge'); },
+      onEnd: () => { this.mesh.continueUVs(r); this._autoMerge(r.verts); this._afterTopologyChange('Extrude edge'); },
       onCancel: () => { this.obj.userData.vf.editMesh = before; this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: selV }); },
     });
   }
@@ -387,7 +389,7 @@ export class EditMode {
   grab() {
     const vs = this.selectedVertSet();
     if (!vs.size) { this.app.toast('Select something to move', 'warn'); return; }
-    grabVerts(this.app, vs, { onEnd: () => { this.rebuildOverlay(); this.app.commit('Move vertices'); } });
+    grabVerts(this.app, vs, { onEnd: () => { this._autoMerge(vs); this.rebuildOverlay(); this.app.commit('Move vertices'); } });
   }
 
   inset(amount = 0.2) {
@@ -411,10 +413,47 @@ export class EditMode {
     this._afterTopologyChange('Merge', { keepFaces: new Set(), keepVerts: new Set() });
   }
 
+  /** Selected vertices plus any that lie on an edge between two selected ones. */
+  _vertsOnSelection(dist, vs) {
+    const P = this.mesh.positions, out = new Set(vs), a = new THREE.Vector3(), b = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Vector3(), l = new THREE.Line3(a, b);
+    for (const [i, j] of this.selectedEdges()) {
+      a.fromArray(P[i]); b.fromArray(P[j]);
+      P.forEach((q, v) => { if (!out.has(v)) { l.closestPointToPoint(p.fromArray(q), true, c); if (c.distanceTo(p) <= dist) out.add(v); } });
+    }
+    return out;
+  }
+
+  _joinAfterMerge(dist, vs) { return this.mesh.joinVertsToEdges(dist, null); } // merging renumbers vertices, so check them all
+
+  /** Auto-merge: after moving or extruding, weld the moved vertices onto vertices and edges they now touch. */
+  _autoMerge(verts) {
+    if (!this.app.settings.get('autoMerge')) return;
+    const P = this.mesh.positions, dist = 0.001, moved = new Set(verts), map = new Map();
+    for (const v of moved) {
+      const p = P[v];
+      for (let i = 0; i < P.length; i++) {
+        if (i === v || (moved.has(i) && i > v) || map.has(i)) continue;
+        if (Math.hypot(p[0] - P[i][0], p[1] - P[i][1], p[2] - P[i][2]) <= dist) { map.set(v, i); break; }
+      }
+    }
+    const r = this.mesh.joinVertsToEdges(dist, new Set([...moved].filter((v) => !map.has(v))));
+    remapFaceData(this.obj, r.origin);
+    if (map.size) this.mesh._collapseWithMap(map);
+    if (!map.size && !r.joined) return;
+    this._afterTopologyChange(null, map.size ? { keepFaces: new Set(), keepVerts: new Set() } : { keepFaces: new Set() });
+    this.app.toast(`Auto-merge: ${[map.size && `${map.size} merged`, r.joined && `${r.joined} joined to edges`].filter(Boolean).join(', ')}`);
+  }
+
   mergeByDistance(dist = 0.001) {
     const vs = this.selectedVertSet();
     const n = this.mesh.mergeByDistance(dist, vs.size ? vs : null);
-    this.app.toast(`Removed ${n} vertices`);
+    // vertices lying on an edge are joined to it. With a selection: those, or any on the selected edges.
+    const r = n ? this._joinAfterMerge(dist, vs) : this.mesh.joinVertsToEdges(dist, vs.size ? this._vertsOnSelection(dist, vs) : null);
+    remapFaceData(this.obj, r.origin);
+    const parts = [n && `merged ${n} duplicate${n === 1 ? '' : 's'}`, r.joined && `joined ${r.joined} ${r.joined === 1 ? 'vertex' : 'vertices'} to the edge${r.joined === 1 ? '' : 's'} under ${r.joined === 1 ? 'it' : 'them'}`].filter(Boolean);
+    const text = parts.join(', ');
+    this.app.toast(text ? text[0].toUpperCase() + text.slice(1) : `Nothing to merge: no ${vs.size ? 'selected ' : ''}vertices are within ${dist * 1000} mm of each other or of an edge. Use Merge (M) to join the selected ones anyway.`, text ? 'ok' : 'warn', 5000);
+    if (!text) return;
     this._afterTopologyChange('Merge by distance', { keepFaces: new Set(), keepVerts: new Set() });
   }
 
