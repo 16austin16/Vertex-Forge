@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { el, section, row } from './dom.js';
 import { ensureGameLibraries } from '../library/ExternalLibraries.js';
+import { MAP_KINDS } from '../gta/catalogSearch.js';
 import { textureTarget, cleanError } from '../gta/GameTextures.js';
 
 const PAGE = 120;
@@ -183,6 +184,7 @@ export class LibraryPanel {
   _listFor(lib, kind, st) {
     const fav = st.category === FAV;
     const items = this.ext.search(lib.id, { text: st.filter, category: fav ? 'All' : st.category, includeMaps: fav || st.includeMaps, limit: Infinity }).items;
+    if (kind === 'texture' && st.onlyNormal) { const f = this._favs(kind); return items.filter((e) => this.gt.mapsOf(e).normal && (!fav || f.has(e.id))); }
     if (!fav) return items;
     const f = this._favs(kind);
     return items.filter((e) => f.has(e.id));
@@ -514,7 +516,10 @@ export class LibraryPanel {
     embed.addEventListener('change', () => a.settings.set('gtaEmbedDefault', embed.checked));
     const maps = el('input', { type: 'checkbox', checked: !!st.includeMaps });
     maps.addEventListener('change', () => { st.includeMaps = maps.checked; this.render(); });
+    const onlyN = el('input', { type: 'checkbox', checked: !!st.onlyNormal });
+    onlyN.addEventListener('change', () => { st.onlyNormal = onlyN.checked; this.render(); });
     r.append(this._targetEl, el('div', { class: 'gtx-opts' },
+      el('label', { title: 'List only textures that have a normal map' }, onlyN, ' Only with normal map'),
       el('label', { title: 'On export, embed a copy of the original DDS instead of referencing the vanilla texture' }, embed, ' Embed copy on export'),
       el('label', { title: 'Also list normal / specular / height maps' }, maps, ' Show normal/spec maps')));
     this._syncTarget();
@@ -555,7 +560,7 @@ export class LibraryPanel {
           try {
             const url = await gt.thumbnail(e);
             const box = card.querySelector('.gtx-thumb');
-            if (box) { box.innerHTML = ''; box.append(el('img', { src: url, draggable: 'false' })); box.classList.add('loaded'); }
+            if (box) { const m = box.querySelector('.gtx-maps'); box.innerHTML = ''; box.append(el('img', { src: url, draggable: 'false' })); if (m) box.append(m); box.classList.add('loaded'); }
           } catch (err) {
             card.querySelector('.gtx-thumb')?.classList.add('failed');
             card.title += '\nPreview failed: ' + cleanError(err);
@@ -572,8 +577,11 @@ export class LibraryPanel {
     const dims = e.w && e.h ? `${e.w}×${e.h}` : '';
     const badge = [dims, e.fmt].filter(Boolean).join(' · ');
     const can = gt.canPreview(e);
+    const maps = Object.entries(gt.mapsOf(e)), has = maps.map(([k, m]) => `${MAP_KINDS[k][1]}: ${m.name}`);
+    const marks = maps.map(([k]) => el('span', { class: 'gtx-map ' + k }, MAP_KINDS[k][0]));
+    if (e.alpha) marks.push(el('span', { class: 'gtx-map alpha' }, 'A'));
     const thumb = el('div', { class: 'gtx-thumb' + (can ? ' loading' : ' namecard') },
-      el('span', { class: 'gtx-thumb-name' }, e.name), badge ? el('span', { class: 'gtx-badge' }, badge) : null);
+      el('span', { class: 'gtx-thumb-name' }, e.name), badge ? el('span', { class: 'gtx-badge' }, badge) : null, marks.length ? el('span', { class: 'gtx-maps' }, ...marks) : null);
     const card = el('div', { class: 'lib-card gtx-card', title: `${e.name}\n${e.category}${badge ? ' · ' + badge : ''}${e.alpha ? ' · alpha' : ''}\n${e.ytd || e.file || ''}${e.tags.length ? '\nTags: ' + e.tags.join(', ') : ''}` },
       thumb, el('div', { class: 'lib-name' }, e.name), el('div', { class: 'lib-sub' }, e.category), this._star('texture', e.id, e.name));
     card._entry = e;
@@ -582,7 +590,7 @@ export class LibraryPanel {
       thumb: () => gt.thumbs?.get?.(e.id) || null,
       full: can ? () => gt.preview(e) : null,
       checker: true,
-      info: () => `${e.name}\n${[dims, e.fmt, e.alpha ? 'alpha' : null].filter(Boolean).join(' · ')}${e.category ? ' · ' + e.category : ''}\n${e.ytd || e.file || ''}${e.tags?.length ? '\nTags: ' + e.tags.join(', ') : ''}${can ? '' : '\n(link your GTA V folder to see the texture)'}`,
+      info: () => `${e.name}\n${[dims, e.fmt, e.alpha ? 'alpha' : null].filter(Boolean).join(' · ')}${e.category ? ' · ' + e.category : ''}\n${has.length ? has.join('\n') : e.kind === 'diffuse' ? 'No other maps found' : MAP_KINDS[e.kind]?.[1] || ''}\n${e.ytd || e.file || ''}${e.tags?.length ? '\nTags: ' + e.tags.join(', ') : ''}${can ? '' : '\n(link your GTA V folder to see the texture)'}`,
     });
     card.addEventListener('click', () => this.applyTexture(e));
     card.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); this._textureMenu(ev, e); });
@@ -592,8 +600,10 @@ export class LibraryPanel {
 
   _textureMenu(ev, e) {
     const copy = (s) => navigator.clipboard.writeText(s).then(() => this.app.toast('Copied ' + s));
+    const m = this.gt.mapsOf(e);
     this.ui._popup(ev, [
       { label: 'Apply (embed copy)', action: () => this.applyTexture(e, { embed: true }) },
+      { label: 'Apply With Its Normal / Specular Map', disabled: !m.normal && !m.spec, action: () => this.applyTexture(e, { maps: true }) },
       { label: 'Apply (reference vanilla, no copy)', disabled: !e.ytd, action: () => this.applyTexture(e, { embed: false }) },
       { separator: true },
       { label: this._isFav('texture', e.id) ? 'Remove From Favorites' : 'Add to Favorites', action: () => this.toggleFav('texture', e.id, e.name) },
@@ -602,7 +612,7 @@ export class LibraryPanel {
     ], e.name);
   }
 
-  async applyTexture(e, { embed } = {}) {
+  async applyTexture(e, { embed, maps } = {}) {
     const a = this.app, gt = this.gt;
     const obj = textureTarget(a);
     if (!obj) { a.toast('Select an object to apply the texture to', 'warn'); return; }
@@ -612,8 +622,8 @@ export class LibraryPanel {
     const emb = embed ?? (!e.ytd || !!a.settings.get('gtaEmbedDefault'));
     a.status?.(`Loading ${e.name}…`);
     try {
-      const r = await gt.apply(obj, e, { slot, embed: emb });
-      a.toast(`Applied ${e.name} to ${r.object} (slot ${slot}${emb ? ', embedded' : ', vanilla reference'})`, 'ok');
+      const r = await gt.apply(obj, e, { slot, embed: emb, maps });
+      a.toast(`Applied ${e.name}${r.maps.length ? ` with its ${r.maps.map((k) => (k === 'normalMap' ? 'normal' : 'specular')).join(' and ')} map` : ''} to ${r.object} (slot ${slot}${emb ? ', embedded' : ', vanilla reference'})`, 'ok');
     } catch (err) { a.toast(`Could not apply ${e.name}: ${cleanError(err)}`, 'error', 7000); }
     finally { a.status?.(''); }
   }

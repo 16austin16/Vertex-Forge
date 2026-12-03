@@ -7,7 +7,7 @@
 // Texture metadata (names, categories) comes from the texture libraries in
 // app.extLibs (see library/ExternalLibraries.js). Spec: docs/MATERIALS_SPEC.md section 4.
 import { Events } from '../core/Events.js';
-import { searchEntries, categoryCounts, findEntry, catalogFromIndex } from './catalogSearch.js';
+import { searchEntries, categoryCounts, findEntry, catalogFromIndex, indexMaps, mapsOf } from './catalogSearch.js';
 import { decodeDDS, rgbaToPngDataURL } from './ddsDecode.js';
 
 const THUMB_SIZE = 160;
@@ -112,6 +112,15 @@ export class GameTextures extends Events {
     const lib = opts.library ? this.libs?.get(opts.library) : null;
     const order = lib ? lib.categories : [...new Set((this.libs?.libs || []).filter((l) => l.kind === 'textures').flatMap((l) => l.categories || []))];
     return categoryCounts(lib ? lib.entries || [] : this.entries(), order, opts);
+  }
+  /** Maps of a texture by kind ({ normal, spec, … }: entries), from every texture library. */
+  mapsOf(e) {
+    const lists = (this.libs?.libs || []).filter((l) => l.kind === 'textures' && l.entries).map((l) => l.entries);
+    const c = this._maps;
+    if (!c || c.lists.length !== lists.length || c.lists.some((l, i) => l !== lists[i] || c.sizes[i] !== l.length)) this._maps = { lists, sizes: lists.map((l) => l.length), index: indexMaps(this.entries()), cache: new Map() };
+    const k = this._maps.cache;
+    if (!k.has(e.id)) k.set(e.id, mapsOf(this._maps.index, e));
+    return k.get(e.id);
   }
   find(name, ytd) { return findEntry(this.entries(), name, ytd); }
 
@@ -227,19 +236,26 @@ export class GameTextures extends Events {
 
   // ---------------------------------------------------------------- apply
   /** Apply a texture entry to obj's material slot. */
-  async apply(obj, e, { slot = 0, embed = false } = {}) {
+  async apply(obj, e, { slot = 0, embed = false, maps = false } = {}) {
     const a = this.app;
     if (!obj) throw new Error('Select an object first');
     const info = await this.previewInfo(e);
     const gta = { ytd: e.ytd || null, name: e.name, embed: !!embed };
     const hasAlpha = !!(info.hasAlpha ?? e.alpha);
+    const extra = {};
+    if (maps) {
+      const m = this.mapsOf(e);
+      for (const [kind, key] of [['normal', 'normalMap'], ['spec', 'specMap']]) if (m[kind]) extra[key] = (await this.previewInfo(m[kind])).dataURL;
+      const s = obj.userData.vf.mats[slot] ? slot : 0;
+      if (Object.keys(extra).length) a.sm.setMaterial(obj, extra, s); // committed with the texture
+    }
     if (a.materials && typeof a.materials.applyTexture === 'function') {
       await a.materials.applyTexture(obj, slot, { dataURL: info.dataURL, hasAlpha, gta });
     } else {
       a.sm.setMaterial(obj, { map: info.dataURL, gta });
       a.commit('Texture');
     }
-    return { object: obj.name, slot, texture: e.name, ytd: gta.ytd, embed: gta.embed, w: info.w, h: info.h, hasAlpha };
+    return { object: obj.name, slot, maps: Object.keys(extra), texture: e.name, ytd: gta.ytd, embed: gta.embed, w: info.w, h: info.h, hasAlpha };
   }
 
   // ---------------------------------------------------------------- setup actions
@@ -329,13 +345,13 @@ export function registerGameTextureCommands(app) {
     params: { text: 'string?', category: 'string?', limit: 'number? (default 50)', offset: 'number?', includeMaps: 'bool?', library: 'string? library id' },
     run: async (_a, p) => { await gt().init(); const r = gt().search({ text: p.text, category: p.category, limit: p.limit ?? 50, offset: p.offset, includeMaps: p.includeMaps, library: p.library }); return { total: r.total, offset: r.offset, items: r.items.map(brief) }; } });
   R({ name: 'gta_texture_apply', description: 'Apply a GTA V texture (by name, optional ytd) to an object material slot. embed=true embeds the original DDS on export; false references the vanilla texture.',
-    params: { object: 'string? (default: active)', texture: 'string', ytd: 'string?', slot: 'number? (default 0)', embed: 'bool?' },
+    params: { object: 'string? (default: active)', texture: 'string', ytd: 'string?', slot: 'number? (default 0)', embed: 'bool?', maps: 'bool? also apply its normal and specular map' },
     run: async (a, p) => {
       await gt().init();
       const obj = textureTarget(a, p.object);
       if (!obj) throw new Error(p.object ? 'Object not found: ' + p.object : 'No active object');
       const e = gt().find(p.texture, p.ytd);
       if (!e) throw new Error(`Texture "${p.texture}" is not in any loaded texture catalog`);
-      return gt().apply(obj, e, { slot: p.slot ?? 0, embed: !!p.embed });
+      return gt().apply(obj, e, { slot: p.slot ?? 0, embed: !!p.embed, maps: !!p.maps });
     } });
 }

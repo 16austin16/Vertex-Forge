@@ -4,6 +4,7 @@
 
 ### Added
 - Links: an object can follow another one when it moves, rotates, scales or is duplicated. The Object tab shows what it is linked to, with Link and Unlink buttons, and the outliner lists linked objects under the one they follow. Dragging objects onto another in the outliner links them; dropping them on Scene unlinks them.
+- GTA texture library: marks on each texture show which maps it has (N normal, S specular, H height, D detail, E glow, M mask, A transparency), with their names in the hover preview. New "Only with normal map" filter, and right-click → Apply With Its Normal / Specular Map.
 
 ### Fixed
 - Lights of imported GTA models now move along with their model.

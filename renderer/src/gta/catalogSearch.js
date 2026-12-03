@@ -18,6 +18,49 @@ export function isAuxMap(nameOrEntry) {
   return MAP_SUFFIX.test(e.name || '');
 }
 
+// ---- which maps go with a texture (GTA names them alike: brick, brick_n, brick_s) ----
+const COLOUR_SUFFIX = /_(d|dm|diff|diffuse|col|colour|color)$/;
+const EXTRA = { normal: /_?(?:n|nm|nrm|norm|normal|bump)$/, spec: /_(?:s|sp|spec|specular|sm)$/, height: /_(?:h|height|disp)$/, detail: /_(?:detail|det)$/, emissive: /_(?:e|em|emis|emissive)$/, mask: /_mask$/ };
+/** Kinds of map, in the order they are shown. */
+export const MAP_KINDS = {
+  normal: ['N', 'Normal map'], spec: ['S', 'Specular map'], height: ['H', 'Height map'], detail: ['D', 'Detail map'], emissive: ['E', 'Emissive (glow) map'], mask: ['M', 'Mask'],
+};
+
+/** Lookup for mapsOf(). Building it takes a moment for the whole game: keep it. */
+export function indexMaps(entries) {
+  const byName = new Map();
+  for (const e of entries) { if (!byName.has(e._name)) byName.set(e._name, []); byName.get(e._name).push(e); }
+  // stem -> { kind: [entries] }
+  const maps = new Map();
+  for (const e of entries) {
+    for (const [kind, re] of Object.entries(EXTRA)) {
+      const stem = e._name.replace(re, '');
+      if (stem === e._name || stem.length < 3) continue;
+      // "brickn" counts only next to "brick": plenty of words end in n
+      if (kind === 'normal' && !/_[a-z]+$/.test(e._name.slice(stem.length)) && !(byName.has(stem) && e._name === stem + 'n')) continue;
+      // lettered variants (shirt_a, shirt_b … shirt_h) are not maps
+      if ((kind === 'height' || kind === 'emissive') && byName.has(stem + '_b')) continue;
+      if (!maps.has(stem)) maps.set(stem, {});
+      const m = maps.get(stem);
+      (m[kind] ||= []).push(e);
+      break;
+    }
+  }
+  return { byName, maps };
+}
+
+/** Maps that belong to a texture: { normal: entry, spec: entry, … }. The same dictionary (ytd) is preferred. */
+export function mapsOf(index, e) {
+  const out = {}, stems = new Set([e._name]), plain = e._name.replace(COLOUR_SUFFIX, '');
+  if (!index.byName.has(plain + '_b')) stems.add(plain);
+  for (const kind of Object.keys(MAP_KINDS)) {
+    const list = [...stems].flatMap((s) => index.maps.get(s)?.[kind] || []).filter((x) => x._name !== e._name);
+    const hit = list.find((x) => x.ytd && x.ytd === e.ytd) || list[0];
+    if (hit) out[kind] = hit;
+  }
+  return out;
+}
+
 export const UNCATEGORISED = 'Uncategorised';
 
 /** Normalise a raw texture entry (catalog or folder scan). Mutation-free. */

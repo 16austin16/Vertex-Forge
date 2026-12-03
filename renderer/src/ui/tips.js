@@ -308,6 +308,7 @@ const T = {
   'check for updates': 'Looks for a newer version on GitHub.',
   'check automatically': 'Looks for a newer version at startup and every few hours.',
   'about': 'Shows the version.',
+  'apply with its normal / specular map': 'Applies the texture together with the normal and specular map that belong to it.',
   'interior proxies': "Edits your server's interiorproxies.meta, the list of interiors it adds.",
   'export fivem resource': 'Builds the whole resource: models, collision, MLO, map placement and manifest.',
   'ok': 'Confirm.', 'cancel': 'Close without doing anything.', 'close': 'Close this window.',
