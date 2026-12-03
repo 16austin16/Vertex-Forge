@@ -27,7 +27,7 @@ A Blender-style 3D modeler built with Electron and Three.js. Its camera works li
 
 ## Getting started
 
-**Download (Windows):** get the zip from [Releases](https://github.com/16austin16/Vertex-Forge/releases), unzip it anywhere and run `Vertex Forge.exe`. No install needed. It is a beta: save often.
+**Download (Windows):** get the zip from [Releases](https://github.com/16austin16/Vertex-Forge/releases), unzip it anywhere and run `Vertex Forge.exe`. No install needed. It is a beta: save often. New versions are found automatically: click **Update** when it's offered (or **Help → Check for Updates**; turn it off in Settings).
 
 ### Run from source
 

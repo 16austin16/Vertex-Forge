@@ -197,7 +197,7 @@ export class UI {
         try { menus.push({ label: ext.menuLabel || ext.name, items: ext.menu(a).map(normalizeItem) }); } catch (e) { console.error(e); }
       }
     }
-    menus.push({ label: 'Help', items: [{ label: 'Controls & Shortcuts', sc: 'F1', action: () => this.showHelp() }, { label: 'MCP Server Info', action: () => this.showMcpInfo() }] });
+    menus.push({ label: 'Help', items: [{ label: 'Controls & Shortcuts', sc: 'F1', action: () => this.showHelp() }, { label: 'MCP Server Info', action: () => this.showMcpInfo() }, { label: 'Check for Updates', action: () => a.updates.check(true) }, { label: 'About', action: () => this.showAbout() }] });
     return menus;
   }
 
@@ -225,6 +225,8 @@ export class UI {
     }
     bar.append(el('div', { class: 'spacer' }));
     this.actionBar?.mountQuickBar(bar);
+    const up = this.app.updates?.button();
+    if (up) bar.append(up);
     const on = this.app.settings.get('fivemMode');
     const t = el('div', { class: 'fivem-toggle' + (on ? ' on' : ''), title: 'Toggle the FiveM / GTA V toolset' }, el('span', { class: 'dot' }), 'FiveM Mode');
     t.addEventListener('click', () => { this.app.settings.set('fivemMode', !this.app.settings.get('fivemMode')); });
@@ -1094,6 +1096,9 @@ export class UI {
       section('Auto-save',
         row('Every minutes', num('autosaveMinutes', 1, 0)),
         el('div', { class: 'vf-hint' }, 'Keeps a recovery copy of unsaved work in case of a crash, and offers it at the next start (also File → Recover Last Session). Your own file is only changed when you save. 0 = off.')),
+      section('Updates',
+        row('Check automatically', chk('autoUpdate')),
+        el('div', { class: 'vf-hint' }, 'Looks for a newer version on GitHub at startup. Nothing is installed until you click Update. Also Help → Check for Updates.')),
       section('Export defaults',
         row('Up axis', sel('exportUpAxis', [['Z', 'Z up'], ['Y', 'Y up']])),
         row('Weld distance', num('exportWeldDistance', 0.0001, 0))),
@@ -1178,6 +1183,11 @@ export class UI {
     K('Ctrl+I | Ctrl+E', 'Import / export (auto-triangulated + optimised)');
     K('Ctrl+Z | Ctrl+Y', 'Undo / redo');
     this.dialog({ title: 'Controls & Shortcuts', body: g });
+  }
+
+  async showAbout() {
+    const info = await this.app.native.info();
+    this.dialog({ title: 'About', body: el('div', { style: 'user-select:text' }, `Vertex Forge ${info.version}`) });
   }
 
   async showMcpInfo() {

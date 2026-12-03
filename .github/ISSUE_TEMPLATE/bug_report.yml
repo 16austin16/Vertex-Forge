@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: It's in the name of the zip you downloaded. If you run from source, give the commit.
+      description: Help → About. If you run from source, give the commit.
       placeholder: 0.9.0-beta.1
     validations:
       required: true

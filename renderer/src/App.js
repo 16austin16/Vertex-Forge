@@ -26,6 +26,7 @@ import { CommandRegistry } from './api/commands.js';
 import { registerCoreCommands } from './api/coreCommands.js';
 import { startRpc } from './api/rpc.js';
 import { UI } from './ui/UI.js';
+import { Updates } from './ui/updates.js';
 import { Extensions } from './core/Extensions.js';
 import { registerAnalysisCommands } from './core/analysis.js';
 import { AssetLibrary, registerLibraryCommands } from './library/AssetLibrary.js';
@@ -49,6 +50,7 @@ export class App {
   }
 
   async init() {
+    this.updates = new Updates(this);
     this.ui = new UI(this);
     this.viewport = new Viewport(this, document.getElementById('viewport'));
     this.sm = new SceneManager(this.viewport.scene);

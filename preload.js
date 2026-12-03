@@ -17,6 +17,14 @@ contextBridge.exposeInMainWorld('vfNative', {
   onOpenFile: (handler) => ipcRenderer.on('file:open', (_e, p) => handler(p)),
   onRpc: (handler) => ipcRenderer.on('rpc:call', (_e, msg) => handler(msg)),
   rpcResult: (msg) => ipcRenderer.send('rpc:result', msg),
+  update: {
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    cancel: () => ipcRenderer.invoke('update:cancel'),
+    apply: (openFile) => ipcRenderer.invoke('update:apply', openFile),
+    result: () => ipcRenderer.invoke('update:result'),
+    onProgress: (handler) => ipcRenderer.on('update:progress', (_e, p) => handler(p)),
+  },
   gtatex: {
     defaults: () => ipcRenderer.invoke('gtatex:defaults'),
     check: (gameDir, toolPath) => ipcRenderer.invoke('gtatex:check', gameDir, toolPath),
