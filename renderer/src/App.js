@@ -26,6 +26,7 @@ import { CommandRegistry } from './api/commands.js';
 import { registerCoreCommands } from './api/coreCommands.js';
 import { startRpc } from './api/rpc.js';
 import { UI } from './ui/UI.js';
+import { Links, registerLinkCommands } from './core/links.js';
 import { Updates } from './ui/updates.js';
 import { Extensions } from './core/Extensions.js';
 import { registerAnalysisCommands } from './core/analysis.js';
@@ -58,7 +59,9 @@ export class App {
     this._wireGizmo();
     this._wireEvents();
     this._wireKeys();
+    this.links = new Links(this);
     registerCoreCommands(this);
+    registerLinkCommands(this);
     registerAnalysisCommands(this);
     this.materials = new Materials(this);
     registerMaterialCommands(this);
@@ -125,7 +128,9 @@ export class App {
 
   duplicateSelected() {
     if (this.mode === 'edit') return;
-    const copies = this.sm.selection.map((o) => this.sm.duplicate(o, [this.settings.get('gridSize'), 0, 0]));
+    const map = new Map(this.sm.selection.map((o) => [o, this.sm.duplicate(o, [this.settings.get('gridSize'), 0, 0])]));
+    const copies = [...map.values()];
+    this.links.copied(map);
     this.sm.select(copies);
     this.commit('Duplicate');
   }
@@ -153,6 +158,7 @@ export class App {
       target.userData.vf.editMesh.append(src, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       this.sm.remove(o);
     }
+    this.links.moveTo(target, sel.filter((o) => o !== target));
     this.sm._rebuildMaterials(target);
     this.sm.updateGeometry(target);
     this.sm.select([target]);
@@ -208,6 +214,7 @@ export class App {
 
   commit(label) {
     if (this._suspendCommit) return;
+    this.links?.sync(true);
     this.sm.history.commit(label);
     this.updateTitle();
   }
@@ -298,7 +305,8 @@ export class App {
       };
       if (g.mode === 'translate') {
         const src = this.sm.selection.flatMap((o) => { o.updateMatrixWorld(); return o.userData.vf.editMesh.positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(o.matrixWorld)); });
-        this.snap.begin({ src, objects: vis.filter((o) => !this.sm.selection.includes(o)) });
+        const along = this.links.allFollowers(this.sm.selection); // they move too
+        this.snap.begin({ src, objects: vis.filter((o) => !this.sm.selection.includes(o) && !along.includes(o)) });
       }
     });
     g.addEventListener('objectChange', () => {

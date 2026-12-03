@@ -106,7 +106,7 @@ export function registerCoreCommands(app) {
   R({ name: 'delete_objects', description: 'Delete objects by name/id.', params: { objects: 'string[]' },
     run: (a, p) => { if (a.mode === 'edit') a.setMode('object'); const os = p.objects.map((r) => need(a, r)); os.forEach((o) => a.sm.remove(o)); a.commit('Delete'); return { deleted: os.length }; } });
   R({ name: 'duplicate_object', description: 'Duplicate an object, optionally with a new transform.', params: { object: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg]?' },
-    run: (a, p) => { const c = a.sm.duplicate(need(a, p.object)); if (p.name) a.sm.rename(c, p.name); applyTransformParams(c, p); a.commit('Duplicate'); return objInfo(c); } });
+    run: (a, p) => { const src = need(a, p.object), c = a.sm.duplicate(src); a.links.copied(new Map([[src, c]])); if (p.name) a.sm.rename(c, p.name); applyTransformParams(c, p); a.commit('Duplicate'); return objInfo(c); } });
   R({ name: 'set_transform', description: 'Set position / rotation (deg XYZ) or quaternion_wxyz / scale.', params: { object: 'string', position: '[x,y,z]?', rotation: '[deg]?', quaternion_wxyz: '[w,x,y,z]?', scale: 'number|[x,y,z]?' },
     run: (a, p) => { const o = need(a, p.object); applyTransformParams(o, p); a.sm.transformsCommitted([o]); a.events.emit('transform'); a.viewport.requestRender(); a._attachGizmo(); a.commit('Transform'); return objInfo(o); } });
   R({ name: 'rename_object', params: { object: 'string', name: 'string' }, description: 'Rename an object.',

@@ -124,6 +124,7 @@ export class ActionBar {
         ['Move', 'G', () => a.grab(), !sel],
         ['Duplicate', 'Ctrl+D', () => a.duplicateSelected(), !sel],
         ['Join', 'Ctrl+J', () => a.joinSelected(), sel < 2],
+        ['Link', '', () => a.links.linkSelected(), sel < 2],
         ['Union', '', () => a.booleanSelected('union'), sel < 2],
         ['Subtract', '', () => a.booleanSelected('subtract'), sel < 2],
         ['Intersect', '', () => a.booleanSelected('intersect'), sel < 2],

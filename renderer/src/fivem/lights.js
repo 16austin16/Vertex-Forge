@@ -171,6 +171,7 @@ export function addGtaLights(app, objs) {
       const light = fromGtaLight(g), { p, q } = placed(obj, g, light.kind);
       const o = makeLight(app, light, `${obj.name}_light${lights.length > 1 ? i + 1 : ''}`, p, q, { gtaLight: { of: vf.id, path: vf.props.gtaXml?.path || null, raw: g } });
       if (vf.collection) app.sm.moveToCollection([o], vf.collection);
+      app.links.link(o, obj); // moves along with its model
       out.push(o);
     });
   }

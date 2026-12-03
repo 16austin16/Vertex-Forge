@@ -1,5 +1,6 @@
 // UI — menubar, toolbar, outliner, properties, status bar, dialogs, toasts.
 import { isLight, lightSection } from '../fivem/lights.js';
+import { linkSection } from '../core/links.js';
 import { tipTarget, tipFor } from './tips.js';
 import { SNAP_MODES } from '../viewport/Snapper.js';
 import * as THREE from 'three';
@@ -141,6 +142,8 @@ export class UI {
         { label: 'Duplicate', sc: 'Ctrl+D', action: () => a.duplicateSelected() },
         { label: 'Delete', sc: 'X / Del', action: () => a.deleteSelected() },
         { label: 'Join', sc: 'Ctrl+J', action: () => a.joinSelected() },
+        { label: 'Link to Active', action: () => a.links.linkSelected() },
+        { label: 'Unlink', action: () => a.links.unlink(a.sm.selection) },
         { label: 'Union', action: () => a.booleanSelected('union') },
         { label: 'Subtract (cut others out of active)', action: () => a.booleanSelected('subtract') },
         { label: 'Intersect (keep the overlap)', action: () => a.booleanSelected('intersect') },
@@ -382,6 +385,8 @@ export class UI {
           { separator: true },
           { label: 'Duplicate', sc: 'Ctrl+D', action: () => a.duplicateSelected() },
           { label: 'Join Into Active', sc: 'Ctrl+J', action: () => a.joinSelected(), disabled: sel.length < 2 },
+          { label: 'Link to Active', action: () => a.links.linkSelected(), disabled: sel.length < 2 },
+          { label: 'Unlink', action: () => a.links.unlink(sel), disabled: !sel.some((x) => a.links.owner(x)) },
           { label: 'Union (one solid)', action: () => a.booleanSelected('union'), disabled: sel.length < 2 },
           { label: 'Subtract From Active', action: () => a.booleanSelected('subtract'), disabled: sel.length < 2 },
           { label: 'Intersect', action: () => a.booleanSelected('intersect'), disabled: sel.length < 2 },
@@ -506,9 +511,28 @@ export class UI {
       });
     };
 
+    // linked objects are listed under the one they follow
+    const children = new Map(), nested = new Set();
+    for (const o of sm.objects) {
+      const p = a.links.owner(o);
+      if (!p || (p.userData.vf.collection || null) !== (o.userData.vf.collection || null)) continue;
+      if (!children.has(p)) children.set(p, []);
+      children.get(p).push(o);
+      nested.add(o);
+    }
+    const addRow = (o, depth) => {
+      list.append(objectRow(o, depth));
+      if (!this._olClosed?.has(o.userData.vf.id)) for (const k of children.get(o) || []) addRow(k, depth + 2);
+    };
+
     const objectRow = (o, depth) => {
       const sel = sm.selection.includes(o);
       const r = el('div', { class: 'ol-row' + (sel ? ' sel' : '') + (sm.active === o ? ' active' : ''), draggable: 'true', style: `padding-left:${10 + depth * 14}px` });
+      if (children.has(o)) {
+        const tw = el('span', { class: 'twisty', 'data-tip': 'Show / hide the objects linked to this one' }, this._olClosed?.has(o.userData.vf.id) ? '▸' : '▾');
+        tw.addEventListener('click', (e) => { e.stopPropagation(); const id = o.userData.vf.id; this._olClosed ||= new Set(); if (!this._olClosed.delete(id)) this._olClosed.add(id); this.renderOutliner(); });
+        r.append(tw);
+      }
       r.append(el('span', { class: 'ico' }, '▣'));
       const nm = el('span', { class: 'nm' }, o.name);
       r.append(nm);
@@ -516,6 +540,8 @@ export class UI {
         const badge = ext.decorateOutliner?.(a, o);
         if (badge) r.append(el('span', { class: 'vf-badge' }, badge));
       }
+      const follows = a.links.owner(o);
+      if (follows) { const b = el('span', { class: 'vf-badge' }, '🔗'); b.dataset.tip = `Linked to ${follows.name}: moves with it.`; r.append(b); }
       const self = o.userData.vf.selfVisible !== false;
       const eye = el('span', { class: 'eye' + (self ? '' : ' off') + (self && !o.visible ? ' dim' : ''), 'data-tip': self && !o.visible ? 'Hidden because its collection is hidden' : 'Toggle visibility' }, '👁');
       eye.addEventListener('click', (e) => { e.stopPropagation(); o.visible = !self; a.events.emit('scene'); a.viewport.requestRender(); });
@@ -598,7 +624,7 @@ export class UI {
         list.append(collectionRow(c, depth));
         if (c.open) walk(c.id, depth + 1);
       }
-      for (const o of sm.objects.filter((x) => (x.userData.vf.collection || null) === parentId)) list.append(objectRow(o, depth));
+      for (const o of sm.objects.filter((x) => (x.userData.vf.collection || null) === parentId)) if (!nested.has(o)) addRow(o, depth);
     };
     walk(null, 1);
     if (!sm.objects.length && !sm.collections.length) list.append(el('div', { class: 'vf-hint', style: 'padding:10px' }, 'Empty scene — use Add or the cube button.'));
@@ -712,6 +738,7 @@ export class UI {
       btn('Origin → Center', () => a.originToGeometry([o])),
       btn('Origin → Bottom', () => a.originToGeometry([o], 'bottom'))));
     body.append(t);
+    body.append(linkSection(a, o, { el, section, row, btn }));
     const v = section('Visibility');
     const vis = el('input', { type: 'checkbox', class: 'vf-check', checked: o.userData.vf.selfVisible !== false });
     vis.addEventListener('change', () => { o.visible = vis.checked; a.events.emit('scene'); a.viewport.requestRender(); });
@@ -1160,6 +1187,7 @@ export class UI {
     K('Ctrl+D', 'Duplicate');
     K('X | Delete', 'Delete');
     K('Ctrl+J', 'Join selected into active');
+    K('Link', 'Selected objects follow the last one selected (Object tab, right-click or the Object bar)');
     K('H | Alt+H', 'Hide / show all');
     K('Tab', 'Toggle Edit mode');
     K('M', 'Move selected objects to a collection (Object mode)');

@@ -158,7 +158,7 @@ Without lights (or lit props) an interior is dark in game.
 
 Each light belongs to the room it is in (change it under **Room** in the FiveM tab). The export writes one `<prefix>_lights_<room>` model per room.
 
-**Lights of GTA models.** Importing a GTA model (by name, `.ydr.xml` or a map file) adds its lights. They are exported when the model is one of your drawables. They are left out when the game shows the model itself (placed entities, unexported scenery, edited GTA files), because it brings its own. Placed entities with **real models** also shine in the viewport.
+**Lights of GTA models.** Importing a GTA model (by name, `.ydr.xml` or a map file) adds its lights, linked to the model so they move with it (the **Links** section in the Object tab shows this; **Unlink** to move the model alone). To link your own light to a lamp, select the light, then the lamp, and click **Link**. Imported lights are exported when the model is one of your drawables. They are left out when the game shows the model itself (placed entities, unexported scenery, edited GTA files), because it brings its own. Placed entities with **real models** also shine in the viewport.
 
 ---
 

@@ -114,9 +114,10 @@ export function grabObjects(app) {
   const start = objs.map((x) => { x.updateMatrixWorld(); return x.position.clone(); });
   const src = objs.flatMap((x) => x.userData.vf.editMesh.positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(x.matrixWorld)));
   if (!src.length) src.push(objs[0].position.clone());
+  const along = app.links?.allFollowers(objs) || []; // linked objects move too
   const put = (d) => { objs.forEach((x, i) => { x.position.copy(start[i]).add(d); x.updateMatrixWorld(); }); app.events.emit('transform'); };
   startGrab(app, {
-    label: 'Move', src, objects: app.sm.objects.filter((x) => x.visible && !objs.includes(x)),
+    label: 'Move', src, objects: app.sm.objects.filter((x) => x.visible && !objs.includes(x) && !along.includes(x)),
     apply: put,
     onEnd: () => { app.sm.transformsCommitted(objs); app.commit('Move'); app._attachGizmo(); app.events.emit('transform'); },
     onCancel: () => { put(new THREE.Vector3()); app._attachGizmo(); },
