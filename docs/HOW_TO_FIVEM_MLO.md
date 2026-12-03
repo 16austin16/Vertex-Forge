@@ -30,7 +30,7 @@ Decide on these before you start, then set them in the **FiveM tab → MLO / Sce
 | **MLO name** | `bpd_milo_` | The interior archetype name. The `<prefix>_milo_` convention is fine. |
 | **Origin (GTA)** | `1812, 4588, 36` | Where the interior sits in the world, in GTA X, Y, Z. You can fill it in later with **Origin from rooms**. |
 | **Heading (°)** | `90` | Turns the whole interior in the world. You build it unrotated, and it's rotated in game. |
-| **ityp deps** | `v_int_1, v_seating_tables` | Vanilla `.ytyp` files your props come from, separated by commas. |
+| **ityp deps** | `v_int_1, v_seating_tables` | Optional. The `.ytyp` files your GTA props need are added on export; only list extra ones here (e.g. props from another resource). |
 
 **Coordinates.** Vertex Forge's viewport is Y-up, but every FiveM tool and setting uses **GTA coordinates (Z-up, metres)**. You can model at the real world location, or near 0,0,0 and set the origin afterwards.
 
@@ -143,7 +143,7 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
 - **Flags:** static furniture uses **1572896** (the default). **Doors must be 0**, or they won't open. The FiveM tab has buttons for both.
 - **Which room for a door?** A door between two rooms: either of the two rooms (pick one; Assign Objects to Rooms picks one for you). An exit door: the room inside, or leave it empty (limbo). Every doorway still needs its own portal.
 - Turn a prop with the rotate gizmo (`R`), or set **Heading** in the FiveM tab. Rotations are converted for you, and this was confirmed in game.
-- Add the vanilla `.ytyp` each prop comes from to **ityp deps** (step 1), so the game loads it first.
+- The `.ytyp` files that define your props are listed in the manifest for you. The export window shows them, and tells you when a prop comes from a DLC that needs a newer server game build.
 
 Props are markers in the editor (pink boxes); the real model appears in game.
 
@@ -232,7 +232,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 | Fall through the floor | No collision, or collision missing parts | Step 6. |
 | Interior looks flat or full-bright | Vertex colour Color0 is white | Leave the default (0,140,0) or paint it in the Mesh tab. |
 | Doors won't open | Door entity flags not 0 | Select the door → FiveM tab → **Door (0)**. |
-| A prop is invisible | Its vanilla ytyp isn't loaded | Add it to **ityp deps**. |
+| A prop or door is invisible | Its ytyp isn't loaded, or your server's game build is too old for its DLC | Export again (needed ytyps are added). Check the export window for a required `sv_enforceGameBuild`. For props from another resource, add its ytyp to **ityp deps**. |
 | Vertex Forge crashed or closed before saving | Start it again and choose **Recover**, or use **File → Recover Last Session**. Unsaved work is auto-saved every 2 minutes (Settings → Auto-save). |
 | Vanilla buildings or props show up twice in game | Imported reference objects were exported | Tick **Skip export** on them and export again. |
 | Textures pink or missing | Texture not embedded | Re-export. Vanilla textures set to "reference" need their original dictionary loaded. |

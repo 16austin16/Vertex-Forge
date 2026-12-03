@@ -215,7 +215,7 @@ function sceneSection(app) {
   s.append(btns(tipped("Sets the MLO origin to the centre-bottom of all rooms. Use this once the rooms are built, before exporting.", btn('Origin from rooms', () => set({ origin_from: 'rooms' })))));
   const qh = Array.isArray(d.mloRotation) ? quatToHeadingLocal(d.mloRotation) : 0;
   s.append(tippedRow('Heading (°)', 'Rotation of the whole interior in the world (MLO instance heading, degrees about Z). The interior is exported as modelled and turned by this amount in game; entities and collision rotate with it.', input(+qh.toFixed(2), (v) => set({ heading: +v || 0 }), 'number', { step: 15 })));
-  s.append(tippedRow("Comma-separated vanilla .ytyp names your props come from (e.g. v_int_1). Written into _manifest.ymf so the game loads them before your interior.", 'ityp deps', input(d.itypDeps.join(', '), (v) => set({ ityp_deps: v.split(',').map((x) => x.trim()).filter(Boolean) }))));
+  s.append(tippedRow("Extra .ytyp names to load with the interior, separated by commas. The ones your placed GTA props need are added for you on export; use this for props from other resources.", 'ityp deps', input(d.itypDeps.join(', '), (v) => set({ ityp_deps: v.split(',').map((x) => x.trim()).filter(Boolean) }))));
   return s;
 }
 
@@ -451,6 +451,8 @@ export async function exportDialog(app) {
   if (r.binary) lines.push(`✔ Binary files ready for FiveM: ${c.count} converted with CodeWalker (XML kept in xml_source/).`);
   else if (c?.skipped) lines.push('⚠ Exported as XML only — the converter is not installed. Install it in Settings → GTA tools, or convert the stream/*.xml files in CodeWalker.');
   else if (c) lines.push(`⚠ Conversion problems: ${c.error || (c.failed || []).map((f) => f.in.replace(/^.*[\\/]/, '') + ': ' + f.error).join('\n')}`);
+  if (r.itypDeps?.length) lines.push(`✔ Prop definitions loaded with the interior: ${r.itypDeps.join(', ')}`);
+  for (const n of (r.notes || []).filter((x) => /DLC/.test(x))) lines.push('• ' + n);
   for (const x of (r.replacements || []).filter((y) => y.status === 'edited')) lines.push(`✔ ${x.file} replaces the game's file`);
   for (const w of (r.warnings || []).slice(0, 12)) lines.push('• ' + w);
   const pre = h('pre', { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto' }, `${r.dir}\n\n` + lines.join('\n'));

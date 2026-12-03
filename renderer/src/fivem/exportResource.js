@@ -518,12 +518,19 @@ export async function collectFiveMResource(app, opts = {}) {
     warnings.push('MLO has no exterior shell: from outside the building, walls are only drawn through portals. Use FiveM → Exterior shell from rooms, or tag outside geometry as "exterior".');
   }
 
+  // the ytyps that define the placed vanilla props must load with the interior, or the props don't appear
+  const propDeps = await vanillaYtyps(app, propEntities.map((e) => e.archetypeName).filter((n) => !archetypes.some((a) => a.name === n)));
+  const itypDeps = [...new Set([...cleanDeps(sd.itypDeps), ...propDeps.ytyps])].filter((d) => d !== ytypName).sort();
+  if (propDeps.ytyps.length) notes.push(`Loaded with the interior for its props: ${propDeps.ytyps.join(', ')}`);
+  if (propDeps.unknown.length) warnings.push(`not found in the GTA prop list, so another resource must provide them (or add their ytyp to "ityp deps"): ${propDeps.unknown.join(', ')}`);
+  for (const [pack, names] of propDeps.packs) notes.push(`${names.join(', ')}: from the ${pack} DLC${DLC_BUILD[pack] ? `; the server needs sv_enforceGameBuild ${DLC_BUILD[pack]} or newer` : ''}`);
+
   const writeYmf = o.writeYmf ?? isMlo;
   if (writeYmf) {
     add('stream/_manifest.ymf.pso.xml', buildYmfXml({
       // ymap -> interior ytyp; interior ytyp -> vanilla prop ytyps; interior -> its collision
       imapDependencies: [{ imapName: ymapName, manifestFlags: isMlo ? 'INTERIOR_DATA' : '', itypDepArray: [ytypName] }],
-      itypDependencies: [{ itypName: ytypName, manifestFlags: isMlo ? 'INTERIOR_DATA' : '', itypDepArray: cleanDeps(sd.itypDeps).filter((d) => d !== ytypName) }],
+      itypDependencies: [{ itypName: ytypName, manifestFlags: isMlo ? 'INTERIOR_DATA' : '', itypDepArray: itypDeps }],
       interiors: isMlo ? [{ name: mloName, bounds: collisionInfo ? [colName] : [] }] : [],
     }));
   }
@@ -546,6 +553,7 @@ export async function collectFiveMResource(app, opts = {}) {
     exitPortals: isMlo ? ytypRes.stats.exitPortals : null,
     textures: texReport,
     replacements: repl.report,
+    itypDeps,
     warnings: [...new Set(warnings)],
     notes,
   };
@@ -705,6 +713,27 @@ function makeTextureManager({ o, prefix, warnings, notes }) {
 }
 
 /** ityp dependency names: accepts arrays, comma lists or JSON strings; drops empties. */
+/** FiveM game build that contains a DLC pack (packs up to the Casino Heist are in every current build). */
+const DLC_BUILD = { mpheist3: 2060, mpsum: 2060, mpheist4: 2189, mptuner: 2372, mpsecurity: 2545, mpg9ec: 2612, mpsum2: 2699, mpchristmas3: 2802, mp2023_01: 2944, mp2023_02: 3095, mp2024_01: 3258, mp2024_02: 3407 };
+
+/** ytyp names (no extension) defining these vanilla archetypes, from the GTA prop catalog. */
+export async function vanillaYtyps(app, names) {
+  const ytyps = new Set(), unknown = [], packs = new Map();
+  const libs = app.extLibs;
+  if (!names.length) return { ytyps: [], unknown, packs };
+  try { await libs?.init?.(); } catch { /* no catalog */ }
+  const lists = (libs?.libs || []).filter((l) => l.kind === 'props' && l.entries).map((l) => l.entries);
+  for (const n of new Set(names.map((x) => String(x).toLowerCase()))) {
+    const hits = lists.flatMap((l) => l.filter((e) => e._name === n && e.ytyp));
+    if (!hits.length) { unknown.push(n); continue; }
+    const path = hits[0].ytyp.split(/[\\/]/), k = path.findIndex((x) => /^dlcpacks$/i.test(x));
+    ytyps.add(path.at(-1).replace(/\.ytyp$/i, '').toLowerCase());
+    const pack = k >= 0 ? path[k + 1]?.toLowerCase() : null;
+    if (pack) { if (!packs.has(pack)) packs.set(pack, []); packs.get(pack).push(n); }
+  }
+  return { ytyps: [...ytyps].sort(), unknown, packs };
+}
+
 function cleanDeps(v) {
   let list = v;
   if (typeof list === 'string') { try { list = JSON.parse(list); } catch { list = list.split(','); } }
