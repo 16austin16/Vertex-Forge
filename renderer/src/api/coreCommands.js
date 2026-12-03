@@ -107,6 +107,9 @@ export function registerCoreCommands(app) {
     run: (a, p) => { if (a.mode === 'edit') a.setMode('object'); const os = p.objects.map((r) => need(a, r)); os.forEach((o) => a.sm.remove(o)); a.commit('Delete'); return { deleted: os.length }; } });
   R({ name: 'duplicate_object', description: 'Duplicate an object, optionally with a new transform.', params: { object: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg]?' },
     run: (a, p) => { const src = need(a, p.object), c = a.sm.duplicate(src); a.links.copied(new Map([[src, c]])); if (p.name) a.sm.rename(c, p.name); applyTransformParams(c, p); a.commit('Duplicate'); return objInfo(c); } });
+  R({ name: 'copy_objects', description: 'Copy objects (and what is linked to them) for paste_objects, also into another project.', params: { objects: 'string[]' },
+    run: (a, p) => ({ copied: a.copyObjects(p.objects.map((n) => need(a, n))) }) });
+  R({ name: 'paste_objects', description: 'Paste the copied objects where they were copied from.', params: {}, run: (a) => a.pasteObjects().map(objInfo) });
   R({ name: 'set_transform', description: 'Set position / rotation (deg XYZ) or quaternion_wxyz / scale.', params: { object: 'string', position: '[x,y,z]?', rotation: '[deg]?', quaternion_wxyz: '[w,x,y,z]?', scale: 'number|[x,y,z]?' },
     run: (a, p) => { const o = need(a, p.object); applyTransformParams(o, p); a.sm.transformsCommitted([o]); a.events.emit('transform'); a.viewport.requestRender(); a._attachGizmo(); a.commit('Transform'); return objInfo(o); } });
   R({ name: 'rename_object', params: { object: 'string', name: 'string' }, description: 'Rename an object.',

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Copy and paste objects with Ctrl+C and Ctrl+V, also into another project. Buttons in the Object bar, the Edit menu and right-click.
+
+### Changed
+- Ctrl+C no longer starts slow flight downwards. C still flies down, and Ctrl still slows it while flying.
+
 ## 0.9.0-beta.3
 
 ### Added

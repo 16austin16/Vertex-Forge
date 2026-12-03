@@ -392,6 +392,18 @@ export class SceneManager extends Events {
     };
   }
 
+  /** An object from serializeObject data. changes: e.g. { id: undefined } for a copy. */
+  addSerialized(data, changes = {}) {
+    const j = { ...data, ...changes };
+    const o = this.addMesh(EditMesh.fromJSON(j.mesh.packed ? unpackMesh(j.mesh) : j.mesh), { id: j.id, name: j.name, kind: j.kind, mats: j.mats, mat: j.mat, props: j.props, locked: j.locked, collection: j.collection });
+    o.position.fromArray(j.position);
+    o.quaternion.fromArray(j.quaternion);
+    o.scale.fromArray(j.scale);
+    o.visible = j.visible !== false;
+    if (this.usesWorldUV(o)) this.updateGeometry(o);
+    return o;
+  }
+
   snapshot(prev = null) {
     const old = new Map((prev?.objects || []).map((j) => [j.id, j.mesh]));
     return { collections: structuredClone(this.collections), objects: this.objects.map((o) => this.serializeObject(o, true, old.get(o.userData.vf.id))), selection: this.selection.map((o) => o.userData.vf.id) };
@@ -416,12 +428,7 @@ export class SceneManager extends Events {
     }
     this.selection = [];
     for (const j of data.objects || []) {
-      const o = this.addMesh(EditMesh.fromJSON(j.mesh.packed ? unpackMesh(j.mesh) : j.mesh), { id: j.id, name: j.name, kind: j.kind, mats: j.mats, mat: j.mat, props: j.props, locked: j.locked, collection: j.collection });
-      o.position.fromArray(j.position);
-      o.quaternion.fromArray(j.quaternion);
-      o.scale.fromArray(j.scale);
-      o.visible = j.visible !== false;
-      if (this.usesWorldUV(o)) this.updateGeometry(o);
+      this.addSerialized(j);
     }
     this.selection = (data.selection || []).map((id) => this.getById(id)).filter(Boolean);
     this.emit('objects', { reset: true });

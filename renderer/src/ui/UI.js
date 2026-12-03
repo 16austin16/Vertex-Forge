@@ -139,6 +139,8 @@ export class UI {
         { label: 'Undo', sc: 'Ctrl+Z', action: () => a.undo() },
         { label: 'Redo', sc: 'Ctrl+Y', action: () => a.redo() },
         { separator: true },
+        { label: 'Copy', sc: 'Ctrl+C', action: () => a.copyObjects() },
+        { label: 'Paste', sc: 'Ctrl+V', action: () => a.pasteObjects() },
         { label: 'Duplicate', sc: 'Ctrl+D', action: () => a.duplicateSelected() },
         { label: 'Delete', sc: 'X / Del', action: () => a.deleteSelected() },
         { label: 'Join', sc: 'Ctrl+J', action: () => a.joinSelected() },
@@ -383,6 +385,8 @@ export class UI {
         items = [
           { label: 'Edit Mesh', sc: 'Tab', action: () => a.setMode('edit') },
           { separator: true },
+          { label: 'Copy', sc: 'Ctrl+C', action: () => a.copyObjects() },
+          { label: 'Paste', sc: 'Ctrl+V', action: () => a.pasteObjects(), disabled: !a.clipboard },
           { label: 'Duplicate', sc: 'Ctrl+D', action: () => a.duplicateSelected() },
           { label: 'Join Into Active', sc: 'Ctrl+J', action: () => a.joinSelected(), disabled: sel.length < 2 },
           { label: 'Link to Active', action: () => a.links.linkSelected(), disabled: sel.length < 2 },
@@ -414,6 +418,7 @@ export class UI {
           { label: 'Add', submenu: [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])] },
           { label: 'Insert From Library', submenu: a.library.items.length ? a.library.items.slice(0, 40).map((it) => ({ label: it.name + '  (' + (it.category || 'General') + ')', action: () => a.library.insert(it.id) })) : [{ label: 'Library is empty', disabled: true }] },
           { label: 'Open Library', sc: 'L', action: () => this.library.toggle(true) },
+          { label: 'Paste', sc: 'Ctrl+V', action: () => a.pasteObjects(), disabled: !a.clipboard },
           { label: 'Select All', sc: 'Ctrl+A', action: () => a.sm.selectAll() },
           { label: 'Show All Hidden', sc: 'Alt+H', action: () => { a.sm.objects.forEach((s) => (s.visible = true)); a.events.emit('scene'); a.viewport.requestRender(); } },
           { label: 'Frame All', sc: 'F', action: () => a.frameSelection() },
@@ -1204,6 +1209,7 @@ export class UI {
     K('G | R | T | V', 'Move / rotate / scale gizmo / select only');
     K('Ctrl (while dragging)', 'Snap to grid / angle');
     K('+ Add', 'Adds shapes and lights (bulb, spot, tube)');
+    K('Ctrl+C | Ctrl+V', 'Copy / paste objects, also into another project');
     K('Ctrl+D', 'Duplicate');
     K('X | Delete', 'Delete');
     K('Ctrl+J', 'Join selected into active');

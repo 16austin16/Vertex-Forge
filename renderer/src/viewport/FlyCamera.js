@@ -223,7 +223,7 @@ export class FlyCamera {
 }
 
 // Ctrl+these have no shortcut, so they start slow flight even from standstill
-const CTRL_FREE = new Set(['KeyW', 'KeyQ', 'Space', 'KeyC']);
+const CTRL_FREE = new Set(['KeyW', 'KeyQ', 'Space']);
 const FLY_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyC']);
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyC', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']);
 

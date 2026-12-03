@@ -89,6 +89,7 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | `K` | Knife: drag a line to slice faces (`Shift` cuts through hidden faces, `Ctrl` snaps the angle) |
 | `Alt+M` `Ctrl+T` `P` | Merge faces / triangulate / separate to new object |
 | `X` / `Del` | Delete |
+| `Ctrl+C` / `Ctrl+V` | Copy / paste objects, also into another project |
 | `Ctrl+D` / `Ctrl+J` | Duplicate / join |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+S` `Ctrl+O` `Ctrl+I` `Ctrl+E` | Save / open / import / export |

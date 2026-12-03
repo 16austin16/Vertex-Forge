@@ -122,6 +122,8 @@ export class ActionBar {
       ] },
       { group: 'Object', items: [
         ['Move', 'G', () => a.grab(), !sel],
+        ['Copy', 'Ctrl+C', () => a.copyObjects(), !sel],
+        ['Paste', 'Ctrl+V', () => a.pasteObjects()],
         ['Duplicate', 'Ctrl+D', () => a.duplicateSelected(), !sel],
         ['Join', 'Ctrl+J', () => a.joinSelected(), sel < 2],
         ['Link', '', () => a.links.linkSelected(), sel < 2],

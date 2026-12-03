@@ -130,6 +130,18 @@ export class Links {
     }
   }
 
+  /** pasted: Map(id when copied → pasted object). Followers of a pasted object follow the paste, others keep their owner if it is still there. */
+  pasted(pasted) {
+    for (const o of pasted.values()) {
+      const props = o.userData.vf.props, l = props.link, g = props.gtaLight;
+      if (l) {
+        const owner = pasted.get(l.to) || this.app.sm.getById(l.to);
+        if (owner) props.link = this._state(o, owner); else delete props.link;
+      }
+      if (g && pasted.has(g.of)) props.gtaLight = { ...g, of: pasted.get(g.of).userData.vf.id };
+    }
+  }
+
   /** Objects that followed one of these now follow target (joined into it). */
   moveTo(target, removed) {
     const ids = new Set(removed.map((o) => o.userData.vf.id));

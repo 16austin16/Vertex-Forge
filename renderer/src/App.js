@@ -136,6 +136,29 @@ export class App {
     if (copies.length) this.toast(`Duplicated ${copies.length === 1 ? copies[0].name : copies.length + ' objects'} in the same place: move the selected copy`);
   }
 
+  /** Keeps a copy of these objects (and what is linked to them) for pasting, also into another project. */
+  copyObjects(objs = this.sm.selection) {
+    if (this.mode === 'edit') { this.toast('Copy works on whole objects: leave Edit mode first (Tab)', 'warn'); return 0; }
+    if (!objs.length) { this.toast('Select objects to copy', 'warn'); return 0; }
+    this.links.sync();
+    this.clipboard = [...objs, ...this.links.allFollowers(objs)].map((o) => ({ ...this.sm.serializeObject(o, true), picked: objs.includes(o) }));
+    this.toast(`Copied ${objs.length === 1 ? objs[0].name : objs.length + ' objects'}`);
+    return this.clipboard.length;
+  }
+
+  /** Pastes in the place the objects were copied from. */
+  pasteObjects() {
+    if (this.mode === 'edit') { this.toast('Paste works on whole objects: leave Edit mode first (Tab)', 'warn'); return []; }
+    if (!this.clipboard?.length) { this.toast('Nothing to paste: copy objects first (Ctrl+C)', 'warn'); return []; }
+    const map = new Map(this.clipboard.map((j) => [j.id, this.sm.addSerialized(j, { id: undefined, visible: true, locked: false })]));
+    this.links.pasted(map);
+    const objs = this.clipboard.filter((j) => j.picked).map((j) => map.get(j.id));
+    this.sm.select(objs);
+    this.commit('Paste');
+    this.toast(`Pasted ${objs.length === 1 ? objs[0].name : objs.length + ' objects'} where it was copied: move the selected copy`.replace('objects where it was', 'objects where they were'));
+    return [...map.values()];
+  }
+
   /** Join selected objects into the active one. */
   joinSelected() {
     const sel = this.sm.selection;
@@ -436,6 +459,11 @@ export class App {
         if (k === 'KeyE') return run(() => this.ui.showExportDialog());
         if (k === 'KeyI') return run(() => this.importDialog());
         if (k === 'KeyD') return run(() => this.duplicateSelected());
+        if (k === 'KeyC' && !e.shiftKey && !e.altKey) {
+          if (String(window.getSelection())) return; // marked text is copied instead
+          return run(() => e.repeat || this.copyObjects());
+        }
+        if (k === 'KeyV' && !e.shiftKey && !e.altKey) return run(() => e.repeat || this.pasteObjects());
         if (k === 'KeyJ') return run(() => this.joinSelected());
         if (k === 'KeyA') return run(() => (this.mode === 'edit' ? this.edit.selectAll() : this.sm.selectAll()));
         if (k === 'KeyL' && this.mode === 'edit') return run(() => this.edit.selectLinked());
