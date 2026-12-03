@@ -165,7 +165,9 @@ export class App {
       const r = booleanObjects(this, target, others, op);
       const label = { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' }[op];
       this.commit(label);
-      if (r.open.length) this.toast(`${label} done, but ${r.open.join(', ')} ${r.open.length > 1 ? 'are' : 'is'} not a closed solid, so check the result for holes (Ctrl+Z to undo)`, 'warn', 8000);
+      const cutters = r.open.filter((n) => n !== r.object.name);
+      if (r.holeOnly && !cutters.length) this.toast(`Cut a hole in ${r.object.name}. It isn't a closed solid, so no inside faces were added`, 'ok', 5000);
+      else if (r.open.length) this.toast(`${label} done, but ${r.open.join(', ')} ${r.open.length > 1 ? 'are' : 'is'} not a closed solid, so check the result for holes (Ctrl+Z to undo)`, 'warn', 8000);
       else this.toast(`${label}: ${r.object.name} now has ${r.faces.toLocaleString()} faces`);
       return r.object;
     } catch (e) {

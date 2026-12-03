@@ -74,7 +74,7 @@ Use whatever modelling tools suit you. These are the quickest:
   - **Start / End**: along the axis.
   - **Bottom z / Top z**, and **Thickness**.
   - **Openings**: each one is `start,end,bottom,top`, e.g. `1,2,0,2.1` for a door. Separate several with semicolons: `1,2,0,2.1; 3,4,1,2`.
-- **Union / Subtract / Intersect** (bottom bar, Edit menu, right-click): select 2 or more solid objects. **Union** makes one solid and removes the hidden insides. **Subtract** cuts the others out of the one you selected **last** (e.g. a doorway out of a wall). **Intersect** keeps only the overlap. **Join** just groups meshes without removing anything.
+- **Union / Subtract / Intersect** (bottom bar, Edit menu, right-click): select 2 or more solid objects. **Union** makes one solid and removes the hidden insides. **Subtract** cuts the others out of the one you selected **last** (e.g. a doorway out of a wall); a solid object gets faces inside the cut, while an open one (terrain, a floor, a one-sided shell) just gets a hole. **Intersect** keeps only the overlap. **Join** just groups meshes without removing anything.
 - **Extrude an edge** (`E` in Edit mode with an edge selected): pulls it out into a new face. Move the mouse and click; `X`, `Y` or `Z` locks an axis.
 - **Grab** (`G`): the selection follows the mouse until you click. `X`, `Y` or `Z` locks an axis, `Shift` + the key locks the other two, and typing a number sets the distance. `Esc` or right-click cancels.
 - **Auto-merge** (above the viewport, Edit mode): vertices you move or extrude onto another vertex or edge are joined to it. **Weld** / **Merge by Distance** does the same afterwards.

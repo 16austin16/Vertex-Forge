@@ -141,7 +141,7 @@ const KEEP = {
  * Combine two meshes given in the same space. tagsA/tagsB: one value per face, carried to the result.
  * @returns {{ mesh: EditMesh, tags: any[] }}
  */
-export function booleanMesh(A, B, op, tagsA = [], tagsB = []) {
+export function booleanMesh(A, B, op, tagsA = [], tagsB = [], { lining = true } = {}) {
   const rule = KEEP[op];
   if (!rule) throw new Error(`Unknown boolean "${op}" (union, subtract or intersect)`);
   A._sync(); B._sync();
@@ -236,7 +236,7 @@ export function booleanMesh(A, B, op, tagsA = [], tagsB = []) {
     });
   };
   run(A, SB, rule.A, false, tagsA, false);
-  run(B, SA, rule.B, !!rule.flipB, tagsB, true);
+  if (op !== 'subtract' || lining) run(B, SA, rule.B, !!rule.flipB, tagsB, true); // without lining a subtract only opens a hole
 
   // ---- close T-junctions: a vertex lying on another face's edge becomes part of that edge
   const used = new Set(recs.flatMap((r) => r.f));
@@ -323,8 +323,10 @@ function coplanarOverlap(p, t) {
  * Combine scene objects into `target`; the others are removed. subtract = cut the others out of target.
  * @returns {{ object, faces, open:string[] }} open = names of objects that are not closed solids
  */
-export function booleanObjects(app, target, others, op) {
+export function booleanObjects(app, target, others, op, { lining = null } = {}) {
   const sm = app.sm, vf = target.userData.vf;
+  // a sheet (terrain, a floor, a one-sided shell) has no inside to line: cut a plain hole
+  const line = lining ?? !(op === 'subtract' && openEdgeCount(vf.editMesh) > 0);
   const open = [target, ...others].filter((o) => openEdgeCount(o.userData.vf.editMesh) > 0).map((o) => o.name);
   target.updateMatrixWorld();
   // world axes, centred on the target: real metres, full precision far from the origin
@@ -353,7 +355,7 @@ export function booleanObjects(app, target, others, op) {
       return same >= 0 ? same : mats.push(b) - 1;
     });
     const B = prep(o, slots);
-    ({ mesh: m, tags } = booleanMesh(m, B.m, op, tags, B.tags));
+    ({ mesh: m, tags } = booleanMesh(m, B.m, op, tags, B.tags, { lining: line }));
     if (!m.faces.length) throw new Error(op === 'intersect' ? 'The objects do not overlap' : 'Nothing would be left');
   }
   m.applyMatrix(new THREE.Matrix4().multiplyMatrices(toWork, target.matrixWorld).invert());
@@ -371,5 +373,5 @@ export function booleanObjects(app, target, others, op) {
   sm._rebuildMaterials(target);
   sm.updateGeometry(target);
   sm.select([target]);
-  return { object: target, faces: m.faces.length, open };
+  return { object: target, faces: m.faces.length, open, holeOnly: op === 'subtract' && !line };
 }

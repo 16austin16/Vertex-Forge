@@ -139,14 +139,14 @@ export function registerCoreCommands(app) {
       a.joinSelected();
       return objInfo(t);
     } });
-  R({ name: 'boolean', description: 'Solid modelling on closed meshes. op: union (one solid, insides removed) | subtract (cut objects out of target) | intersect (keep the overlap). The other objects are removed.', params: { op: 'string', target: 'string', objects: 'string[]' },
+  R({ name: 'boolean', description: 'Solid modelling on closed meshes. op: union (one solid, insides removed) | subtract (cut objects out of target) | intersect (keep the overlap). The other objects are removed.', params: { op: 'string', target: 'string', objects: 'string[]', lining: 'bool? subtract: add the inside faces of the cut (default: only when target is closed)' },
     run: (a, p) => {
       if (a.mode === 'edit') a.setMode('object');
       const t = need(a, p.target), os = p.objects.map((r) => need(a, r)).filter((o) => o !== t);
       if (!os.length) throw new Error('Give at least one other object');
-      const r = booleanObjects(a, t, os, p.op);
+      const r = booleanObjects(a, t, os, p.op, { lining: p.lining ?? null });
       a.commit('Boolean ' + p.op);
-      return { ...objInfo(t), not_closed: r.open };
+      return { ...objInfo(t), not_closed: r.open, hole_only: r.holeOnly };
     } });
   R({ name: 'apply_transforms', description: 'Bake position/rotation/scale into the mesh vertices.', params: { objects: 'string[]' },
     run: (a, p) => { const os = p.objects.map((r) => need(a, r)); a.applyTransforms(os); return os.map((o) => objInfo(o)); } });

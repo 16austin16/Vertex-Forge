@@ -77,7 +77,7 @@ const T = {
   'join': 'Combines the selected objects into the last one selected. Nothing is removed; use Union to get rid of hidden insides.',
   'join into active': 'Combines the selected objects into the last one selected. Nothing is removed; use Union to get rid of hidden insides.',
   'union': 'Combines the selected solids into one and removes the parts hidden inside.',
-  'subtract': 'Cuts the other selected objects out of the last one selected, e.g. a doorway out of a wall. The cutters are removed.',
+  'subtract': 'Cuts the other selected objects out of the last one selected, e.g. a doorway out of a wall. Solid objects get inside faces; open ones such as terrain, floors and shells just get a hole. The cutters are removed.',
   'subtract from active': 'Cuts the other selected objects out of the last one selected. The cutters are removed.',
   'intersect': 'Keeps only the part where the selected solids overlap.',
   'hide': 'Hides the selected objects. Show All brings them back.',
