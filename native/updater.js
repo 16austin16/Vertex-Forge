@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const net = () => require('electron').net; // Chromium's network stack: follows proxies, and Node's fetch can crash on a closed connection
 
 const REPO = '16austin16/Vertex-Forge';
 const EXE = 'Vertex Forge.exe';
@@ -79,7 +80,7 @@ function register(ipcMain, app, getWin) {
   let found = null, busy = null, abort = null, ready = null;
 
   async function check() {
-    const res = await fetch(testFeed() || `https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Vertex-Forge' }, signal: AbortSignal.timeout(20000), cache: 'no-store' });
+    const res = await net().fetch(testFeed() || `https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Vertex-Forge' }, signal: AbortSignal.timeout(20000), cache: 'no-store' });
     if (!res.ok) throw new Error(res.status === 403 || res.status === 429 ? 'GitHub is busy. Try again later.' : `GitHub answered ${res.status}`);
     const list = (await res.json())
       .filter((r) => !r.draft && /^v\d+\.\d+\.\d+/.test(r.tag_name))
@@ -105,12 +106,15 @@ function register(ipcMain, app, getWin) {
     const zip = path.join(work, 'update.zip');
     abort = new AbortController();
     try {
-      const res = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'Vertex-Forge' }, signal: abort.signal });
+      const res = await net().fetch(asset.browser_download_url, { headers: { 'User-Agent': 'Vertex-Forge' }, signal: abort.signal });
       if (!res.ok) throw new Error(`Download failed (${res.status})`);
       const hash = crypto.createHash('sha256'), out = await fs.promises.open(zip, 'w');
       let got = 0, told = 0;
       try {
-        for await (const chunk of res.body) {
+        const reader = res.body.getReader();
+        for (;;) {
+          const { done, value: chunk } = await reader.read();
+          if (done) break;
           hash.update(chunk);
           await out.writeFile(chunk);
           got += chunk.length;
