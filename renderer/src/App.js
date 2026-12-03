@@ -803,7 +803,7 @@ export class App {
   async importYbnPath(p) {
     const { items, stats } = parseYbnXml(await this.native.readFile(p, 'utf8'), baseOf(p));
     const objs = items.map((it) => {
-      const o = this.sm.addMesh(it.editMesh, { name: it.name, position: it.origin, props: { fivem: it.fivem } });
+      const o = this.sm.addMesh(it.editMesh, { name: it.name, position: it.origin, props: { fivem: it.fivem, gtaYbn: { path: p, index: it.index } } });
       applyStyle(this, o);
       return o;
     });

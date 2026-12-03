@@ -156,6 +156,12 @@ function objectSection(app, o, sel) {
     s.append(hint(`quat wxyz (GTA): ${q.map((x) => x.toFixed(4)).join(', ')}`));
     s.append(btns(btn('Snap to ground', () => snapEntity(app, o)), btn(o.userData.vf.props.realModel ? 'Reload model' : 'Show real model', () => { delete o.userData.vf.props.realModel; return run(app, 'fivem_show_models', { objects: [o.name] }, (r) => (r.shown.length ? `Showing ${r.shown[0]}` : `Could not show it: ${r.failed[0]?.[1] || 'no archetype'}`)); })));
   }
+  const gx = o.userData.vf.props;
+  if ((type === 'drawable' && /\.ydr\.xml$/i.test(gx.gtaXml?.path || '')) || (type === 'collision' && gx.gtaYbn)) {
+    const file = (gx.gtaXml?.path || gx.gtaYbn?.path).replace(/^.*[\\/]/, '').replace(/\.xml$/i, '');
+    s.append(tippedRow('Replace: the export writes your edited version of this GTA file under its original name, so it takes the place of the game\'s. Own model: it is exported as a new model of yours, as part of the MLO.', 'GTA file',
+      select([['yes', `Replace ${file}`], ['no', 'Own model']], gx.gtaReplace === false ? 'no' : 'yes', (v) => { if (v === 'no') gx.gtaReplace = false; else delete gx.gtaReplace; app.commit('GTA file'); app.events.emit('scene'); })));
+  }
   if (!getFivem(o)) s.append(hint(`${tris} tris · untagged objects export as drawables.`));
   // object issues
   const iss = objectIssues(app, o);
@@ -402,17 +408,50 @@ export async function sceneDialog(app) {
 }
 
 export async function exportDialog(app) {
-  const res = await app.native?.openDialog?.({ title: 'Export FiveM resource to folder', properties: ['openDirectory', 'createDirectory'] });
-  const dir = Array.isArray(res) ? res[0] : res?.filePaths?.[0] || (typeof res === 'string' ? res : null);
-  if (!dir) return;
+  app.status('Checking which GTA files were edited…');
+  const { buildReplacements } = await import('./gtaReplace.js');
+  const live = app.sm.objects.filter((ob) => !ob.userData.vf.props?.noExport);
+  const rep = await buildReplacements(app, live).catch((e) => ({ report: [], warnings: [String(e.message || e)] }));
+  app.status('');
+  const sd = sceneData(app);
+  const S = app.settings;
+  const { body, vals } = form([['folder', 'Resource folder', S.get('fivemExportFolder') || sd.prefix || 'resource']]);
+  body.style.minWidth = '520px';
+  let parent = S.get('fivemExportDir') || '';
+  const where = h('input', { class: 'vf-input', value: parent, placeholder: 'Choose where to put it…', readonly: true });
+  body.append(row('Inside', h('div', { class: 'vf-vec', style: 'display:flex;gap:6px' }, where, btn('Browse…', async () => {
+    const res = await app.native?.openDialog?.({ title: 'Put the resource folder in…', defaultPath: parent || undefined, properties: ['openDirectory', 'createDirectory'] });
+    const d = Array.isArray(res) ? res[0] : res?.filePaths?.[0] || (typeof res === 'string' ? res : null);
+    if (d) { parent = d; where.value = d; }
+  }))));
+  body.append(hint('A folder with this name is made there and everything goes inside it. Exporting again updates the same folder.'));
+  const checks = new Map();
+  if (rep.report.length) {
+    const s = section('GTA files in this scene');
+    for (const r of rep.report) {
+      const cb = h('input', { type: 'checkbox', class: 'vf-check', checked: r.status === 'edited' });
+      cb.disabled = r.status !== 'edited';
+      checks.set(r.file, cb);
+      s.append(row(r.file, h('label', { style: 'display:flex;gap:8px;align-items:center' }, cb, r.status === 'edited' ? `Edited: replaces the game's file (+${r.added} / −${r.removed} triangles)` : r.status === 'unchanged' ? 'Not edited: not exported' : r.status)));
+    }
+    s.append(hint('These keep their original names and replace the game\'s own files. They are not part of the MLO.'));
+    body.append(s);
+  }
+  body.append(hint('Nothing in your scene is renamed or changed.'));
+  if (!(await app.ui.dialog({ title: 'Export FiveM resource', body, buttons: [{ label: 'Cancel', value: false }, { label: 'Export', value: true, primary: true }] }))) return;
+  if (!parent) { app.toast('Choose where to put the resource folder', 'warn'); return; }
+  const folder = String(vals.folder || '').trim();
+  if (!folder) { app.toast('Enter a name for the resource folder', 'warn'); return; }
+  S.set('fivemExportDir', parent); S.set('fivemExportFolder', folder);
   app.toast('Exporting FiveM resource…', 'info', 2500);
-  const r = await run(app, 'fivem_export_resource', { dir });
+  const r = await run(app, 'fivem_export_resource', { dir: parent, folder, replaceOnly: [...checks].filter(([, c]) => c.checked).map(([f]) => f) });
   if (!r) return;
   const c = r.conversion;
   const lines = [];
   if (r.binary) lines.push(`✔ Binary files ready for FiveM: ${c.count} converted with CodeWalker (XML kept in xml_source/).`);
   else if (c?.skipped) lines.push('⚠ Exported as XML only — the converter is not installed. Install it in Settings → GTA tools, or convert the stream/*.xml files in CodeWalker.');
   else if (c) lines.push(`⚠ Conversion problems: ${c.error || (c.failed || []).map((f) => f.in.replace(/^.*[\\/]/, '') + ': ' + f.error).join('\n')}`);
+  for (const x of (r.replacements || []).filter((y) => y.status === 'edited')) lines.push(`✔ ${x.file} replaces the game's file`);
   for (const w of (r.warnings || []).slice(0, 12)) lines.push('• ' + w);
   const pre = h('pre', { style: 'white-space:pre-wrap;user-select:text;max-height:50vh;overflow:auto' }, `${r.dir}\n\n` + lines.join('\n'));
   app.ui.dialog({ title: r.binary ? 'FiveM resource exported (binary)' : 'FiveM resource exported', body: pre, buttons: [{ label: 'Open folder', value: () => app.native.openPath?.(r.dir) }, { label: 'OK', value: true, primary: true }] });

@@ -618,6 +618,7 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
         // texture folders: "<name>" next to "<name>.ydr.xml"
         const isTexDir = st.isDirectory() && (await exists(path.join(stream, name + '.ydr.xml')) || await exists(path.join(stream, name + '.ytd.xml')) || await exists(path.join(stream, name + '.yft.xml')));
         if ((isXml && !failedIn.has(path.resolve(full))) || isTexDir) {
+          await fs.promises.rm(path.join(src, name), { recursive: true, force: true }); // from an earlier export
           await fs.promises.rename(full, path.join(src, name));
           moved.push(name);
         }

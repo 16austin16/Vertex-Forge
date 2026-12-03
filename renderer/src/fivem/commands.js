@@ -481,7 +481,8 @@ export function registerFivemCommands(app) {
       const out = [], skipped = [], ignored = new Set();
       for (const o of objs) {
         if (['room', 'portal'].includes(fivemType(o))) continue;
-        if (o.userData.vf.props.noExport) { ignored.add(o); continue; }
+        const gp = o.userData.vf.props;
+        if (gp.noExport || (gp.gtaReplace !== false && (gp.gtaYbn || gp.gtaXml))) { ignored.add(o); continue; } // not part of the MLO
         if (isShell(a, o)) { skipped.push({ name: o.name, room: getFivem(o)?.room || null }); ignored.add(o); continue; }
         const c = fivemType(o) === 'entity' ? objectPosGta(o) : worldBoxGta(o).centre;
         const r = roomAt(a, c);
@@ -528,7 +529,7 @@ export function registerFivemCommands(app) {
   R({
     name: 'fivem_export_resource',
     description: 'Export the MLO as a FiveM resource folder (CodeWalker XML: ydr/ybn/ytyp/ymap .xml, _manifest.ymf, fxmanifest.lua) into dir.',
-    params: { dir: 'string', '...': 'extra options passed to the exporter' },
+    params: { dir: 'string', folder: 'string? make/update this folder inside dir', replaceOnly: 'string[]? GTA files to replace, e.g. ["cs4_03_hardware.ydr"] (default: all edited)', replaceGtaFiles: 'bool? default true', '...': 'extra options passed to the exporter' },
     run: async (a, p) => {
       if (!p.dir) throw new Error('dir required');
       let mod;

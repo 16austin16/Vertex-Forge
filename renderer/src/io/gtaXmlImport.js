@@ -28,7 +28,7 @@ function shaderKey(fileName) {
 }
 
 /** Parse one <Drawable>-like element into { name, editMesh, shaders }. */
-function parseDrawable(d, fallbackName) {
+export function parseDrawable(d, fallbackName) {
   const name = (text(kid(d, 'Name')) || fallbackName).replace(/\.#[a-z]{2}$/i, ''); // CodeWalker writes "name.#dr"
   const sg = kid(d, 'ShaderGroup');
   const embedded = new Map(); // texture name (lower) -> FileName
@@ -124,7 +124,7 @@ export async function importGtaXml(app, filePath, opts = {}) {
 const slotName = (s, si) => shaderTextures(s.params).map || `${s.name || 'shader'}_${si}`;
 
 /** Drawables of a model XML document. */
-function drawablesOf(xml, base) {
+export function drawablesOf(xml, base) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const err = doc.querySelector('parsererror');
   if (err) throw new Error('Not valid XML: ' + err.textContent.slice(0, 200));

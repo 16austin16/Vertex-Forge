@@ -68,7 +68,7 @@ const spherePolys = (c, r) => capsulePolys(c, c, r);
 const cylinderPolys = (a, b, r) => lathe(a, sub(b, a), [[r, 0], [r, len(sub(b, a))]], SEG + 2);
 
 /** One bound (not composite) -> [{ points (GTA), mat (name) }] polygons in the bound's own space. */
-function boundPolys(b, stats) {
+export function boundPolys(b, stats) {
   const type = b.getAttribute('type') || 'GeometryBVH';
   const matName = (i) => COLLISION_MATERIAL_LIST[i] || 'DEFAULT';
   const out = [];
@@ -100,7 +100,7 @@ function boundPolys(b, stats) {
       } catch { stats.skipped++; continue; }
       if (polys.some((q) => q.some((x) => !x || x.some((c) => !Number.isFinite(c))))) { stats.skipped++; continue; }
       if (polys.length) stats.shapes[p.tagName] = (stats.shapes[p.tagName] || 0) + 1;
-      for (const q of polys) out.push({ points: q, mat });
+      for (const q of polys) out.push({ points: q, mat, el: p });
     }
     return out;
   }
@@ -114,7 +114,7 @@ function boundPolys(b, stats) {
   else if (type === 'Disc') polys = cylinderPolys([lo[0], c[1], c[2]], [hi[0] > lo[0] ? hi[0] : lo[0] + 0.02, c[1], c[2]], (hi[1] - lo[1]) / 2);
   else { stats.skipped++; return out; }
   stats.shapes[type] = (stats.shapes[type] || 0) + 1;
-  return polys.map((points) => ({ points, mat }));
+  return polys.map((points) => ({ points, mat, el: b }));
 }
 
 /** Parse .ybn.xml text -> { items:[{name, editMesh, origin, fivem}], stats }. Positions are app space (Y-up). */
@@ -162,7 +162,7 @@ export function parseYbnXml(xml, base) {
     for (const p of positions) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
     let origin = lo.map((x, k) => Math.round((x + hi[k]) / 2));
     if (len(origin) < 200) origin = [0, 0, 0];
-    items.push({ name: list.length > 1 ? `${base}_${i}` : base, editMesh: new EditMesh(positions.map((p) => sub(p, origin)), faces), origin, fivem });
+    items.push({ index: i, name: list.length > 1 ? `${base}_${i}` : base, editMesh: new EditMesh(positions.map((p) => sub(p, origin)), faces), origin, fivem });
   });
   if (!items.length) throw new Error(`${base} has no collision shapes`);
   return { items, stats };

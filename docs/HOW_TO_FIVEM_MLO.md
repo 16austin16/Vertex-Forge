@@ -26,7 +26,7 @@ Decide on these before you start, then set them in the **FiveM tab → MLO / Sce
 
 | Setting | Example | Notes |
 |---|---|---|
-| **Prefix** | `bpd` | Short, lowercase and unique to your resource. Every exported file is named `<prefix>_…`; the underscore is added for you. |
+| **Prefix** | `bpd` | Short, lowercase and unique to your resource. Used for the ytyp and the default MLO/ymap names; the underscore is added for you. Object names are exported as they are. |
 | **MLO name** | `bpd_milo_` | The interior archetype name. The `<prefix>_milo_` convention is fine. |
 | **Origin (GTA)** | `1812, 4588, 36` | Where the interior sits in the world, in GTA X, Y, Z. You can fill it in later with **Origin from rooms**. |
 | **Heading (°)** | `90` | Turns the whole interior in the world. You build it unrotated, and it's rotated in game. |
@@ -54,7 +54,11 @@ Importing the real building or street lets you line up doorways exactly. Use **F
 - Textures come along automatically: first from the `.dds` files next to the XML, then from your game. Anything not found is listed. If some are still missing, use **Tools → Pull Textures** (or **Pull textures** in the FiveM tab). It works on the selected objects, or on everything if nothing is selected.
 - Models inside vanilla interiors can't be looked up, and very common props list only their first 500 placements.
 
-> **Important:** tick **Skip export** (Object tab → Visibility) on every reference object, or it will be exported as part of your MLO.
+> **Editing the real building:** models and collision imported from CodeWalker XML (`.ydr.xml`, `.ybn.xml`) are treated as *the game's own files*. If you edit one (cut a doorway, delete a collision face), the export writes it under its **original name** so it replaces the game's. If you don't edit it, it isn't exported. To use one as a model of your own instead, set **GTA file** to *Own model* in the FiveM tab.
+>
+> Collision usually comes in several objects that overlap, so a doorway may need opening in more than one. Select each in turn and look for faces across the opening.
+>
+> **Important:** tick **Skip export** (Object tab → Visibility) on other reference objects, such as vanilla props imported by name, or they will be exported as part of your MLO.
 
 Use **collections** to keep things tidy: **+ Collection** in the outliner, then drag objects in or press `M`. The eye icon hides a whole collection. Hiding alone does **not** stop an object from being exported.
 
@@ -124,7 +128,7 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
    - For a door to the outside, set **To room** to **exterior**. This is an *exit portal*, and every MLO needs at least one.
    - You can pick **exterior** on either side; it's always stored as room → exterior, which works in both directions.
    - Windows to the outside are exit portals too.
-3. The direction (winding) is checked and fixed automatically. **FiveM → Fix Portal Winding** re-checks all portals.
+3. The **arrow** on each portal shows which way it points, From room → To room: green = correct, red = flipped, yellow = can't tell. The direction (winding) is checked and fixed automatically when you create it. **FiveM → Fix Portal Winding** re-checks all portals.
 4. Add a portal for **every** opening between rooms, including stairwells between floors. A missing portal means that room vanishes when you look at it.
 
 ---
@@ -185,7 +189,9 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 
 ## 10. Export
 
-1. **FiveM → Export FiveM Resource…** and pick an empty folder named after your resource, e.g. `bpd_mlo`.
+1. **FiveM → Export FiveM Resource…**. Enter a resource folder name (e.g. `bpd_mlo`) and choose where to put it. A folder with that name is made there, and exporting again updates it.
+   - Any GTA files you edited are listed; untick one to leave it out. They keep their original names. Unedited ones aren't exported.
+   - Nothing is renamed, in the scene or the export, apart from characters GTA doesn't allow. Use **Fix Names** yourself if you want the prefix added.
 2. You get:
 
    ```

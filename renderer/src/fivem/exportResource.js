@@ -26,6 +26,7 @@
 // Rotation conventions: see xml/ytyp.js header. Defaults follow CodeWalker + Sollumz (MLO entity
 // rotations stored inverted); inverted is confirmed in game (garage MLO, 31 props); 'raw' is kept only as an escape hatch.
 
+import { buildReplacements } from './gtaReplace.js';
 import * as THREE from 'three';
 import { buildExportMesh } from '../io/optimize.js';
 import * as model from './model.js';
@@ -141,7 +142,13 @@ export async function collectFiveMResource(app, opts = {}) {
   const ytypName = sanitizeName(o.ytypName || prefix);
 
   // "Skip export" (Object tab) keeps reference objects, e.g. imported vanilla surroundings, out of the resource
-  const objs = app.sm.objects.filter((ob) => !ob.userData.vf.props?.noExport && !(o.skipHidden && !ob.visible));
+  const allObjs = app.sm.objects.filter((ob) => !ob.userData.vf.props?.noExport && !(o.skipHidden && !ob.visible));
+  // edited vanilla files replace the game's own, under their own names; they are not part of the MLO
+  const repl = o.replaceGtaFiles === false ? { files: [], used: new Set(), report: [], warnings: [] } : await buildReplacements(app, allObjs, { only: o.replaceOnly || null });
+  files.push(...repl.files);
+  warnings.push(...repl.warnings);
+  for (const r of repl.report) notes.push(`${r.file}: ${r.status === 'edited' ? `replaces the game's file (${r.added} triangle(s) added, ${r.removed} removed)` : r.status === 'unchanged' ? 'not edited, so not exported (the game uses its own)' : r.status}`);
+  const objs = allObjs.filter((ob) => !repl.used.has(ob));
   const byType = (t) => objs.filter((ob) => typeOf(ob) === t);
   const rooms = byType('room');
   const portals = byType('portal');
@@ -157,8 +164,8 @@ export async function collectFiveMResource(app, opts = {}) {
   // ---------- names ----------
   const used = new Set([ytypName, colName]);
   const assetName = (obName) => {
-    let base = sanitizeName(obName);
-    if (!base.startsWith(prefix + '_')) base = sanitizeName(`${prefix}_${base}`);
+    const base = sanitizeName(obName); // names are kept; GTA only allows lower-case letters, digits and _
+    if (base !== obName) notes.push(`"${obName}" is written as "${base}" (GTA names allow only a-z, 0-9 and _)`);
     let n = base, i = 1;
     while (used.has(n)) n = `${base.slice(0, 59)}_${String(i++).padStart(2, '0')}`;
     used.add(n);
@@ -167,6 +174,10 @@ export async function collectFiveMResource(app, opts = {}) {
   };
 
   // ---------- rooms ----------
+  if (isMlo && rooms.length) {
+    const far = Math.max(...rooms.map((r) => { const b = aabb(localMeshGta(r, originGta).positions); return b ? Math.hypot(...centre(b)) : 0; }));
+    if (far > 300) warnings.push(`the MLO origin is ${Math.round(far)} m from the rooms: set it in the FiveM tab with "Origin from rooms", or the interior may not load`);
+  }
   const roomIndex = new Map(); // object name (and sanitized) → index (1..)
   const roomDefs = [{ name: 'limbo', bbMin: [0, 0, 0], bbMax: [0, 0, 0], timecycleName: '' }];
   for (const r of rooms) {
@@ -534,6 +545,7 @@ export async function collectFiveMResource(app, opts = {}) {
     portalsPerRoom: isMlo ? portalReport : null,
     exitPortals: isMlo ? ytypRes.stats.exitPortals : null,
     textures: texReport,
+    replacements: repl.report,
     warnings: [...new Set(warnings)],
     notes,
   };
@@ -800,13 +812,28 @@ export default async function exportFiveMResource(app, options = {}) {
   // original game DDS for vanilla textures set to "embed", when the game texture helper is linked
   const getGameTextureDDS = options.getGameTextureDDS ?? (app.gtaTextures?.ddsFor ? (t) => app.gtaTextures.ddsFor(t).catch(() => null) : undefined);
   const { files, report } = await collectFiveMResource(app, { ...options, getGameTextureDDS });
-  const root = String(dir).replace(/[\\/]+$/, '');
+  // its own folder inside the chosen one
+  const folder = options.folder ? String(options.folder).trim().replace(/[<>:"/\\|?*]+/g, '_') : '';
+  const root = String(dir).replace(/[\\/]+$/, '') + (folder ? '/' + folder : '');
   const written = [];
+  // files of an earlier export to this folder that are no longer part of it are removed (only ones listed there)
+  const listFile = `${root}/.vertex-forge-export.json`;
+  if (folder) {
+    try {
+      const old = (await native.exists(listFile)) ? JSON.parse(await native.readFile(listFile, 'utf8')).files || [] : [];
+      const now = new Set(files.map((f) => f.path));
+      for (const p of old) {
+        if (typeof p !== 'string' || now.has(p) || /(^|[\\/])\.\.([\\/]|$)|^[\\/]|:/.test(p)) continue;
+        for (const q of [p, p.replace(/\.pso\.xml$/i, ''), p.replace(/\.xml$/i, ''), 'xml_source/' + p]) await native.remove(`${root}/${q}`).catch(() => {});
+      }
+    } catch (e) { report.notes.push('Old files in the folder were not cleaned up: ' + (e.message || e)); }
+  }
   for (const f of files) {
     const p = `${root}/${f.path}`;
     await native.writeFile(p, f.data, f.encoding);
     written.push(p);
   }
+  if (folder) await native.writeFile(listFile, JSON.stringify({ files: files.map((f) => f.path) }, null, 1));
   // XML -> binary with the CodeWalker-based helper, so stream/ is ready for FiveM as-is
   const binary = options.binary ?? true;
   let conversion = null;

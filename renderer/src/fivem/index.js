@@ -1,5 +1,6 @@
 // FiveM / GTA V mode — optional extension (enabled by the `fivemMode` setting).
 // Commands work in GTA coordinates (Z-up). See model.js for the per-object / scene data schema.
+import { PortalArrows } from './portalArrows.js';
 import { getFivem, HELPER_TYPES, COLLISION_MATERIALS, sceneData, resetSceneData, fivemType } from './model.js';
 import { registerFivemCommands } from './commands.js';
 import { styleAll, refreshStyles } from './style.js';
@@ -35,6 +36,7 @@ export default {
 
   init(app) {
     registerFivemCommands(app);
+    app.portalArrows = new PortalArrows(app);
     // keep helper looks applied after undo / load (materials are rebuilt then)
     state.unsub.push(app.events.on('scene', () => { if (enabled(app)) refreshStyles(app); }));
   },
@@ -44,11 +46,13 @@ export default {
     if (g !== 1) { state.savedGrid = g; app.settings.set('gridSize', 1); }
     sceneData(app);
     const n = styleAll(app);
+    app.portalArrows?.queue();
     app.viewport?.requestRender?.();
     safeToast(app, `FiveM mode enabled — commands use GTA coordinates (Z-up)${n ? ` · styled ${n} helper objects` : ''}`, 'ok');
   },
 
   onDisable(app) {
+    app.portalArrows?.queue();
     if (state.savedGrid != null) { app.settings.set('gridSize', state.savedGrid); state.savedGrid = null; }
     safeToast(app, 'FiveM mode disabled');
   },

@@ -26,6 +26,7 @@ export class EditMode {
 
   enter(obj) {
     this.obj = obj;
+    this._snapFaceData();
     this.selVerts.clear(); this.selFaces.clear();
     obj.add(this.group);
     this.app.viewport.overlays.add(this.pivot);
@@ -494,7 +495,34 @@ export class EditMode {
   }
 
   // ---------- operations ----------
+  /** Remember which face has which collision material, so any operation that renumbers faces can put them back. */
+  _snapFaceData() {
+    const f = this.obj?.userData.vf.props.fivem;
+    this._faceData = f?.faceCollisionMaterials ? { mesh: this.mesh, main: f.collisionMaterial, list: this.mesh.faces.map((face, i) => ({ face, mat: f.faceCollisionMaterials[i] ?? f.collisionMaterial, c: this.mesh.faceCenter(i).clone(), n: this.mesh.faceNormal(i).clone() })) } : null;
+  }
+
+  /** Faces kept by an operation keep their material; new ones take that of the nearest old face pointing the same way. */
+  _restoreFaceData() {
+    const f = this.obj.userData.vf.props.fivem, d = this._faceData;
+    if (d && f?.faceCollisionMaterials && _remapped !== this.obj) {
+      const byRef = new Map(d.list.map((x) => [x.face, x.mat])), out = {};
+      this.mesh.faces.forEach((face, i) => {
+        let mat = byRef.get(face);
+        if (mat === undefined) {
+          const c = this.mesh.faceCenter(i), n = this.mesh.faceNormal(i);
+          let best = Infinity;
+          for (const x of d.list) { const s = x.c.distanceToSquared(c) + (1 - x.n.dot(n)) * 4; if (s < best) { best = s; mat = x.mat; } }
+        }
+        if (mat !== undefined && mat !== f.collisionMaterial) out[i] = mat;
+      });
+      f.faceCollisionMaterials = out;
+    }
+    _remapped = null;
+    this._snapFaceData();
+  }
+
   _afterTopologyChange(label, { keepFaces = null, keepVerts = null } = {}) {
+    this._restoreFaceData();
     this.app.sm.updateGeometry(this.obj);
     if (keepFaces) this.selFaces = keepFaces;
     if (keepVerts) { this.selVerts = keepVerts; this.selEdges = null; }
@@ -504,14 +532,21 @@ export class EditMode {
   }
 
   deleteSelected() {
-    if (this.selectMode === 'face') this.mesh.deleteFaces(this.selectedFaceSet());
+    const before = this.mesh.faces.length, gone = new Set();
+    if (this.selectMode === 'face') { for (const fi of this.selectedFaceSet()) gone.add(fi); this.mesh.deleteFaces(gone); }
     else if (this.selectMode === 'edge') {
       // delete faces that use a selected edge, then loose verts
       const es = new Set(this.selectedEdges().map(([a, b]) => a + '_' + b));
       const fs = new Set();
       this.mesh.faces.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length]; if (es.has(a < b ? a + '_' + b : b + '_' + a)) fs.add(fi); }));
+      for (const fi of fs) gone.add(fi);
       this.mesh.deleteFaces(fs);
-    } else this.mesh.deleteVerts(this.selectedVertSet());
+    } else {
+      const vs = this.selectedVertSet();
+      this.mesh.faces.forEach((f, fi) => { if (f.some((v) => vs.has(v))) gone.add(fi); });
+      this.mesh.deleteVerts(vs);
+    }
+    if (before - gone.size === this.mesh.faces.length) remapFaceData(this.obj, [...Array(before).keys()].filter((i) => !gone.has(i)));
     this._afterTopologyChange('Delete', { keepFaces: new Set(), keepVerts: new Set() });
   }
 
@@ -948,7 +983,10 @@ export class EditMode {
 }
 
 /** Per-face collision materials follow the faces through a cut. origin[newFace] = old face. */
+let _remapped = null; // object whose face data an operation has already put in order
+
 export function remapFaceData(obj, origin) {
+  _remapped = obj;
   const f = obj.userData.vf.props.fivem, old = f?.faceCollisionMaterials;
   if (!old) return;
   const out = {};
