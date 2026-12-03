@@ -136,7 +136,7 @@ function objectSection(app, o, sel) {
   } else if (type === 'portal') {
     const pd = f.portal || {};
     const setPortal = (patch) => { setFivem(o, { portal: { fromRoom: '', toRoom: 'exterior', flags: 0, opacity: 0, ...pd, ...patch } }); app.events.emit('scene'); app.commit('Portal'); };
-    s.append(row('From room', select(['', ...roomNames], pd.fromRoom || '', (v) => setPortal({ fromRoom: v }))));
+    s.append(row('From room', select(['', 'exterior', ...roomNames], pd.fromRoom || '', (v) => { if (v !== 'exterior') { setPortal({ fromRoom: v }); return; } if (isExteriorRoom(pd.toRoom)) { app.toast('Choose a room on at least one side', 'warn'); app.events.emit('scene'); return; } setPortal({ fromRoom: pd.toRoom, toRoom: 'exterior' }); run(app, 'fivem_fix_portals', {}, () => `Stored as ${pd.toRoom} → exterior, which works in both directions`); })));
     s.append(row('To room', select([['exterior', 'exterior (exit)'], ...roomNames], isExteriorRoom(pd.toRoom) ? 'exterior' : pd.toRoom, (v) => setPortal({ toRoom: v }))));
     s.append(row('Flags', input(pd.flags ?? 0, (v) => setPortal({ flags: v | 0 }), 'number')));
     s.append(row('Opacity', input(pd.opacity ?? 0, (v) => setPortal({ opacity: +v || 0 }), 'number')));
@@ -312,17 +312,17 @@ export async function portalFromQuadDialog(app, o) {
   const [f0, t0] = roomsBeside(app, got.corners);
   const fields = [];
   if (level) fields.push(['kind', 'Opening', got.kind === 'flat' ? 'flat' : 'upright', 'select', ['upright', 'flat']], ['height', 'Height (m)', 2.1, 'number']);
-  fields.push(['from', 'From room', f0 || rn[0], 'select', rn], ['to', 'To room', t0, 'select', ['exterior', ...rn]]);
+  fields.push(['from', 'From room', f0 || rn[0], 'select', ['exterior', ...rn]], ['to', 'To room', t0, 'select', ['exterior', ...rn]]);
   if (!editing) fields.push(['del', 'Delete source quad', getFivem(o)?.type !== 'portal', 'check']);
   const { body, vals } = form(fields);
   const len = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
   body.append(hint(level ? 'The corners are level: "upright" makes a doorway of that height above them, "flat" a hole in the floor (a stairwell).' : `${len(got.corners[0], got.corners[1]).toFixed(2)} × ${len(got.corners[1], got.corners[2]).toFixed(2)} m, ${got.kind === 'flat' ? 'flat' : 'upright'}.`),
-    hint(f0 ? 'Rooms filled in from what is on each side. Use exterior for doors and windows to the outside.' : 'No room was found beside this opening, so check both rooms.'));
+    hint(f0 ? 'Rooms filled in from what is on each side. Use exterior on either side for doors and windows to the outside.' : 'No room was found beside this opening, so check both rooms.'));
   if (!(await app.ui.dialog({ title: 'Create portal', body, buttons: okCancel }))) return;
   if (level) got = portalCorners(pts, vals.kind === 'flat' ? { flat: true } : { height: +vals.height });
   if (got.error || got.level) { app.toast(got.error || 'Enter a height above 0', 'warn', 6000); return; }
-  if (vals.from === vals.to) { app.toast('From room and To room are the same', 'warn'); return; }
-  const r = await run(app, 'fivem_create_portal', { corners: got.corners, from_room: vals.from, to_room: vals.to, select: !editing }, (x) => `Portal ${x.name} created (${x.exit_portal_count} exit portals)`);
+  if (vals.from === vals.to) { app.toast(vals.from === 'exterior' ? 'Choose a room on at least one side' : 'From room and To room are the same', 'warn'); return; }
+  const r = await run(app, 'fivem_create_portal', { corners: got.corners, from_room: vals.from, to_room: vals.to, select: !editing }, (x) => `Portal ${x.name} created (${x.exit_portal_count} exit portals)${x.turned_round ? `. Stored as ${x.from_room} → exterior, which works in both directions` : ''}`);
   if (r && vals.del) { app.sm.remove(o); app.commit('Remove portal source'); }
 }
 

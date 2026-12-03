@@ -155,13 +155,16 @@ export function registerFivemCommands(app) {
 
   R({
     name: 'fivem_create_portal',
-    description: 'Create a portal quad from 4 GTA corners between from_room and to_room (room name, or "exterior"/"" for outside). The winding is checked so the normal points from → to (exit portals: away from the interior) and auto-fixed with a warning.',
+    description: 'Create a portal quad from 4 GTA corners between from_room and to_room (room name, or "exterior"/"" for outside). The winding is checked so the normal points from → to (exit portals: away from the interior) and auto-fixed with a warning. from_room "exterior" is accepted and stored as room → exterior.',
     params: { corners: '[[x,y,z] x4] GTA', from_room: 'string', to_room: 'string? (default exterior)', name: 'string?', flags: 'number?', opacity: 'number?', select: 'bool? (default true; false keeps the selection and Edit mode)' },
     run: (a, p) => {
       const corners = list(p.corners).map((c, i) => vec3(c, `corners[${i}]`));
       if (corners.length !== 4) throw new Error('corners must be 4 points');
+      // exit portals are always stored room → exterior, so "from exterior" is turned round
+      const turned = isExteriorRoom(p.from_room) && p.from_room && !isExteriorRoom(p.to_room);
+      if (turned) p = { ...p, from_room: p.to_room, to_room: 'exterior' };
       const from = roomByName(a, p.from_room);
-      if (!from) throw new Error(`from_room "${p.from_room}" not found`);
+      if (!from) throw new Error(isExteriorRoom(p.from_room) ? 'a portal needs at least one room' : `from_room "${p.from_room}" not found`);
       const exit = isExteriorRoom(p.to_room);
       const to = exit ? null : roomByName(a, p.to_room);
       if (!exit && !to) throw new Error(`to_room "${p.to_room}" not found (use "exterior" for an exit portal)`);
@@ -176,7 +179,7 @@ export function registerFivemCommands(app) {
       if (p.select !== false) a.sm.select([o]);
       a.commit('Create portal');
       const all = portals(a).map((x) => getFivem(x)?.portal || {});
-      return { ...portalInfo(a, o), flipped: chk.flipped, warning: chk.warning, exit_portal_count: all.filter((x) => isExteriorRoom(x.toRoom)).length };
+      return { ...portalInfo(a, o), flipped: chk.flipped, turned_round: !!turned, warning: chk.warning, exit_portal_count: all.filter((x) => isExteriorRoom(x.toRoom)).length };
     },
   });
 

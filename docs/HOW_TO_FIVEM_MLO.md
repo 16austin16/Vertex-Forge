@@ -122,6 +122,7 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
    - No corners to pick? Place a quad over the opening (**Add → Plane**), fit it, and select that object instead.
 2. Click **Portal from selection** (FiveM Tools), or right-click → **Create Portal From Selection…**. **From room** and **To room** are filled in from the rooms on each side; check them.
    - For a door to the outside, set **To room** to **exterior**. This is an *exit portal*, and every MLO needs at least one.
+   - You can pick **exterior** on either side; it's always stored as room → exterior, which works in both directions.
    - Windows to the outside are exit portals too.
 3. The direction (winding) is checked and fixed automatically. **FiveM → Fix Portal Winding** re-checks all portals.
 4. Add a portal for **every** opening between rooms, including stairwells between floors. A missing portal means that room vanishes when you look at it.

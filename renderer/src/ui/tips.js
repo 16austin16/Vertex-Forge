@@ -252,7 +252,7 @@ const T = {
   'lod level': 'Which detail level this is: HIGH, MED, LOW or VLOW.',
   'lod of': 'The detailed object this is a simpler version of.',
   'fivem/material': 'What the surface is made of: footsteps, bullet marks and grip.',
-  'from room': 'The room this portal leads from.',
+  'from room': 'The room this portal leads from. Exterior is allowed; it is stored as room → exterior, which works in both directions.',
   'to room': 'The room this portal leads to, or outside.',
   'flags': 'GTA flags. 0 is normal for portals and doors; 1572896 is for static furniture.',
   'opacity': 'How see-through it is.',
