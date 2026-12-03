@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: MLO guide and troubleshooting
+    url: https://github.com/16austin16/Vertex-Forge/blob/main/docs/HOW_TO_FIVEM_MLO.md#troubleshooting
+    about: Common in-game problems and their fixes. Please look here first.

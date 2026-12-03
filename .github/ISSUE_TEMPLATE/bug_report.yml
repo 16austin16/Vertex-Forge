@@ -1,0 +1,104 @@
+name: Bug report
+description: Something is broken in Vertex Forge, or in what it exported.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The more exact the steps, the faster it can be fixed. One problem per issue, please.
+
+        Issues are public: don't post passwords, server keys or private files.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: It's in the name of the zip you downloaded. If you run from source, give the commit.
+      placeholder: 0.9.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is the problem?
+      options:
+        - Modeling (move, edit, cut, union / subtract, snapping)
+        - Materials, textures or UVs
+        - Importing
+        - FiveM export or converter
+        - MLO setup (rooms, portals, props, collision, lights)
+        - In game (the export works, but looks or acts wrong in FiveM)
+        - Saving, opening or crash
+        - Camera, panels or menus
+        - MCP / AI assistant
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen
+      description: Start from opening the app or a new scene if you can. Name the buttons, keys and settings you used.
+      placeholder: |
+        1. Add a cube
+        2. Press Tab, choose Face, select the top face
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Copy the exact text of any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often?
+      options:
+        - Every time
+        - Sometimes
+        - Happened once
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or video
+      description: Drag them in here. Show the whole window, so the settings can be seen.
+  - type: textarea
+    id: files
+    attributes:
+      label: Files that show the problem
+      description: A small project (.vforge) with just the broken part helps most. For import problems, the file you imported; for export problems, the exported file. Put them in a zip and drag it in here.
+  - type: textarea
+    id: game
+    attributes:
+      label: FiveM / GTA V details
+      description: Only for export, import or in-game problems.
+      value: |
+        - GTA V: Legacy or Enhanced
+        - Server game build (sv_enforceGameBuild):
+        - Server restarted and FiveM relaunched after the export: yes / no
+        - Other maps or MLOs at the same place:
+        - Crash message or F8 console text:
+  - type: textarea
+    id: log
+    attributes:
+      label: Error log
+      description: |
+        Optional, but useful for crashes and buttons that do nothing. Close the app, open PowerShell in its folder and run `$env:VF_DEVTOOLS=1; & ".\Vertex Forge.exe"`. Make the problem happen, then copy the red text from the Console tab.
+      render: text
+  - type: input
+    id: pc
+    attributes:
+      label: PC
+      description: Only for crashes, slowness or display problems.
+      placeholder: Windows 11, RTX 3060, 16 GB RAM

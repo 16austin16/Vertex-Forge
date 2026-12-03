@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest something new or an improvement.
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the job, and how you do it now.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How should it work?
+      description: Which button or menu, and what happens when you use it. If another program does it well, say which.
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots, sketches or links
