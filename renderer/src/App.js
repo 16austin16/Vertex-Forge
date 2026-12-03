@@ -128,11 +128,12 @@ export class App {
 
   duplicateSelected() {
     if (this.mode === 'edit') return;
-    const map = new Map(this.sm.selection.map((o) => [o, this.sm.duplicate(o, [this.settings.get('gridSize'), 0, 0])]));
+    const map = new Map(this.sm.selection.map((o) => [o, this.sm.duplicate(o)]));
     const copies = [...map.values()];
     this.links.copied(map);
     this.sm.select(copies);
     this.commit('Duplicate');
+    if (copies.length) this.toast(`Duplicated ${copies.length === 1 ? copies[0].name : copies.length + ' objects'} in the same place: move the selected copy`);
   }
 
   /** Join selected objects into the active one. */

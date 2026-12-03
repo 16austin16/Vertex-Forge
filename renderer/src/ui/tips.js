@@ -73,7 +73,7 @@ const T = {
   'rotate': 'Rings for rotating the selection. Turn on Snap (or hold Ctrl) for fixed steps. (R)',
   'select': 'Select only: hides the move, rotate and scale handles. (V)',
   'toolbar/scale': 'Handles for resizing the selection. (T)',
-  'duplicate': 'Makes a copy of the selected objects, or of the selected faces in Edit mode.',
+  'duplicate': 'Makes a copy of the selected objects in the same place, or of the selected faces in Edit mode.',
   'join': 'Combines the selected objects into the last one selected. Nothing is removed; use Union to get rid of hidden insides.',
   'link': 'The selected objects follow the last one selected: they move, rotate and scale with it.',
   'link to active': 'The selected objects follow the last one selected: they move, rotate and scale with it.',
