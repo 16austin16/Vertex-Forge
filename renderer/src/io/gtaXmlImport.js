@@ -3,6 +3,7 @@
 //   1. the .dds CodeWalker exported next to the XML (folder named after the file), else
 //   2. the texture straight from the linked GTA V install (found by name in the texture catalog), else
 //   3. reported as missing.
+import { addGtaLights, parseGtaLights } from '../fivem/lights.js';
 import { EditMesh } from '../core/EditMesh.js';
 import { TexturePuller, shaderTextures, slotMissing, dirOf, sepOf, baseOf } from './texturePull.js';
 
@@ -116,7 +117,10 @@ export async function importGtaXml(app, filePath, opts = {}) {
       if (mat.shader === 'glass_env') mat.opacity = 0.35;
       return Object.assign(mat, await puller.patchFor(mat, tex, d.embedded));
     }));
-    items.push({ name: d.name, editMesh: d.editMesh, mats, props: { gtaXml: { path: filePath, index: di } } });
+    // a fragment keeps its lights beside its drawable
+    const par = drawables[di].parentElement;
+    const lights = parseGtaLights(par?.tagName === 'Fragment' ? par : drawables[di]);
+    items.push({ name: d.name, lights, editMesh: d.editMesh, mats, props: { gtaXml: { path: filePath, index: di } } });
   }
   return { items, report: { textures: puller.report, drawables: items.length } };
 }
@@ -272,7 +276,7 @@ export async function buildGtaModel(app, name, { progress, texsize = 4096 } = {}
     mats.push(mat);
   }
 
-  return { name, editMesh: em, mats, textures: report, tris: doc.tris, file: doc.file };
+  return { name, editMesh: em, mats, lights: doc.lights || [], textures: report, tris: doc.tris, file: doc.file };
 }
 
 /**
@@ -287,6 +291,8 @@ export async function importGtaModel(app, name, { position = null, progress } = 
   const p = position || app.library?.defaultDropPoint?.();
   if (p) obj.position.set(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2]);
   app.sm.updateGeometry(obj);
+  obj.userData.gtaLights = built.lights;
+  addGtaLights(app, [obj]);
   app.sm.select([obj]);
   app.commit('Import ' + name);
   return { object: obj, report: { textures: built.textures, tris: built.tris, file: built.file } };

@@ -29,7 +29,7 @@ export function objectIssues(app, o) {
   const add = (level, code, message) => issues.push({ level, code, object: o.name, message });
   const type = f?.type || 'drawable';
   const tris = o.userData.vf.editMesh.triangleCount();
-  if (!FIVEM_TYPES.includes(type)) add('error', 'bad_type', `unknown FiveM type "${type}"`);
+  if (type !== 'light' && !FIVEM_TYPES.includes(type)) add('error', 'bad_type', `unknown FiveM type "${type}"`);
   const gtaFile = o.userData.vf.props.gtaReplace !== false && (o.userData.vf.props.gtaYbn || (o.userData.vf.props.gtaXml && type === 'drawable'));
   const exported = !gtaFile && !o.userData.vf.props.noExport && ['drawable', 'collision', 'lod', 'room', 'portal', 'exterior', 'exterior_col'].includes(type);
   if (exported && o.visible !== false) {
@@ -59,6 +59,7 @@ export function objectIssues(app, o) {
     }
     if (rooms(app).length && !f.room && !roomAt(app, objectPosGta(o))) add('warn', 'entity_room', 'entity is not inside any room (it will be placed in limbo)');
   }
+  if (type === 'light' && rooms(app).length && !f.room && !roomAt(app, objectPosGta(o))) add('warn', 'light_room', 'light is not inside any room (it will light the outside)');
   if (type === 'lod') {
     if (!f.lodOf || !app.sm.resolve(f.lodOf)) add('warn', 'lod_of', `LOD source "${f.lodOf || ''}" not found`);
   }

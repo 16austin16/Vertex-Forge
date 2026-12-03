@@ -15,7 +15,7 @@ import { validate, fixName } from './validate.js';
 import { applyStyle, refreshStyles } from './style.js';
 import { simplifyEditMesh, LOD_DEFAULT_DIST } from './lod.js';
 
-const NON_GROUND = new Set(['room', 'portal', 'entity', 'lod']);
+const NON_GROUND = new Set(['room', 'portal', 'entity', 'lod', 'light']);
 
 export function need(app, ref) {
   const o = app.sm.resolve(ref);

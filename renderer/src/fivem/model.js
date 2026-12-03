@@ -47,7 +47,7 @@
 // exterior / exterior_col: the outside shell of an MLO (own ytyp + ymap + world-space ybn), see exportResource.js
 export const FIVEM_TYPES = ['drawable', 'collision', 'room', 'portal', 'entity', 'lod', 'exterior', 'exterior_col'];
 /** Types that are editor helpers and never go into generic OBJ/GLB exports. */
-export const HELPER_TYPES = ['room', 'portal', 'collision', 'entity', 'exterior_col'];
+export const HELPER_TYPES = ['light', 'room', 'portal', 'collision', 'entity', 'exterior_col'];
 export const LOD_LEVELS = ['HIGH', 'MED', 'LOW', 'VLOW'];
 
 /** GTA V collision (bounds) material names. */

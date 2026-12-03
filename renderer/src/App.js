@@ -13,6 +13,7 @@ import { importFile } from './io/importers.js';
 import { isYbnXml, parseYbnXml } from './io/ybnImport.js';
 import { dirOf, baseOf } from './io/texturePull.js';
 import { applyStyle, refreshStyles } from './fivem/style.js';
+import { addGtaLights } from './fivem/lights.js';
 import { importGtaXml, isGtaXml, importGtaModel, buildGtaModel, registerGtaImportCommands, pullTextures } from './io/gtaXmlImport.js';
 import { cloneShared, packTextures, unpackTextures } from './core/snapshot.js';
 import { grabObjects } from './edit/grab.js';
@@ -645,6 +646,7 @@ export class App {
         this.toast(`Importing ${o.prop} from GTA V…`, 'info', 2500);
         const built = await buildGtaModel(this, o.prop, { progress: (m) => this.status(m) });
         const obj = this.sm.addMesh(built.editMesh, { name: built.name, mats: built.mats });
+        obj.userData.gtaLights = built.lights;
         objs = [obj];
       } else {
         const p = o.path;
@@ -680,7 +682,7 @@ export class App {
           this.sm.select(objs);
           return objs;
         }
-        if (isGtaXml(p)) objs = await this.importGtaXmlPath(p);
+        if (isGtaXml(p)) objs = await this.importGtaXmlPath(p, { lights: false });
         else {
           const upAxis = o.upAxis === 'auto' ? (/\.(obj|fbx|stl|ply)$/i.test(p) ? 'Z' : 'Y') : o.upAxis;
           objs = await this.importPath(p, { upAxis, scale: o.scale || 1 });
@@ -690,6 +692,7 @@ export class App {
       let located = false;
       if (o.worldCoords && !o.gtaPos && (o.source === 'prop' || isGtaXml(o.path))) located = await this.placeFromGameMap(objs, o.source === 'prop' ? o.prop : null);
       if (!located) this.placeImported(objs, { worldCoords: o.worldCoords, gtaPos: o.gtaPos, heading: o.heading });
+      objs = [...objs, ...addGtaLights(this, objs)]; // once the models are where they belong
       this.sm.select(objs);
       this.frameIfFar(objs);
       return objs;
@@ -784,12 +787,14 @@ export class App {
   }
 
   /** GTA V model XML (CodeWalker .ydr/.yft/.ydd .xml): meshes + materials, textures pulled automatically. */
-  async importGtaXmlPath(p) {
+  async importGtaXmlPath(p, { lights = true } = {}) {
     this.toast('Importing ' + p.replace(/^.*[\\/]/, '') + ' and pulling its textures…', 'info', 2500);
     const { items, report } = await importGtaXml(this, p, { progress: (m) => this.status(m) });
     this.status('');
     const objs = items.map((it) => this.sm.addMesh(it.editMesh, { name: it.name, mats: it.mats, props: it.props }));
-    this.sm.select(objs);
+    objs.forEach((o, i) => { o.userData.gtaLights = items[i].lights; });
+    const lit = lights ? addGtaLights(this, objs) : [];
+    this.sm.select([...objs, ...lit]);
     this.commit('Import GTA model');
     const t = report.textures;
     const parts = [`${objs.length} object(s)`];

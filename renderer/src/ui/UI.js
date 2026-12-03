@@ -1,4 +1,5 @@
 // UI — menubar, toolbar, outliner, properties, status bar, dialogs, toasts.
+import { isLight, lightSection } from '../fivem/lights.js';
 import { tipTarget, tipFor } from './tips.js';
 import { SNAP_MODES } from '../viewport/Snapper.js';
 import * as THREE from 'three';
@@ -116,7 +117,7 @@ export class UI {
   // ---------- menubar ----------
   _menus() {
     const a = this.app;
-    const prim = Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) }));
+    const prim = [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])];
     const menus = [
       { label: 'File', items: [
         { label: 'New', sc: 'Ctrl+N', action: async () => (await this.confirm('Start a new scene? Unsaved changes are lost.')) && a.newScene() },
@@ -176,6 +177,7 @@ export class UI {
         { label: 'Front', sc: 'Num1', action: () => a.viewFrom('front') },
         { label: 'Right', sc: 'Num3', action: () => a.viewFrom('right') },
         { separator: true },
+        { label: (a.settings.get('nightView') ? '✓ ' : '') + 'Night View', action: () => a.settings.set('nightView', !a.settings.get('nightView')) },
         { label: (a.settings.get('showGrid') ? '✓ ' : '') + 'Grid', action: () => { a.settings.set('showGrid', !a.settings.get('showGrid')); this._buildMenubar(); } },
         { label: 'Grid to Selection', action: () => a.gridToSelection() },
         { label: 'Grid Height…', action: async () => { const v = await this.prompt('Grid height (m, world Y)', String(a.settings.get('gridHeight') || 0)); if (v != null && isFinite(+v)) a.settings.set('gridHeight', +v); } },
@@ -259,7 +261,7 @@ export class UI {
     }
     tb.append(el('div', { class: 'sep' }));
     const add = el('div', { class: 'tb', title: 'Add primitive', html: ICONS.cube });
-    add.addEventListener('click', (e) => this._popup(e, Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) }))));
+    add.addEventListener('click', (e) => this._popup(e, [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])]));
     tb.append(add);
     const ed = el('div', { class: 'tb', title: 'Edit mode (Tab)', 'data-mode': 'edit', html: ICONS.edit });
     ed.addEventListener('click', () => a.setMode(a.mode === 'edit' ? 'object' : 'edit'));
@@ -402,7 +404,7 @@ export class UI {
       } else {
         title = 'Scene';
         items = [
-          { label: 'Add', submenu: Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })) },
+          { label: 'Add', submenu: [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])] },
           { label: 'Insert From Library', submenu: a.library.items.length ? a.library.items.slice(0, 40).map((it) => ({ label: it.name + '  (' + (it.category || 'General') + ')', action: () => a.library.insert(it.id) })) : [{ label: 'Library is empty', disabled: true }] },
           { label: 'Open Library', sc: 'L', action: () => this.library.toggle(true) },
           { label: 'Select All', sc: 'Ctrl+A', action: () => a.sm.selectAll() },
@@ -686,6 +688,7 @@ export class UI {
     name.addEventListener('change', () => { a.sm.rename(o, name.value.trim() || o.name); a.commit('Rename'); });
     s.append(row('Name', name));
     body.append(s);
+    if (isLight(o)) body.append(lightSection(a, o, { h: el, section, row }));
     const t = section('Transform');
     const commit = (label) => { a.viewport.requestRender(); a.events.emit('transform'); a._attachGizmo(); a.commit(label); };
     const editing = () => a.mode === 'edit' && a.edit.obj === o && a.edit.selectedVertSet().size > 0;
@@ -1148,6 +1151,7 @@ export class UI {
     K('Click | Shift+Click | Drag', 'Select / toggle / box select');
     K('G | R | T | V', 'Move / rotate / scale gizmo / select only');
     K('Ctrl (while dragging)', 'Snap to grid / angle');
+    K('+ Add', 'Adds shapes and lights (bulb, spot, tube)');
     K('Ctrl+D', 'Duplicate');
     K('X | Delete', 'Delete');
     K('Ctrl+J', 'Join selected into active');

@@ -1,5 +1,6 @@
 // FiveM / GTA V mode — optional extension (enabled by the `fivemMode` setting).
 // Commands work in GTA coordinates (Z-up). See model.js for the per-object / scene data schema.
+import { LightPreview, registerLightCommands, lightMenu } from './lights.js';
 import { PortalArrows } from './portalArrows.js';
 import { getFivem, HELPER_TYPES, COLLISION_MATERIALS, sceneData, resetSceneData, fivemType } from './model.js';
 import { registerFivemCommands } from './commands.js';
@@ -38,6 +39,9 @@ export default {
   init(app) {
     registerFivemCommands(app);
     app.portalArrows = new PortalArrows(app);
+    app.lights = new LightPreview(app);
+    app.lightMenu = () => lightMenu(app);
+    registerLightCommands(app);
     // keep helper looks applied after undo / load (materials are rebuilt then)
     state.unsub.push(app.events.on('scene', () => { if (enabled(app)) refreshStyles(app); }));
   },
@@ -71,6 +75,7 @@ export default {
       { label: 'Fix Portal Winding', action: () => run(app, 'fivem_fix_portals', {}, (r) => `Fixed ${r.fixed.length} portal(s)`) },
       { label: 'Assign Objects to Rooms', action: () => run(app, 'fivem_assign_rooms', {}, (r) => `Assigned ${r.assigned.length}, unassigned ${r.unassigned.length}${r.skipped_shells.length ? `; left in limbo: ${r.skipped_shells.map((x) => x.name + (x.room ? ` (still set to ${x.room})` : '')).join(', ')}` : ''}`) },
       { separator: true },
+      { label: 'Add Light', submenu: lightMenu(app) },
       { label: 'Place Entity…', action: () => placeEntityDialog(app) },
       { label: 'Show Real Prop Models', action: () => run(app, 'fivem_show_models', {}, (r) => `Showing ${r.shown.length} model(s)${r.failed.length ? `; not found: ${r.failed.map((f) => f[0]).join(', ')}` : ''}`) },
       { label: 'Wall with Openings…', action: () => wallDialog(app) },

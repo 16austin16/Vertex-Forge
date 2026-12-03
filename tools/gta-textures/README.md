@@ -25,6 +25,7 @@ Every command prints exactly one JSON object on stdout. Progress and CodeWalker 
 | `export --game <dir> --ytd <path> --name <tex> --out <file> [--format dds\|png]` | `{ok, file, w, h, fmt, mips, alpha}` | `dds` is the original game data, mips included. `png` is the top mip, RGBA. The format defaults to the `--out` extension. |
 | `convert --in <file-or-folder> [--out <folder>]` | `{ok, count, files:[{in,out,bytes,format}], failed:[{in,error}]}` | No game needed. Textures for `foo.ydr.xml` are read from the folder `foo/` next to it (CodeWalker's convention). |
 | `serve [--game <dir>]` | one JSON line per request | JSON lines on stdin/stdout, e.g. `{"id":1,"cmd":"export","ytd":"…","name":"…","out":"…"}`. Keeps the game archives loaded between requests. |
+| `model --game <dir> --name <archetype> --out <file.json> [--texsize n]` | `{ok, file, model, meshes, tris, embeddedTextures}` | Meshes, embedded textures and `lights` of a .ydr/.yft. |
 | `version` | `{ok, version}` | |
 | `export-batch --game <dir> --list <list.json> --outdir <dir> [--format dds\|png]` | `{ok, files:[…], failed:[{ytd,name,error}]}` | `list.json` is `[{ytd, name}]`. Files go to `<outdir>/<container name>/<texture>.<ext>`. Each container is read once. |
 

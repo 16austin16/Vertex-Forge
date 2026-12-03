@@ -147,6 +147,19 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
 
 Props are markers in the editor (pink boxes); the real model appears in game.
 
+### Lights
+
+Without lights (or lit props) an interior is dark in game.
+
+1. Look at the ceiling where the light should be and choose **+ Add → Bulb Light**, **Spot Light** or **Tube Light**. It is placed on the surface you look at.
+2. In the Object tab set the **Colour**, **Brightness** (100% is a normal room light) and **Range**. A spot also has a **Beam** width; rotate it to aim. Select several lights to change them together.
+3. Turn on **Night view** there (or **View → Night View**) to see what they do. The viewport doesn't show shadows.
+4. **Walls block it** makes the light cast shadows in game, so it stays in its room. Turn it off for small fill lights: shadows cost performance.
+
+Each light belongs to the room it is in (change it under **Room** in the FiveM tab). The export writes one `<prefix>_lights_<room>` model per room.
+
+**Lights of GTA models.** Importing a GTA model (by name, `.ydr.xml` or a map file) adds its lights. They are exported when the model is one of your drawables. They are left out when the game shows the model itself (placed entities, unexported scenery, edited GTA files), because it brings its own. Placed entities with **real models** also shine in the viewport.
+
 ---
 
 ## 6. Collision
@@ -232,6 +245,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 | Game crashes when the area loads | An interior `.ytyp` is requested in `fxmanifest.lua` | Re-export. Vertex Forge never requests the interior ytyp; don't add it by hand. |
 | Walls missing or black from outside | No exterior shell | Step 7. |
 | A room disappears when you look at it | Missing portal, or portal winding wrong | Add the portal; **Fix Portal Winding**. |
+| Interior is dark or black at night | It has no lights | Add lights (section 5). |
 | Interior or players flicker or vanish inside an MLO | It may be missing from `interiorproxies.meta` | **FiveM → Interior Proxies…** → **Add this MLO**. If it stays, check its portals. |
 | You can see through the floor at the edges | Gaps between floor and walls | Overlap the slabs; run **Check mesh** for open edges. |
 | Flickering stripes on trims, decals or frames | Z-fighting (coplanar faces) | **Nudge z-fighting**, or keep decals 1–2 cm off the wall. |

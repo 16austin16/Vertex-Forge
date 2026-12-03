@@ -5,6 +5,7 @@ import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
 import { buildGtaModel } from './gtaXmlImport.js';
+import { addGtaLights } from '../fivem/lights.js';
 import { toApp, quatToApp, quatInvert, wxyzToThree } from '../fivem/coords.js';
 
 export const isYmapXml = (p) => /\.ymap\.xml$/i.test(p);
@@ -83,12 +84,14 @@ export async function importYmap(app, filePath, opts = {}) {
     obj.scale.set(e.scaleXY, e.scaleZ, e.scaleXY); // GTA z (up) -> app y
     if (done % 10 === 0) { o.progress?.(`Placed ${done}/${list.length}…`); await new Promise((r) => setTimeout(r, 0)); }
     app.sm.updateGeometry(obj);
+    obj.userData.gtaLights = built.lights;
     objs.push(obj);
   }
   if (objs.length) {
     const coll = app.sm.createCollection(name || filePath.replace(/^.*[\\/]/, '').replace(/\.ymap\.xml$/i, ''));
     app.sm.moveToCollection(objs, coll.id);
   }
+  addGtaLights(app, objs);
   app.sm.select(objs);
   return { objects: objs, offset, report: { placed: objs.length, requested: total, models: models.size, failed: [...failed].map(([n, e]) => `${n}: ${e}`), skippedInteriors: skippedMlo } };
 }

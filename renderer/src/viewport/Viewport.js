@@ -56,9 +56,11 @@ export class Viewport {
   _setupLights() {
     const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3530, 1.4);
     this.scene.add(hemi);
+    this.hemi = hemi;
     const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.position.set(6, 12, 8);
     this.scene.add(sun);
+    this.sun = sun;
     // headlight-style fill that follows the camera so back faces are never pitch black
     this.fill = new THREE.DirectionalLight(0xffffff, 0.6);
     this.scene.add(this.fill);

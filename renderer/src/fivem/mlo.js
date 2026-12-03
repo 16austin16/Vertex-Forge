@@ -27,7 +27,7 @@ export function worldBoxGta(obj) {
  */
 export function isShell(app, obj) {
   const t = getFivem(obj)?.type || 'drawable';
-  if (['room', 'portal', 'entity'].includes(t)) return false;
+  if (['room', 'portal', 'entity', 'light'].includes(t)) return false;
   if (/(^|_)shell(_|\d|\.|$)/i.test(obj.name)) return true;
   const b = worldBoxGta(obj), DEEP = 0.5; // metres; a wall between two rooms only touches both
   return rooms(app).filter((r) => { const x = worldBoxGta(r); return [0, 1, 2].every((k) => Math.min(b.max[k], x.max[k]) - Math.max(b.min[k], x.min[k]) > Math.min(DEEP, (x.max[k] - x.min[k]) / 2, Math.max(0, (b.max[k] - b.min[k]) * 0.9) - 1e-6)); }).length >= 2;

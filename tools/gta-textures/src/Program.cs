@@ -510,8 +510,9 @@ namespace VfGtaTex
             int texSize = a.TryGetValue("texsize", out var ts) && int.TryParse(ts, out var tsv) ? tsv : 256;
             var entry = FindModel(rm, name) ?? throw new ArgumentException($"no .ydr/.yft named '{name}' in the game files");
             DrawableBase d = null;
-            if (entry.NameLower.EndsWith(".ydr")) d = rm.GetFile<YdrFile>(entry)?.Drawable;
-            else d = rm.GetFile<YftFile>(entry)?.Fragment?.Drawable;
+            LightAttributes[] lightAttrs;
+            if (entry.NameLower.EndsWith(".ydr")) { var dr = rm.GetFile<YdrFile>(entry)?.Drawable; d = dr; lightAttrs = dr?.LightAttributes?.data_items; }
+            else { var fr = rm.GetFile<YftFile>(entry)?.Fragment; d = fr?.Drawable; lightAttrs = fr?.LightAttributes?.data_items; }
             if (d == null) throw new InvalidDataException("could not read " + entry.Path);
 
             var models = d.DrawableModels?.High ?? d.AllModels;
@@ -585,8 +586,26 @@ namespace VfGtaTex
                     }
                     catch (Exception ex) { Console.Error.WriteLine($"texture {t.Name}: {ex.Message}"); }
                 }
+            var lights = new JsonArray();
+            foreach (var l in lightAttrs ?? Array.Empty<LightAttributes>())
+            {
+                var p = l.Position; var dir = l.Direction;
+                Bone bone = null;
+                if (d.Skeleton?.BonesMap?.TryGetValue(l.BoneId, out bone) == true && bone != null) // lights can hang on a bone
+                {
+                    p = SharpDX.Vector3.TransformCoordinate(p, bone.AbsTransform);
+                    dir = SharpDX.Vector3.TransformNormal(dir, bone.AbsTransform);
+                }
+                lights.Add(new JsonObject
+                {
+                    ["type"] = l.Type.ToString(), ["position"] = new JsonArray(p.X, p.Y, p.Z), ["direction"] = new JsonArray(dir.X, dir.Y, dir.Z),
+                    ["colour"] = new JsonArray((int)l.ColorR, (int)l.ColorG, (int)l.ColorB), ["intensity"] = l.Intensity, ["falloff"] = l.Falloff,
+                    ["exponent"] = l.FalloffExponent, ["outer"] = l.ConeOuterAngle, ["extent"] = l.Extent.X, ["flags"] = l.Flags, ["timeFlags"] = l.TimeFlags,
+                });
+            }
             var doc = new JsonObject
             {
+                ["lights"] = lights,
                 ["ok"] = true, ["name"] = name, ["file"] = entry.Path, ["tris"] = totalTris,
                 ["bbMin"] = new JsonArray(mn[0], mn[1], mn[2]), ["bbMax"] = new JsonArray(mx[0], mx[1], mx[2]),
                 ["meshes"] = meshes, ["textures"] = textures,

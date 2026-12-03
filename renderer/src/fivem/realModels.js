@@ -39,6 +39,7 @@ export async function showRealModels(app, objs, { sitOnFloor = false } = {}) {
     vf.mats.splice(0, vf.mats.length, ...b.mats.map((m) => normalizeMat({ ...m })));
     delete vf.props.fivemOrigMat;
     vf.props.realModel = f.archetype;
+    if (b.lights?.length) vf.props.realLights = b.lights; else delete vf.props.realLights; // shine in the viewport only
     app.sm._rebuildMaterials(o);
     app.sm.updateGeometry(o);
     if (sitOnFloor) { const low = o.geometry.boundingBox.min.y * o.scale.y; if (low < -0.02) { o.position.y -= low; o.updateMatrixWorld(); } }

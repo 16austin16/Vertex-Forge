@@ -281,6 +281,45 @@ function buildLevel(meshes, shaderList, shaderIndexByKey, opts) {
   return { geometries: geoms, bbox: aabbUnion(allBoxes), positions: allPos };
 }
 
+function writeLights(w, lights) {
+  w.open('Lights');
+  for (const l of lights) {
+    w.open('Item');
+    w.vec3('Position', l.position);
+    w.leaf('Colour', { r: l.colour[0], g: l.colour[1], b: l.colour[2] });
+    w.ivalue('Flashiness', 0);
+    w.value('Intensity', l.intensity);
+    w.ivalue('Flags', l.flags);
+    w.ivalue('BoneId', 0);
+    w.text('Type', l.type);
+    w.ivalue('GroupId', 0);
+    w.ivalue('TimeFlags', l.timeFlags);
+    w.value('Falloff', l.falloff);
+    w.value('FalloffExponent', l.exponent);
+    w.vec3('CullingPlaneNormal', [0, 0, 0]);
+    w.value('CullingPlaneOffset', 0);
+    w.value('VolumeIntensity', 1);
+    w.value('VolumeSizeScale', 1);
+    w.leaf('VolumeOuterColour', { r: 255, g: 255, b: 255 });
+    w.ivalue('LightHash', 0);
+    w.value('VolumeOuterIntensity', 1);
+    w.value('CoronaSize', 0);
+    w.value('VolumeOuterExponent', 1);
+    for (const k of ['LightFadeDistance', 'ShadowFadeDistance', 'SpecularFadeDistance', 'VolumetricFadeDistance']) w.ivalue(k, 0);
+    w.value('ShadowNearClip', 0.05);
+    w.value('CoronaIntensity', 1);
+    w.value('CoronaZBias', 0.1);
+    w.vec3('Direction', l.direction);
+    w.vec3('Tangent', l.tangent);
+    w.value('ConeInnerAngle', l.inner);
+    w.value('ConeOuterAngle', l.outer);
+    w.vec3('Extent', [l.extent, 1, 1]);
+    w.ivalue('ShadowBlur', 0);
+    w.close('Item');
+  }
+  w.close('Lights');
+}
+
 function writeModels(w, tag, level) {
   if (!level || !level.geometries.length) return;
   w.open(tag);
@@ -406,6 +445,7 @@ export function buildYdr(p) {
   writeModels(w, 'DrawableModelsMedium', med);
   writeModels(w, 'DrawableModelsLow', low);
   writeModels(w, 'DrawableModelsVeryLow', vlow);
+  if (p.lights?.length) writeLights(w, p.lights);
   w.close('Drawable');
 
   const textures = [...new Set(shaders.flatMap((s) => s.params.filter((x) => x.type === 'Texture' && x.texture).map((x) => x.texture)))];

@@ -27,6 +27,8 @@
 // rotations stored inverted); inverted is confirmed in game (garage MLO, 31 props); 'raw' is kept only as an escape hatch.
 
 import { buildReplacements } from './gtaReplace.js';
+import { gtaLight, exportedLights } from './lights.js';
+import { roomAt } from './mlo.js';
 import * as THREE from 'three';
 import { buildExportMesh } from '../io/optimize.js';
 import * as model from './model.js';
@@ -374,6 +376,39 @@ export async function collectFiveMResource(app, opts = {}) {
     (isExt ? extEntities : drawEntities).push({ archetypeName: name, obj: ob, room: hi.room, roomName: f.room, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max, lodDist: lodD, flags: f.flags ?? STATIC_FLAGS });
   }
 
+  // ---------- lights: one small drawable per room carries them ----------
+  const lightSets = new Map();
+  const lightObjs = exportedLights(app, byType('light'), repl.used, [...drawObjs, ...extObjs]);
+  const skippedLights = byType('light').length - lightObjs.length;
+  if (skippedLights) notes.push(`${skippedLights} light(s) that came with GTA models are not exported: the game shows those models with their own lights`);
+  for (const ob of lightObjs) {
+    ob.updateMatrixWorld(true);
+    const pos = toGta(new THREE.Vector3().setFromMatrixPosition(ob.matrixWorld));
+    let room = isMlo ? getF(ob).room || roomAt(app, pos) || '' : '';
+    if (room && !rooms.some((r) => r.name === room)) { warnings.push(`light "${ob.name}": room "${room}" not found`); room = roomAt(app, pos) || ''; }
+    if (isMlo && !room) warnings.push(`light "${ob.name}" is not inside any room, so it lights the outside`);
+    if (!lightSets.has(room)) lightSets.set(room, []);
+    lightSets.get(room).push(gtaLight(ob, originGta, !!room));
+  }
+  for (const [room, lights] of lightSets) {
+    const name = assetName(sanitizeName(`${prefix}_lights${room ? '_' + room : ''}`));
+    const rd = room ? roomDefs[roomIndex.get(room)] : null;
+    // the box covers everything lit (kept to the room), so the game doesn't drop the lights while you look away from one
+    const min = [0, 1, 2].map((k) => Math.max(rd ? rd.bbMin[k] : -Infinity, Math.min(...lights.map((l) => l.position[k] - l.reach))));
+    const max = [0, 1, 2].map((k) => Math.min(rd ? rd.bbMax[k] : Infinity, Math.max(...lights.map((l) => l.position[k] + l.reach))));
+    for (let k = 0; k < 3; k++) if (!(max[k] - min[k] > 0.1)) { min[k] = Math.min(...lights.map((l) => l.position[k])) - 0.1; max[k] = Math.max(...lights.map((l) => l.position[k])) + 0.1; }
+    const c = centre({ min, max }), radius = Math.hypot(...max.map((v, k) => v - c[k])), p0 = lights[0].position, e = 0.001;
+    // a drawable needs a mesh: a 1 mm triangle hidden in the first light
+    const ydr = buildYdr({
+      name, lights, bounds: { min, max, center: c, radius },
+      meshes: [{ positions: [p0[0], p0[1], p0[2], p0[0] + e, p0[1], p0[2], p0[0], p0[1], p0[2] + e], normals: [0, -1, 0, 0, -1, 0, 0, -1, 0], uvs: [0, 0, 1, 0, 0, 1], indices: [0, 1, 2], shader: 'default', textures: {}, colours0: o.interiorColour0 }],
+    });
+    add(`stream/${name}.ydr.xml`, ydr.xml);
+    const lodDist = Math.max(100, Math.ceil(radius * 3));
+    archetypes.push({ name, lodDist, flags: 0, bbMin: min, bbMax: max, bsCentre: c, bsRadius: radius, hdTextureDist: 100, textureDictionary: '', assetName: name });
+    drawEntities.push({ archetypeName: name, obj: { name }, room: room ? roomIndex.get(room) : 0, roomName: room || 'exterior', bbMin: min, bbMax: max, lodDist, flags: 0 });
+  }
+
   // ---------- collision ----------
   const colObjs = [...byType('collision'), ...(isMlo ? [] : byType('exterior_col'))];
   let collisionInfo = null;
@@ -546,7 +581,7 @@ export async function collectFiveMResource(app, opts = {}) {
     mloEntityRotations: o.mloEntityRotations === 'raw' ? 'raw' : 'inverted',
     counts: {
       drawables: archetypes.length, lods: lodObjs.length, collisionObjects: colObjs.length,
-      rooms: rooms.length, portals: portals.length, entities: propEntities.length, textures: texReport.length,
+      rooms: rooms.length, portals: portals.length, entities: propEntities.length, lights: lightObjs.length, textures: texReport.length,
     },
     collision: collisionInfo,
     portalsPerRoom: isMlo ? portalReport : null,

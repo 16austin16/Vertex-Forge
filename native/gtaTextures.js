@@ -538,7 +538,11 @@ function createService({ userData, appDir, toolRunner, timeouts } = {}) {
     const full = texsize > 256;
     // previews use small embedded textures; editable imports ask for full size (separate cache file)
     const target = path.join(path.dirname(cacheDir), 'gta-models', safeSegment(String(name).toLowerCase()) + (full ? '_full' : '') + '.json');
-    if (await nonEmptyFile(target)) return { ok: true, file: target, cached: true };
+    // a newer tool may read more of the model (lights): read again what an older one cached
+    if (await nonEmptyFile(target)) {
+      const [c, t] = await Promise.all([fs.promises.stat(target), fs.promises.stat(toolPath).catch(() => null)]);
+      if (!t || c.mtimeMs >= Math.max(t.mtimeMs, t.birthtimeMs)) return { ok: true, file: target, cached: true };
+    }
     const key = target.toLowerCase();
     if (modelInflight.has(key)) return modelInflight.get(key);
     const p = (async () => {

@@ -1,4 +1,5 @@
 // FiveM properties panel + dialogs (plain DOM, app stylesheet classes).
+import { lightSection, isLight } from './lights.js';
 import { portalCorners, polygonNormal } from './geometry.js';
 import { canShowModels } from './realModels.js';
 import { getFivem, setFivem, sceneData, FIVEM_TYPES, SHADER_PRESETS, COLLISION_MATERIALS, ENTITY_FLAGS, LOD_LEVELS, BUDGETS, fivemType, isExteriorRoom } from './model.js';
@@ -67,18 +68,26 @@ export async function run(app, name, params = {}, okMsg = null) {
   }
 }
 
-const BADGE = { room: 'ROOM', portal: 'PORTAL', collision: 'COL', entity: 'ENT', lod: 'LOD', exterior: 'EXT', exterior_col: 'EXT COL' };
+const BADGE = { light: 'LIGHT', room: 'ROOM', portal: 'PORTAL', collision: 'COL', entity: 'ENT', lod: 'LOD', exterior: 'EXT', exterior_col: 'EXT COL' };
 export const badgeFor = (obj) => BADGE[getFivem(obj)?.type] || null;
 
 // ───────── panel ─────────
 export function renderPanel(app, el) {
   const o = app.sm.active;
   const sel = app.sm.selection;
-  if (o) el.append(objectSection(app, o, sel));
+  if (o && isLight(o)) el.append(lightPanel(app, o));
+  else if (o) el.append(objectSection(app, o, sel));
   else el.append(section('Object', hint('Select an object to tag it as drawable, collision, room, portal, entity or LOD.')));
   el.append(toolsSection(app, sel));
   el.append(sceneSection(app));
   el.append(validationSection(app));
+}
+
+function lightPanel(app, o) {
+  const s = lightSection(app, o, { h, section, row }), f = getFivem(o);
+  s.append(tippedRow('The room it belongs to. Automatic uses the room it is in.', 'Room', select([['', '(automatic)'], ...rooms(app).map((r) => r.name)], f.room || '', (v) => run(app, 'fivem_set_type', { objects: app.sm.selection.filter(isLight).map((x) => x.name), room: v || null }))));
+  for (const i of objectIssues(app, o)) s.append(hint('⚠ ' + i.message));
+  return s;
 }
 
 function objectSection(app, o, sel) {

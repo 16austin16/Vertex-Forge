@@ -16,6 +16,7 @@ const DEFAULTS = {
   autoMerge: false,         // weld moved / extruded vertices onto what they touch
   rotateSnap: 15,           // degrees
   showGrid: true,
+  nightView: false,
   showWireframe: false,
   backfaceHighlight: false,
   fivemMode: false,         // optional FiveM / GTA V toolset
