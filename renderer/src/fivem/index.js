@@ -64,7 +64,7 @@ export default {
       { label: 'Create Room from Selection…', action: needSel(app, () => createRoomDialog(app, sel(app))) },
       { label: 'Create Portal from Quad…', action: needSel(app, () => portalFromQuadDialog(app, app.sm.active)) },
       { label: 'Fix Portal Winding', action: () => run(app, 'fivem_fix_portals', {}, (r) => `Fixed ${r.fixed.length} portal(s)`) },
-      { label: 'Assign Objects to Rooms', action: () => run(app, 'fivem_assign_rooms', {}, (r) => `Assigned ${r.assigned.length}, unassigned ${r.unassigned.length}`) },
+      { label: 'Assign Objects to Rooms', action: () => run(app, 'fivem_assign_rooms', {}, (r) => `Assigned ${r.assigned.length}, unassigned ${r.unassigned.length}${r.skipped_shells.length ? `; left in limbo: ${r.skipped_shells.map((x) => x.name + (x.room ? ` (still set to ${x.room})` : '')).join(', ')}` : ''}`) },
       { separator: true },
       { label: 'Place Entity…', action: () => placeEntityDialog(app) },
       { label: 'Show Real Prop Models', action: () => run(app, 'fivem_show_models', {}, (r) => `Showing ${r.shown.length} model(s)${r.failed.length ? `; not found: ${r.failed.map((f) => f[0]).join(', ')}` : ''}`) },

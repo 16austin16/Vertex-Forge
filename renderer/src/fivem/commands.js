@@ -9,7 +9,7 @@ import {
 } from './model.js';
 import { toGta, toApp, quatToApp, headingToQuat, objectPosGta, objectQuatGta, wxyzToThree } from './coords.js';
 import { buildWallWithOpenings, gtaMeshToApp, boxGta, checkPortalWinding, entityProxyMesh } from './geometry.js';
-import { listMlo, worldBoxGta, roomByName, roomAt, portalInfo, entityInfo, portals, rv } from './mlo.js';
+import { isShell, listMlo, worldBoxGta, roomByName, roomAt, portalInfo, entityInfo, portals, rv } from './mlo.js';
 import { validate, fixName } from './validate.js';
 import { applyStyle, refreshStyles } from './style.js';
 import { simplifyEditMesh, LOD_DEFAULT_DIST } from './lod.js';
@@ -471,19 +471,21 @@ export function registerFivemCommands(app) {
 
   R({
     name: 'fivem_assign_rooms',
-    description: 'Assign drawables/entities/collisions (default: all) to the room containing their centre.',
+    description: 'Assign drawables/entities/collisions (default: all) to the room containing their centre. Shells (named "shell", or reaching into several rooms) and Skip-export objects are left alone: a shell belongs in limbo.',
     params: { objects: 'string[]?' },
     run: (a, p) => {
       const objs = p.objects ? list(p.objects).map((r) => need(a, r)) : a.sm.objects.filter((o) => !['room', 'portal'].includes(fivemType(o)));
-      const out = [];
+      const out = [], skipped = [], ignored = new Set();
       for (const o of objs) {
         if (['room', 'portal'].includes(fivemType(o))) continue;
+        if (o.userData.vf.props.noExport) { ignored.add(o); continue; }
+        if (isShell(a, o)) { skipped.push({ name: o.name, room: getFivem(o)?.room || null }); ignored.add(o); continue; }
         const c = fivemType(o) === 'entity' ? objectPosGta(o) : worldBoxGta(o).centre;
         const r = roomAt(a, c);
         if (r) { setFivem(o, { room: r, type: getFivem(o)?.type || 'drawable' }); out.push({ name: o.name, room: r }); }
       }
       a.events.emit('scene'); a.commit('Assign rooms');
-      return { assigned: out, unassigned: objs.filter((o) => !out.some((x) => x.name === o.name)).map((o) => o.name) };
+      return { assigned: out, unassigned: objs.filter((o) => !ignored.has(o) && !out.some((x) => x.name === o.name)).map((o) => o.name), skipped_shells: skipped };
     },
   });
 

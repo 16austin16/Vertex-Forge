@@ -104,7 +104,9 @@ Each room is a box that encloses part of the interior.
 2. Click **Room from selection** (FiveM Tools) and give it a name, e.g. `lobby`. The box fits around the selection, and those objects are assigned to the room.
    - **From corners:** in Edit mode, select two opposite corners of the room (e.g. a floor corner and the ceiling corner diagonally across), then click the same button. Handy when one shell mesh covers several rooms. If both corners are on the floor, you're asked for the height.
 3. Repeat for every room. The rooms of a 3-floor building might be `lobby`, `office_1`, `stairs`, `basement`…
-4. **FiveM → Assign Objects to Rooms** assigns anything new to the room whose box contains it.
+4. **FiveM → Assign Objects to Rooms** assigns anything new to the room whose box contains it. Shells and **Skip export** objects are left alone.
+
+**One shell for the whole interior:** if your walls, floor and ceiling are a single mesh covering several rooms, leave its **Room empty**. It's exported in *limbo* (room 0), so it isn't tied to one room. Put `shell` in its name (e.g. `bpd_shell`); Assign Objects to Rooms skips anything named that way, or reaching into two or more rooms. The export note that it "has no room → attached to limbo" is expected. Windows and doors can stay in limbo too; give props a room.
 
 Rooms show as translucent blue boxes. **FiveM → Show/Hide Rooms & Portals** hides them while you work.
 
