@@ -12,6 +12,7 @@ export class EditMode {
     this.obj = null;
     this.selectMode = 'vertex'; // 'vertex' | 'edge' | 'face'
     this.selVerts = new Set();
+    this.selEdges = null; // edge mode: Set of 'a_b' keys; null = derived from selVerts
     this.selFaces = new Set();
     this.xray = false;
     this.group = new THREE.Group();
@@ -44,7 +45,10 @@ export class EditMode {
     if (m === this.selectMode) return;
     // convert selection
     if (m === 'face') this.selFaces = this.selectedFaceSet();
-    else if (this.selectMode === 'face') this.selVerts = this.selectedVertSet();
+    else if (this.selectMode === 'face') {
+      this.selVerts = this.selectedVertSet();
+      this.selEdges = new Set([...this.selFaces].flatMap((fi) => { const f = this.mesh.faces[fi]; return f.map((v, i) => this._ek(v, f[(i + 1) % f.length])); }));
+    } else if (m === 'edge' && this.selectMode === 'vertex') this.selEdges = null;
     this.selectMode = m;
     this.rebuildOverlay();
     this.app.events.emit('editSelection');
@@ -59,12 +63,15 @@ export class EditMode {
 
   selectedFaceSet() {
     if (this.selectMode === 'face') return new Set(this.selFaces);
-    const s = new Set();
+    const s = new Set(), es = this._edgeSet();
+    if (es) { this.mesh.faces.forEach((f, i) => { if (f.every((v, k) => es.has(this._ek(v, f[(k + 1) % f.length])))) s.add(i); }); return s; }
     this.mesh.faces.forEach((f, i) => { if (f.every((v) => this.selVerts.has(v))) s.add(i); });
     return s;
   }
 
   selectedEdges() {
+    const es = this._edgeSet();
+    if (es) return this.mesh.edges().filter(([a, b]) => es.has(this._ek(a, b)));
     const vs = this.selectedVertSet();
     return this.mesh.edges().filter(([a, b]) => vs.has(a) && vs.has(b));
   }
@@ -84,9 +91,10 @@ export class EditMode {
     // edges
     const edges = m.edges();
     const ep = new Float32Array(edges.length * 6), ec = new Float32Array(edges.length * 6);
+    const es = this._edgeSet();
     edges.forEach(([a, b], i) => {
       ep.set(m.positions[a], i * 6); ep.set(m.positions[b], i * 6 + 3);
-      const sel = vs.has(a) && vs.has(b);
+      const sel = es ? es.has(this._ek(a, b)) : vs.has(a) && vs.has(b);
       const c = sel ? C_SEL : C_VERT;
       ec.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
     });
@@ -237,34 +245,86 @@ export class EditMode {
     return !hit || hit.distance >= d - Math.max(1e-3, d * 1e-3);
   }
 
+  /** Screen x, y and clip-space w of every vertex (w <= near: behind the camera). */
+  _screen() {
+    const vp = this.app.viewport, cam = vp.camera, r = vp.dom.getBoundingClientRect();
+    cam.updateMatrixWorld();
+    this.obj.updateMatrixWorld();
+    const e = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(this.obj.matrixWorld).elements;
+    const P = this.mesh.positions, S = new Float64Array(P.length * 3);
+    for (let i = 0; i < P.length; i++) {
+      const [x, y, z] = P[i], w = e[3] * x + e[7] * y + e[11] * z + e[15];
+      S[i * 3] = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w + 1) / 2 * r.width;
+      S[i * 3 + 1] = (1 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / w) / 2 * r.height;
+      S[i * 3 + 2] = w;
+    }
+    const at = (p) => { const [x, y, z] = p, w = e[3] * x + e[7] * y + e[11] * z + e[15]; return { x: ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w + 1) / 2 * r.width, y: (1 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / w) / 2 * r.height, w }; };
+    return { S, near: cam.near, at };
+  }
+
+  /** Can this point be seen? Other solid objects hide it too, as they do on screen. */
+  _seen(worldPos) {
+    if (this.xray) return true;
+    if (!this._visible(worldPos)) return false;
+    const vp = this.app.viewport, dir = worldPos.clone().sub(vp.camera.position), d = dir.length();
+    vp.raycaster.set(vp.camera.position, dir.divideScalar(d || 1));
+    const solid = this.app.sm.objects.filter((o) => o !== this.obj && o.visible && ![].concat(o.material).some((m) => m?.transparent));
+    const hit = vp.raycaster.intersectObjects(solid, false)[0];
+    return !hit || hit.distance >= d - Math.max(5e-3, d * 2e-3);
+  }
+
+  /** The candidate nearest the mouse that can be seen there; among equally near ones, the closest to the camera. */
+  _nearest(list, mw) {
+    list.sort((p, q) => p.d - q.d);
+    for (let i = 0; i < list.length && i < 40;) {
+      const tier = list.slice(i).filter((x) => x.d <= list[i].d + 1.5).sort((p, q) => p.w - q.w);
+      for (const x of tier) if (this._seen(x.p.applyMatrix4(mw))) return x;
+      i += tier.length;
+    }
+    return null;
+  }
+
+  pickVertexAt(mx, my, radius = 14) {
+    const { S, near } = this._screen(), list = [];
+    this.mesh.positions.forEach((p, i) => {
+      if (S[i * 3 + 2] <= near) return;
+      const d = Math.hypot(S[i * 3] - mx, S[i * 3 + 1] - my);
+      if (d < radius) list.push({ d, w: S[i * 3 + 2], p: new THREE.Vector3().fromArray(p), i });
+    });
+    return this._nearest(list, this.obj.matrixWorld)?.i ?? -1;
+  }
+
+  pickEdgeAt(mx, my, radius = 12) {
+    const { S, near, at } = this._screen(), P = this.mesh.positions, list = [];
+    for (const [i, j] of this.mesh.edges()) {
+      let wa = S[i * 3 + 2], wb = S[j * 3 + 2];
+      if (wa <= near && wb <= near) continue;
+      let ax = S[i * 3], ay = S[i * 3 + 1], bx = S[j * 3], by = S[j * 3 + 1], u0 = 0, u1 = 1;
+      if (wa <= near || wb <= near) { // runs past the camera: use the part in front of it
+        const c = (near * 1.01 - wa) / (wb - wa), q = at(P[i].map((x, k) => x + (P[j][k] - x) * c));
+        if (wa <= near) { u0 = c; wa = q.w; ax = q.x; ay = q.y; } else { u1 = c; wb = q.w; bx = q.x; by = q.y; }
+      }
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((mx - ax) * dx + (my - ay) * dy) / l2)) : 0;
+      const d = Math.hypot(ax + t * dx - mx, ay + t * dy - my);
+      if (d >= radius) continue;
+      const u = u0 + (u1 - u0) * (t * wa / (wb + t * (wa - wb))); // the spot under the mouse, perspective-correct
+      list.push({ d, w: wa * wb / (wb + t * (wa - wb)), p: new THREE.Vector3().fromArray(P[i].map((x, k) => x + (P[j][k] - x) * u)), e: [i, j] });
+    }
+    return this._nearest(list, this.obj.matrixWorld)?.e || null;
+  }
+
   click(e, mode) {
     const vp = this.app.viewport;
     const r = vp.dom.getBoundingClientRect();
     const mx = e.clientX - r.left, my = e.clientY - r.top;
-    const m = this.mesh;
-    this.obj.updateMatrixWorld();
-    const mw = this.obj.matrixWorld;
     let changed = false;
     if (this.selectMode === 'vertex') {
-      let best = -1, bestD = 14 * 14;
-      const w = new THREE.Vector3(), s = new THREE.Vector2();
-      m.positions.forEach((p, i) => {
-        w.fromArray(p).applyMatrix4(mw);
-        vp.toScreen(w, s);
-        const d = (s.x - mx) ** 2 + (s.y - my) ** 2;
-        if (d < bestD && this._visible(w.clone())) { bestD = d; best = i; }
-      });
-      changed = this._applySel(this.selVerts, best >= 0 ? [best] : [], mode);
+      const v = this.pickVertexAt(mx, my);
+      changed = this._applySel(this.selVerts, v >= 0 ? [v] : [], mode);
     } else if (this.selectMode === 'edge') {
-      let best = null, bestD = 10 * 10;
-      const a = new THREE.Vector3(), b = new THREE.Vector3(), sa = new THREE.Vector2(), sb = new THREE.Vector2();
-      for (const [i, j] of m.edges()) {
-        a.fromArray(m.positions[i]).applyMatrix4(mw); b.fromArray(m.positions[j]).applyMatrix4(mw);
-        vp.toScreen(a, sa); vp.toScreen(b, sb);
-        const d = segDist2(mx, my, sa, sb);
-        if (d < bestD && this._visible(a.clone().lerp(b, 0.5))) { bestD = d; best = [i, j]; }
-      }
-      changed = this._applySel(this.selVerts, best || [], mode, true);
+      const hit = this.pickEdgeAt(mx, my);
+      changed = this._applyEdges(hit ? [hit] : [], mode);
     } else {
       const hit = vp.pickObject(e, [this.obj]);
       const fi = hit ? this.obj.geometry.userData.triFace[hit.faceIndex] : -1;
@@ -274,25 +334,50 @@ export class EditMode {
   }
 
   boxSelect(rect, mode) {
-    const vp = this.app.viewport;
     const m = this.mesh;
-    this.obj.updateMatrixWorld();
+    const { S, near, at } = this._screen();
     const mw = this.obj.matrixWorld;
-    const inside = (w) => { const s = vp.toScreen(w); return s.x >= rect.x0 && s.x <= rect.x1 && s.y >= rect.y0 && s.y <= rect.y1; };
+    const inBox = (x, y, w) => w > near && x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1;
     const occlusion = m.positions.length < 20000;
+    const c = new THREE.Vector3();
     if (this.selectMode === 'face') {
       const hits = [];
-      const c = new THREE.Vector3();
-      m.faces.forEach((_, i) => { m.faceCenter(i, c).applyMatrix4(mw); if (inside(c) && (!occlusion || this._visible(c.clone()))) hits.push(i); });
-      this._applySel(this.selFaces, hits, mode === 'replace' ? 'replace' : mode);
+      m.faces.forEach((_, i) => { m.faceCenter(i, c); const q = at(c.toArray()); if (inBox(q.x, q.y, q.w) && (!occlusion || this._visible(c.clone().applyMatrix4(mw)))) hits.push(i); });
+      this._applySel(this.selFaces, hits, mode);
     } else {
       const hits = [];
-      const w = new THREE.Vector3();
-      m.positions.forEach((p, i) => { w.fromArray(p).applyMatrix4(mw); if (inside(w) && (!occlusion || this._visible(w.clone()))) hits.push(i); });
-      this._applySel(this.selVerts, hits, mode === 'replace' ? 'replace' : mode);
+      m.positions.forEach((p, i) => { if (inBox(S[i * 3], S[i * 3 + 1], S[i * 3 + 2]) && (!occlusion || this._visible(c.fromArray(p).applyMatrix4(mw).clone()))) hits.push(i); });
+      if (this.selectMode === 'edge') { const set = new Set(hits); this._applyEdges(m.edges().filter(([a, b]) => set.has(a) && set.has(b)), mode); }
+      else this._applySel(this.selVerts, hits, mode);
     }
     this.rebuildOverlay();
     this.app.events.emit('editSelection');
+  }
+
+  // ---------- edge selection: real edges, so two opposite edges of a face don't select the whole face ----------
+  _ek(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+
+  /** Selected edge keys, or null when the selection came from vertices (then: edges with both ends selected). */
+  _edgeSet() {
+    if (this.selectMode !== 'edge' || !this.selEdges) return null;
+    const vs = new Set();
+    for (const k of this.selEdges) for (const v of k.split('_')) vs.add(+v);
+    if (vs.size !== this.selVerts.size || [...vs].some((v) => !this.selVerts.has(v))) { this.selEdges = null; return null; } // changed elsewhere
+    return this.selEdges;
+  }
+
+  setEdges(list) {
+    this.selEdges = new Set(list.map(([a, b]) => this._ek(a, b)));
+    this.selVerts = new Set(list.flat());
+  }
+
+  _applyEdges(list, mode) {
+    this._openOnly = false;
+    const cur = new Set(mode === 'replace' ? [] : this.selectedEdges().map(([a, b]) => this._ek(a, b)));
+    const all = list.length > 0 && list.every(([a, b]) => cur.has(this._ek(a, b)));
+    for (const [a, b] of list) { const k = this._ek(a, b); if (mode === 'remove' || (mode === 'toggle' && all)) cur.delete(k); else cur.add(k); }
+    this.setEdges([...cur].map((k) => k.split('_').map(Number)));
+    return true;
   }
 
   _applySel(set, items, mode, group = false) {
@@ -312,6 +397,7 @@ export class EditMode {
 
   selectAll() {
     this._openOnly = false;
+    this.selEdges = null;
     if (this.selectMode === 'face') {
       if (this.selFaces.size === this.mesh.faces.length) this.selFaces.clear();
       else this.mesh.faces.forEach((_, i) => this.selFaces.add(i));
@@ -347,7 +433,7 @@ export class EditMode {
     if (kind === 'open') {
       const open = this.openEdges();
       if (this.selectMode !== 'edge') this.setSelectMode('edge');
-      this.selVerts = new Set(open.flat());
+      this.setEdges(open);
       this._openOnly = true;
       return done(open.length, 'open edges');
     }
@@ -381,7 +467,7 @@ export class EditMode {
     const onlyOpen = this.selectMode === 'edge' && picked.length > 0 && picked.every((e) => openKeys.has(key(e)));
     const list = (onlyOpen ? open : m.edges()).filter(flat);
     if (this.selectMode !== 'edge') this.setSelectMode('edge');
-    this.selVerts = new Set(list.flat());
+    this.setEdges(list);
     this._openOnly = onlyOpen;
     return done(list.length, `${onlyOpen ? 'open ' : ''}edges`);
   }
@@ -402,7 +488,7 @@ export class EditMode {
       for (const fi of vf[v]) for (const w of m.faces[fi]) if (!vs.has(w)) { vs.add(w); stack.push(w); }
     }
     if (this.selectMode === 'face') m.faces.forEach((f, i) => { if (f.every((v) => vs.has(v))) this.selFaces.add(i); });
-    else this.selVerts = vs;
+    else { this.selVerts = vs; this.selEdges = null; }
     this.rebuildOverlay();
     this.app.events.emit('editSelection');
   }
@@ -411,7 +497,7 @@ export class EditMode {
   _afterTopologyChange(label, { keepFaces = null, keepVerts = null } = {}) {
     this.app.sm.updateGeometry(this.obj);
     if (keepFaces) this.selFaces = keepFaces;
-    if (keepVerts) this.selVerts = keepVerts;
+    if (keepVerts) { this.selVerts = keepVerts; this.selEdges = null; }
     this.rebuildOverlay();
     this.app.events.emit('editSelection');
     if (label) this.app.commit(label);
@@ -451,6 +537,7 @@ export class EditMode {
     const before = this.mesh.clone(), selV = new Set(this.selVerts);
     const r = this.mesh.extrudeEdges(edges);
     this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: new Set(r.verts) });
+    if (this.selectMode === 'edge') this.setEdges(edges.map(([a, b]) => [r.map.get(a), r.map.get(b)]));
     grabVerts(this.app, r.verts, {
       label: 'Extrude edge',
       onEnd: () => { this.mesh.continueUVs(r); this._autoMerge(r.verts); this._afterTopologyChange('Extrude edge'); },
@@ -867,13 +954,4 @@ export function remapFaceData(obj, origin) {
   const out = {};
   origin.forEach((o, i) => { if (old[o] != null) out[i] = old[o]; });
   f.faceCollisionMaterials = out;
-}
-
-function segDist2(px, py, a, b) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const l = dx * dx + dy * dy;
-  let t = l > 0 ? ((px - a.x) * dx + (py - a.y) * dy) / l : 0;
-  t = Math.max(0, Math.min(1, t));
-  const x = a.x + t * dx - px, y = a.y + t * dy - py;
-  return x * x + y * y;
 }
