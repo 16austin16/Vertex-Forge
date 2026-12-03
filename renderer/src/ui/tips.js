@@ -48,7 +48,7 @@ const T = {
   'faces on the same plane': 'Selects every face lying on the same flat plane.',
   'faces facing the same way': 'Selects every face that points the same way.',
   'all open edges': 'Selects every edge that belongs to only one face: wall tops, holes and gaps.',
-  'loop cut': 'Adds a line across a run of four-sided faces: point at an edge, click, slide it into place, click again. Works with Snap. For triangles, use the Knife.',
+  'loop cut': 'Adds a line across a run of four-sided faces: point at an edge, click, slide it into place, click again. If the faces aren\'t all four-sided it cuts straight round the whole shape (P switches). Works with Snap.',
   'knife': 'Drag a line across the view to slice the faces under it. Only selected faces, if any are selected. Shift cuts through hidden faces, Ctrl snaps the angle, and Snap snaps the ends of the line.',
   'triangulate': 'Splits faces with more than three corners into triangles. Export does this by itself, so it is only needed to control the split.',
   'duplicate faces': 'Copies the selected faces within this object. Move the copy with the gizmo or G.',

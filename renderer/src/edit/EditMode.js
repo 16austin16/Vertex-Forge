@@ -664,8 +664,10 @@ export class EditMode {
   // ---------- loop cut ----------
   loopCut() { if (this.modal?.loop) this.modal.finish(false); else startLoopCut(this.app); }
 
-  applyLoopCut(ring, ts) {
-    const r = this.mesh.loopCut(ring, ts);
+  /** plane: { n, d, faces, verts } (local) for a straight cut, instead of a ring. */
+  applyLoopCut(ring, ts, plane = null) {
+    const r = plane ? this.mesh.slicePlane(plane.n, plane.d, (fi) => plane.faces.has(fi), 1e-4) : this.mesh.loopCut(ring, ts);
+    if (plane) for (const v of plane.verts) r.newVerts.add(v); // corners the line already ran through
     remapFaceData(this.obj, r.origin);
     this._afterTopologyChange('Loop cut', { keepFaces: new Set(), keepVerts: r.newVerts });
     if (this.selectMode === 'face') this.setSelectMode('edge'); // the new line stays selected, ready to move

@@ -877,11 +877,11 @@ export class EditMesh {
    * the new vertex too, so no cracks appear.
    * @returns {{ cut:number, newVerts:Set<number>, origin:number[] }} origin[newFace] = old face index
    */
-  slicePlane(n, d, accept = null) {
+  slicePlane(n, d, accept = null, eps = 1e-5) {
     this._sync();
     const l = Math.hypot(...n) || 1;
     n = n.map((x) => x / l); d /= l;
-    const EPS = 1e-5;
+    const EPS = eps;
     const side = this.positions.map((p) => { const s = p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - d; return Math.abs(s) < EPS ? 0 : s; });
     const key = (a, b) => (a < b ? a + '_' + b : b + '_' + a);
     const lerp = (p, q, t) => p.map((x, i) => x + (q[i] - x) * t);
@@ -902,12 +902,11 @@ export class EditMesh {
       return c.length >= 2 && (!accept || accept(fi, c[0].p, c[c.length - 1].p)) ? c : null;
     };
 
-    // 1. choose faces; outlines crossed more than twice (concave) are cut as triangles
+    // 1. choose faces
     let work = [];
     this.faces.forEach((f, fi) => {
       const c = test(f, fi), r = this._rec(fi);
-      if (c && c.length > 2) for (const t of this.triangulateCorners(fi)) { const tr = this._pick(r, t); work.push({ r: tr, o: fi, cut: !!test(tr.f, fi) }); }
-      else work.push({ r, o: fi, cut: !!c });
+      work.push({ r, o: fi, cut: !!c });
     });
 
     // 2. new vertices on the crossed edges
@@ -956,11 +955,9 @@ export class EditMesh {
         for (const ch in r.col) if (r.col[ch]) r.col[ch].push(lerp(src.col[ch][i], src.col[ch][j], t).map(Math.round));
       }
       const add = (corners) => { recs.push(this._pick(r, corners)); origin.push(w.o); };
-      const loop = (i, j) => { const out = [i]; for (let k = i; k !== j;) { k = (k + 1) % r.f.length; out.push(k); } return out; };
       if (w.cut) {
-        const on = r.f.map((v, i) => (isOn(v) ? i : -1)).filter((i) => i >= 0);
-        const A = on.length === 2 ? loop(on[0], on[1]) : [], B = on.length === 2 ? loop(on[1], on[0]) : [];
-        if (A.length >= 3 && B.length >= 3) { add(A); add(B); cut++; continue; }
+        const parts = this._splitLoop(r.f, r.f.map((_, i) => i), isOn);
+        if (parts.length > 1) { parts.forEach(add); cut++; continue; }
       } else if (len === 3 && inserted.length === 1) { // the end of the cut: keep the neighbour as clean triangles
         const i = inserted[0], op = (i + 2) % 4;
         add([i, (i + 1) % 4, op]); add([op, (i + 3) % 4, i]);
@@ -970,6 +967,94 @@ export class EditMesh {
     }
     this._setRecs(recs);
     return { cut, origin };
+  }
+
+  /** Split a face outline (corner list) along the line through its on-cut corners; concave outlines may give 3+ pieces. */
+  _splitLoop(f, corners, isOn) {
+    const L = corners.length;
+    const on = [];
+    for (let k = 0; k < L; k++) if (isOn(f[corners[k]])) on.push(k);
+    if (on.length < 2 || L < 4) return [corners];
+    const P = (k) => this.positions[f[corners[k]]];
+    const cutAt = (i, j) => { const take = (a, b) => { const o = [corners[a]]; for (let k = a; k !== b;) { k = (k + 1) % L; o.push(corners[k]); } return o; }; return [take(i, j), take(j, i)]; };
+    const apart = (i, j) => { const g = (j - i + L) % L; return g > 1 && g < L - 1; };
+    let pair = null;
+    if (on.length === 2) pair = apart(on[0], on[1]) ? [on[0], on[1]] : null;
+    else {
+      // along the cut line, a stretch between neighbouring points is cut when its middle is inside the face
+      let far = [0, 0, -1];
+      for (const i of on) for (const j of on) { const d = dist2(P(i), P(j)); if (d > far[2]) far = [i, j, d]; }
+      const o = P(far[0]), q = P(far[1]), u = [q[0] - o[0], q[1] - o[1], q[2] - o[2]];
+      const s = (k) => { const p = P(k); return (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1] + (p[2] - o[2]) * u[2]; };
+      const sorted = [...on].sort((a, b) => s(a) - s(b));
+      const n = [0, 0, 0];
+      for (let k = 0; k < L; k++) { const a = P(k), b = P((k + 1) % L); n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]); }
+      const ax = n.map(Math.abs), drop = ax[0] >= ax[1] && ax[0] >= ax[2] ? 0 : ax[1] >= ax[2] ? 1 : 2, X = (drop + 1) % 3, Y = (drop + 2) % 3;
+      const inside = (m) => {
+        let w = false;
+        for (let k = 0; k < L; k++) { const a = P(k), b = P((k + 1) % L); if ((a[Y] > m[Y]) !== (b[Y] > m[Y]) && m[X] < (b[X] - a[X]) * (m[Y] - a[Y]) / (b[Y] - a[Y]) + a[X]) w = !w; }
+        return w;
+      };
+      for (let k = 0; k + 1 < sorted.length && !pair; k++) {
+        const [i, j] = [sorted[k], sorted[k + 1]];
+        if (!apart(i, j) || s(j) - s(i) < 1e-10) continue;
+        const a = P(i), b = P(j);
+        if (inside([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2])) pair = [i, j];
+      }
+    }
+    if (!pair) return [corners];
+    const [A, B] = cutAt(...pair);
+    return [...this._splitLoop(f, A, isOn), ...this._splitLoop(f, B, isOn)];
+  }
+
+  /**
+   * Faces a plane (local n·p = d) goes through, connected to edge a-b: the straight loop right round a shape, whatever
+   * kind of faces it is made of. @returns {{ faces:Set<number>, segments:[p,p][], verts:Set<number>, closed:boolean }}
+   */
+  planeLoop(n, d, a, b, eps = 1e-4) {
+    const l = Math.hypot(...n) || 1;
+    n = n.map((x) => x / l); d /= l;
+    const side = this.positions.map((p) => { const s = p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - d; return Math.abs(s) < eps ? 0 : s; });
+    const key = (p, q) => (p < q ? p + '_' + q : q + '_' + p);
+    const byNode = new Map(), faceNodes = new Map(), at = new Map(), flat = new Map();
+    const link = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    this.faces.forEach((f, fi) => {
+      let pos = false, neg = false;
+      for (const v of f) { if (side[v] > 0) pos = true; else if (side[v] < 0) neg = true; }
+      const nodes = [];
+      f.forEach((v, i) => {
+        const w = f[(i + 1) % f.length];
+        if (side[v] === 0) {
+          nodes.push('v' + v); at.set('v' + v, this.positions[v]);
+          if (side[w] === 0) { link(flat, 'v' + v, 'v' + w); link(flat, 'v' + w, 'v' + v); } // already cut here
+        } else if (side[v] * side[w] < 0) {
+          const k = 'e' + key(v, w), t = side[v] / (side[v] - side[w]), p = this.positions[v], q = this.positions[w];
+          nodes.push(k); at.set(k, p.map((x, j) => x + (q[j] - x) * t));
+        }
+      });
+      if (!pos || !neg || nodes.length < 2) return;
+      faceNodes.set(fi, nodes);
+      for (const k of nodes) link(byNode, k, fi);
+    });
+    const start = side[a] === 0 ? 'v' + a : side[b] === 0 ? 'v' + b : 'e' + key(a, b);
+    const seen = new Set([start]), stack = [start], faces = new Set(), verts = new Set();
+    while (stack.length) {
+      const k = stack.pop();
+      if (k[0] === 'v') verts.add(+k.slice(1));
+      const next = [...(flat.get(k) || [])];
+      for (const fi of byNode.get(k) || []) { faces.add(fi); next.push(...faceNodes.get(fi)); }
+      for (const x of next) if (!seen.has(x)) { seen.add(x); stack.push(x); }
+    }
+    const segments = [];
+    for (const fi of faces) {
+      const pts = faceNodes.get(fi).map((k) => at.get(k));
+      let far = [pts[0], pts[1], -1];
+      for (const p of pts) for (const q of pts) { const dd = dist2(p, q); if (dd > far[2]) far = [p, q, dd]; }
+      const s = (p) => p.reduce((m, x, j) => m + (x - far[0][j]) * (far[1][j] - far[0][j]), 0);
+      pts.sort((p, q) => s(p) - s(q));
+      for (let i = 0; i + 1 < pts.length; i += 2) segments.push([pts[i], pts[i + 1]]);
+    }
+    return { faces, segments, verts };
   }
 
   /**
