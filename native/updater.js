@@ -67,7 +67,7 @@ try {
 $a = @(); if ($env:VF_ARGS) { $a = ConvertFrom-Json $env:VF_ARGS }
 $s = @{ FilePath = (Join-Path $app '${EXE}'); WorkingDirectory = $app }
 if ($a.Count) { $s.ArgumentList = @($a | ForEach-Object { '"' + $_ + '"' }) }
-foreach ($v in 'VF_APP','VF_PID','VF_RESULT','VF_ARGS') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+foreach ($v in 'VF_SCRIPT','VF_APP','VF_PID','VF_RESULT','VF_ARGS') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
 Start-Process @s
 `;
 
@@ -155,12 +155,14 @@ function register(ipcMain, app, getWin) {
     await fs.promises.writeFile(script, '\ufeff' + SCRIPT, 'utf8');
     await fs.promises.rm(resultFile, { force: true });
     const args = [...process.argv.slice(1).filter((x) => x.startsWith('--user-data-dir=')), ...(openFile ? [openFile] : [])];
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script], {
-      detached: true, stdio: 'ignore', windowsHide: true, cwd: app.getPath('userData'),
-      env: { ...process.env, VF_APP: appDir, VF_PID: String(process.pid), VF_RESULT: resultFile, VF_ARGS: args.length ? JSON.stringify(args) : '' },
+    // PowerShell runs nothing when spawned detached, and a plain child dies with the app: a launcher starts it on its own
+    const launch = "Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',([char]34 + $env:VF_SCRIPT + [char]34)";
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', launch], {
+      stdio: 'ignore', windowsHide: true, cwd: app.getPath('userData'),
+      env: { ...process.env, VF_SCRIPT: script, VF_APP: appDir, VF_PID: String(process.pid), VF_RESULT: resultFile, VF_ARGS: args.length ? JSON.stringify(args) : '' },
     });
-    await new Promise((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
-    child.unref();
+    const code = await new Promise((ok, fail) => { child.once('close', ok); child.once('error', fail); });
+    if (code !== 0) throw new Error('Could not start the installer');
     setTimeout(() => app.quit(), 200);
   });
   /** How the last update ended ('ok', 'failed: …'), once. Clears what it left behind. */
