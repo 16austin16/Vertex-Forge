@@ -161,8 +161,18 @@ export class EditMesh {
     else pts = P.map((p) => new THREE.Vector2(p[2], p[0] * Math.sign(nrm.y || 1)));
     let tris = THREE.ShapeUtils.triangulateShape(pts, []);
     if (!tris.length) { tris = []; for (let i = 1; i < n - 1; i++) tris.push([0, i, i + 1]); }
-    // ear clipping drops corners that lie on a straight edge; that would leave cracks, so keep every corner
+    // ear clipping may drop corners on a straight edge (cracks) or make zero-width triangles along it (stray lines,
+    // removed on export); use every corner and no slivers
+    const sliver = (t) => {
+      const [a, b, d] = t.map((k) => pts[k]);
+      const ar = Math.abs((b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x));
+      return ar < 1e-4 * Math.max(a.distanceToSquared(b), b.distanceToSquared(d), d.distanceToSquared(a));
+    };
     if (tris.length !== n - 2) tris = clipAllCorners(pts) || Array.from({ length: n - 2 }, (_, i) => [0, i + 1, i + 2]);
+    else if (tris.some(sliver)) {
+      const better = clipAllCorners(pts);
+      if (better && better.filter(sliver).length < tris.filter(sliver).length) tris = better;
+    }
     // ensure winding matches face normal
     return tris.map((t) => {
       _a.fromArray(P[t[0]]); _b.fromArray(P[t[1]]).sub(_a); _c.fromArray(P[t[2]]).sub(_a);
