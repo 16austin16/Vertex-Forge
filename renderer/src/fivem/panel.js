@@ -202,7 +202,7 @@ function sceneSection(app) {
   const d = sceneData(app);
   const set = (patch) => run(app, 'fivem_set_scene', patch);
   const s = section('MLO / Scene');
-  s.append(tippedRow("Short lowercase resource prefix (e.g. bpd). Used to name every exported file: <prefix>_milo_, <prefix>_col, \u2026 Avoids clashes with vanilla names.", 'Prefix', input(d.prefix, (v) => set({ prefix: v.trim() }))));
+  s.append(tippedRow("Short lowercase resource prefix (e.g. bpd). The underscore is added for you. Used to name every exported file: <prefix>_milo_, <prefix>_col, \u2026 Avoids clashes with vanilla names.", 'Prefix', input(d.prefix, (v) => set({ prefix: v.trim() }))));
   s.append(tippedRow("Archetype name of the interior (MLO) in the .ytyp. Convention: <prefix>_milo_.", 'MLO name', input(d.mloName, (v) => set({ mlo_name: v.trim() }))));
   s.append(tippedRow("Name of the .ymap that places the interior in the world. Convention: same as the MLO name.", 'Ymap name', input(d.ymapName, (v) => set({ ymap_name: v.trim() }))));
   s.append(tippedRow("World position (GTA X, Y, Z) of the MLO origin. All interior geometry and collision is exported relative to this point, and the ymap places the MLO here.", 'Origin (GTA)', vecInput(d.originGta, (v) => set({ origin: v }))));

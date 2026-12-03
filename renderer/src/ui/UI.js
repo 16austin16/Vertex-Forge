@@ -1073,7 +1073,7 @@ export class UI {
     const num = (k, step, min = -Infinity) => numInput(S.get(k), (v) => S.set(k, Math.max(min, v)), step);
     const sel = (k, opts) => { const s = el('select', { class: 'vf-select' }, ...opts.map(([v, l]) => el('option', { value: v, selected: S.get(k) === v }, l))); s.addEventListener('change', () => S.set(k, s.value)); return s; };
     const prefix = el('input', { class: 'vf-input', value: S.get('fivemPrefix') });
-    prefix.addEventListener('change', () => S.set('fivemPrefix', prefix.value.toLowerCase().replace(/[^a-z0-9_]/g, '')));
+    prefix.addEventListener('change', () => S.set('fivemPrefix', prefix.value.toLowerCase().replace(/[^a-z0-9_]/g, '').replace(/_+$/, '')));
     const body = el('div', { style: 'min-width:480px' },
       section('Camera (WASD fly)',
         row('Fly speed m/s', num('flySpeed', 0.5, 0.05)),

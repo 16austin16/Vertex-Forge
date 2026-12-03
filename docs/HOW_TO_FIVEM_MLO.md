@@ -26,7 +26,7 @@ Decide on these before you start, then set them in the **FiveM tab → MLO / Sce
 
 | Setting | Example | Notes |
 |---|---|---|
-| **Prefix** | `bpd` | Short, lowercase and unique to your resource. Every exported file is named `<prefix>_…`. |
+| **Prefix** | `bpd` | Short, lowercase and unique to your resource. Every exported file is named `<prefix>_…`; the underscore is added for you. |
 | **MLO name** | `bpd_milo_` | The interior archetype name. The `<prefix>_milo_` convention is fine. |
 | **Origin (GTA)** | `1812, 4588, 36` | Where the interior sits in the world, in GTA X, Y, Z. You can fill it in later with **Origin from rooms**. |
 | **Heading (°)** | `90` | Turns the whole interior in the world. You build it unrotated, and it's rotated in game. |

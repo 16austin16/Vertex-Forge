@@ -136,7 +136,7 @@ const _scene = new WeakMap();
 
 /** Default scene data. */
 export function defaultSceneData(app) {
-  const prefix = String(app?.settings?.get?.('fivemPrefix') || 'mlo').toLowerCase();
+  const prefix = cleanPrefix(app?.settings?.get?.('fivemPrefix')) || 'mlo';
   return { prefix, mloName: `${prefix}_milo_`, originGta: [0, 0, 0], ymapName: `${prefix}_milo_`, itypDeps: [] };
 }
 
@@ -144,9 +144,13 @@ export function defaultSceneData(app) {
  * Scene-level FiveM data (live object; mutate via setSceneData). Created with defaults on first use.
  * @returns {FivemSceneData}
  */
+/** The prefix is stored without its underscore: "usdol_" and "usdol" mean the same (names become usdol_…). */
+const cleanPrefix = (p) => String(p ?? '').trim().toLowerCase().replace(/_+$/, '');
+
 export function sceneData(app) {
   let d = _scene.get(app);
   if (!d) { d = defaultSceneData(app); _scene.set(app, d); }
+  if (/_$/.test(d.prefix || '')) d.prefix = cleanPrefix(d.prefix); // projects saved with the underscore
   return d;
 }
 
@@ -154,7 +158,7 @@ export function sceneData(app) {
 export function setSceneData(app, patch) {
   const d = sceneData(app);
   if (patch.prefix != null) {
-    const p = String(patch.prefix).toLowerCase();
+    const p = cleanPrefix(patch.prefix);
     if (d.mloName === `${d.prefix}_milo_` && patch.mloName == null) d.mloName = `${p}_milo_`;
     if (d.ymapName === `${d.prefix}_milo_` && patch.ymapName == null) d.ymapName = `${p}_milo_`;
     d.prefix = p;
