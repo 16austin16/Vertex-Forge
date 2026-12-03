@@ -4,3 +4,6 @@ dist/
 external/
 tools/gta-textures/bin/
 tools/gta-textures/obj/
+
+# local design notes (kept on this PC only)
+DESIGN_NOTES.local.md
