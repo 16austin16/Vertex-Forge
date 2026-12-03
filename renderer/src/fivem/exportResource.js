@@ -29,6 +29,7 @@
 import { buildReplacements } from './gtaReplace.js';
 import { gtaLight, exportedLights } from './lights.js';
 import { roomAt } from './mlo.js';
+import { assignCollisionRooms } from './collisionRooms.js';
 import * as THREE from 'three';
 import { buildExportMesh } from '../io/optimize.js';
 import * as model from './model.js';
@@ -190,6 +191,11 @@ export async function collectFiveMResource(app, opts = {}) {
     roomDefs.push({ name: sanitizeName(r.name), bbMin: box.min, bbMax: box.max, timecycleName: rf.timecycle || o.roomTimecycle || '', flags: rf.roomFlags ?? 0, floorId: rf.floorId ?? 0, obj: r });
     roomIndex.set(r.name, idx);
     roomIndex.set(sanitizeName(r.name), idx);
+  }
+  if (roomDefs.length > 1) { // limbo: the box around everything
+    const b = roomDefs.slice(1);
+    roomDefs[0].bbMin = [0, 1, 2].map((k) => Math.min(...b.map((r) => r.bbMin[k])));
+    roomDefs[0].bbMax = [0, 1, 2].map((k) => Math.max(...b.map((r) => r.bbMax[k])));
   }
   const roomOf = (name, what) => {
     if (!isMlo) return 0;
@@ -414,13 +420,18 @@ export async function collectFiveMResource(app, opts = {}) {
   let collisionInfo = null;
   if (colObjs.length) {
     const offset = colSpace === 'local' ? [0, 0, 0] : originGta;
+    const inRooms = roomDefs.map((r) => ({ ...r, bbMin: r.bbMin.map((v, k) => v + offset[k]), bbMax: r.bbMax.map((v, k) => v + offset[k]) }));
+    const floors = new Set();
     const meshes = colObjs.map((c) => {
       const m = collisionMeshFor(c, originGta, offset);
-      m.roomId = isMlo ? roomOf(getF(c).room, null) : 0;
+      const room = getF(c).room;
+      if (isMlo && !room) assignCollisionRooms(m, inRooms).forEach((r) => floors.add(r));
+      else { m.roomId = isMlo ? roomOf(room, null) : 0; floors.add(m.roomId); }
       if (m.indices.length / 3 > BUDGETS.collisionTris) warnings.push(`${c.name}: ${m.indices.length / 3} collision triangles (budget ${BUDGETS.collisionTris})`);
       return m;
     });
     const ybn = buildYbn({ name: colName, meshes });
+    roomDefs.forEach((r, i) => { if (i && !floors.has(i)) warnings.push(`room "${r.name}" has no floor collision: the interior can disappear when a script places the player there (e.g. drawing a weapon)`); });
     warnings.push(...ybn.warnings);
     add(`stream/${colName}.ybn.xml`, ybn.xml);
     collisionInfo = { name: colName, children: ybn.childCount, triangles: ybn.triCount, space: colSpace };

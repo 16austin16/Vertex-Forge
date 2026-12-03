@@ -170,6 +170,8 @@ Without collision, players fall through the floor and walk through walls.
 2. Set its **Material** in the FiveM tab (CONCRETE, BRICK, WOOD_SOLID_MEDIUM, GLASS_SHOOT_THROUGH…). To use different materials on different faces, select faces in Edit mode and use the per-face material row.
 3. Keep collision simple: about 4k triangles or fewer. Leave out small decorations.
 
+The export writes which room every collision face is in, so leave a collision's **Room empty** unless all of it is in one room. Floors reaching through several rooms are cut at the room boxes (only in the exported file). The game needs this: standing on a floor without a room, the interior can disappear when a script places the player, such as drawing a weapon. Room boxes must reach down to the floor; the export warns about rooms without floor collision.
+
 For an MLO, collision is exported in **local space**, named after the MLO and attached to it, so it moves and rotates with the interior.
 
 ---
@@ -246,6 +248,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 | Walls missing or black from outside | No exterior shell | Step 7. |
 | A room disappears when you look at it | Missing portal, or portal winding wrong | Add the portal; **Fix Portal Winding**. |
 | Interior is dark or black at night | It has no lights | Add lights (section 5). |
+| Interior vanishes when drawing a weapon or playing an emote | Floor collision without a room | Export again with a current version and replace the `.ybn`. Check for "no floor collision" warnings. |
 | Interior or players flicker or vanish inside an MLO | It may be missing from `interiorproxies.meta` | **FiveM → Interior Proxies…** → **Add this MLO**. If it stays, check its portals. |
 | You can see through the floor at the edges | Gaps between floor and walls | Overlap the slabs; run **Check mesh** for open edges. |
 | Flickering stripes on trims, decals or frames | Z-fighting (coplanar faces) | **Nudge z-fighting**, or keep decals 1–2 cm off the wall. |

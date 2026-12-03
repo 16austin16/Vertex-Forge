@@ -5,6 +5,9 @@
 ### Added
 - Copy and paste objects with Ctrl+C and Ctrl+V, also into another project. Buttons in the Object bar, the Edit menu and right-click.
 
+### Fixed
+- Collision of MLOs is exported with its rooms. Without them, interiors could disappear when drawing a weapon or playing an emote. The limbo room gets a proper size.
+
 ### Changed
 - Ctrl+C no longer starts slow flight downwards. C still flies down, and Ctrl still slows it while flying.
 

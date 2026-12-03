@@ -80,7 +80,6 @@ function splitCollisionMesh(mesh, warnings) {
   const P = toFlat(mesh.positions) || [];
   const I = mesh.indices || [];
   const fm = mesh.faceMaterials || [];
-  const roomId = mesh.roomId ?? 0;
   const flags = mesh.materialFlags || 'NONE';
   const children = [];
   let cur = null;
@@ -99,6 +98,7 @@ function splitCollisionMesh(mesh, warnings) {
     const mname = fm[ti] ?? mesh.material ?? 'DEFAULT';
     let type = collisionMaterialIndex(mname);
     if (type === null) { unknown.add(String(mname)); type = 0; }
+    const roomId = mesh.faceRooms?.[ti] ?? mesh.roomId ?? 0;
     const mk = `${type}|${roomId}|${flags}`;
     let need = 0;
     for (const v of [a, b, c]) if (!cur.remap.has(v)) need++;
@@ -213,7 +213,7 @@ export function writeBoundsComposite(w, meshes, opts = {}, tag = 'Bounds') {
  * @param {Object} p
  * @param {string} p.name   (informational; the ybn file name is what GTA uses)
  * @param {Array} p.meshes  [{ name?, positions: flat GTA coords or [[x,y,z]], indices: flat, faceMaterials: string[] per triangle,
- *                            material?: default name, roomId?: number, materialFlags?: 'NONE' | 'FLAG_..., FLAG_...' }]
+ *                            material?: default name, roomId?: number, faceRooms?: number[] per triangle, materialFlags?: 'NONE' | 'FLAG_..., FLAG_...' }]
  * @param {string} [p.compositeFlags1] [p.compositeFlags2]
  * @returns {{ xml:string, bbox, childCount:number, triCount:number, warnings:string[] }}
  */
