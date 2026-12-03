@@ -129,7 +129,7 @@ export function registerFivemCommands(app) {
   R({
     name: 'fivem_create_room',
     description: 'Create an MLO room box from GTA min/max, or fit_to objects (bbox of their world geometry, + padding). assign (default true) sets the fitted objects\' room.',
-    params: { name: 'string', min: '[x,y,z]? GTA', max: '[x,y,z]? GTA', fit_to: 'string[]?', padding: 'number? (m, default 0)', assign: 'bool?' },
+    params: { name: 'string', min: '[x,y,z]? GTA', max: '[x,y,z]? GTA', fit_to: 'string[]?', padding: 'number? (m, default 0)', assign: 'bool?', select: 'bool? (default true; false keeps the selection and Edit mode)' },
     run: (a, p) => {
       if (!p.name) throw new Error('name required');
       let mn, mx;
@@ -147,7 +147,7 @@ export function registerFivemCommands(app) {
       if (o.name !== p.name) a.sm.rename(o, p.name);
       if (fit.length && p.assign !== false) for (const f of fit) if (!['room', 'portal'].includes(fivemType(f))) setFivem(f, { room: o.name, type: getFivem(f)?.type || 'drawable' });
       refreshStyles(a);
-      a.sm.select([o]);
+      if (p.select !== false) a.sm.select([o]);
       a.commit('Create room');
       return { ...gtaInfo(a, o), bbox_min: rv(lo), bbox_max: rv(hi), assigned: fit.length && p.assign !== false ? fit.map((f) => f.name) : [] };
     },

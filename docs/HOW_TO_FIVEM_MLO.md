@@ -102,6 +102,7 @@ Each room is a box that encloses part of the interior.
 
 1. Select the geometry of one room (walls, floor, ceiling, furniture).
 2. Click **Room from selection** (FiveM Tools) and give it a name, e.g. `lobby`. The box fits around the selection, and those objects are assigned to the room.
+   - **From corners:** in Edit mode, select two opposite corners of the room (e.g. a floor corner and the ceiling corner diagonally across), then click the same button. Handy when one shell mesh covers several rooms. If both corners are on the floor, you're asked for the height.
 3. Repeat for every room. The rooms of a 3-floor building might be `lobby`, `office_1`, `stairs`, `basement`…
 4. **FiveM → Assign Objects to Rooms** assigns anything new to the room whose box contains it.
 

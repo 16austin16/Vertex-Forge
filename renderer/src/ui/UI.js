@@ -339,6 +339,7 @@ export class UI {
           { label: 'Recalculate Normals', sc: 'Shift+N', action: () => e.recalcNormals() },
           { separator: true });
       }
+      if (nV >= 2 && a.settings.get('fivemMode')) items.push({ label: 'Create Room From Vertices…', action: () => import('../fivem/panel.js').then((m) => m.createRoomDialog(a, [])) });
       if (nV >= 2) {
         items.push(
           ...(nF ? [] : [{ label: 'Extrude Edge (make face)', sc: 'E', action: () => e.extrude() }]),

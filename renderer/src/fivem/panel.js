@@ -183,7 +183,7 @@ function toolsSection(app, sel) {
   const s = section('Tools');
   const needSel = (fn) => () => (names.length ? fn() : app.toast('Select objects first', 'warn'));
   s.append(btns(
-    tipped("Creates an MLO room whose box fits around the selected objects (with optional padding) and assigns those objects to it. Every interior needs at least one room.", btn('Room from selection', needSel(() => createRoomDialog(app, names)))),
+    tipped("Creates an MLO room. In Edit mode: select two opposite corners (e.g. a floor corner and the ceiling corner diagonally across) and the room fills the space between them. In Object mode: the box fits around the selected objects and they are assigned to it. Every interior needs at least one room.", btn('Room from selection', needSel(() => createRoomDialog(app, names)))),
     tipped("Makes a collision (.ybn) copy of the selected objects, joined into one mesh so door and window holes stay open. Set its material (CONCRETE, METAL\u2026) afterwards, per object or per face.", btn('Collision from selection', needSel(() => run(app, 'fivem_make_collision', { objects: names }, (r) => `Collision: ${r.map((x) => x.name).join(', ')}`)))),
     tipped("Turns the selected 4-corner face/object into a portal between two rooms (or a room and the outside). The winding is checked and fixed so the portal faces the right way.", btn('Portal from quad', needSel(() => portalFromQuadDialog(app, app.sm.active)))),
     tipped("Places a prop marker (e.g. prop_chair_01a) with archetype name, heading and flags. Can snap to the ground. Static furniture uses flags 1572896, doors must be 0.", btn('Place entity…', () => placeEntityDialog(app))),
@@ -246,7 +246,29 @@ function form(fields) {
 }
 const okCancel = [{ label: 'Cancel', value: false }, { label: 'OK', value: true, primary: true }];
 
+/** Edit mode: a room whose corners are the selected vertices (two opposite corners are enough). */
+async function roomFromVertsDialog(app) {
+  const ed = app.edit, o = ed.obj;
+  o.updateMatrixWorld();
+  const pts = [...ed.selectedVertSet()].map((v) => toGta(o.localToWorld(new app.THREE.Vector3().fromArray(ed.mesh.positions[v]))));
+  const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
+  const size = hi.map((v, k) => v - lo[k]);
+  if (size[0] < 0.05 || size[1] < 0.05) { app.toast('Those vertices are in line. Pick two that are diagonally opposite: across the room from each other, ideally one at the floor and one at the ceiling.', 'warn', 7000); return; }
+  const flat = size[2] < 0.05; // both on the floor (or both on the ceiling)
+  const fields = [['name', 'Room name', 'room_' + (rooms(app).length + 1)], ['padding', 'Padding (m)', 0, 'number']];
+  if (flat) fields.push(['height', 'Height (m)', 3, 'number']);
+  const { body, vals } = form(fields);
+  body.append(hint(`${size[0].toFixed(2)} × ${size[1].toFixed(2)} m${flat ? '. The vertices are level, so enter the height (measured up from them).' : ` × ${size[2].toFixed(2)} m high.`} The box follows the GTA axes. You stay in Edit mode, so you can pick the next room's corners straight away.`));
+  if (!(await app.ui.dialog({ title: 'Create room from vertices', body, buttons: okCancel }))) return;
+  if (flat) { if (!(vals.height > 0)) { app.toast('Enter a height above 0', 'warn'); return; } hi[2] = lo[2] + vals.height; }
+  const name = String(vals.name || '').trim();
+  if (!name) { app.toast('Enter a room name', 'warn'); return; }
+  await run(app, 'fivem_create_room', { name, min: lo, max: hi, padding: +vals.padding || 0, select: false }, (r) => `Room ${r.name} created (${r.bbox_max.map((v, k) => (v - r.bbox_min[k]).toFixed(2)).join(' × ')} m)`);
+}
+
+/** Vertices selected in Edit mode → their box; otherwise the selected objects. */
 export async function createRoomDialog(app, names) {
+  if (app.mode === 'edit' && app.edit?.obj && app.edit.selectedVertSet().size > 1) return roomFromVertsDialog(app);
   const { body, vals } = form([['name', 'Room name', 'room_' + (rooms(app).length + 1)], ['padding', 'Padding (m)', 0, 'number']]);
   body.append(hint(`Box fitted to: ${names.join(', ')}`));
   if (!(await app.ui.dialog({ title: 'Create room', body, buttons: okCancel }))) return;
