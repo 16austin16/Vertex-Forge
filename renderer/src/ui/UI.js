@@ -504,10 +504,29 @@ export class UI {
           if (d.collection) { sm.setCollectionParent(d.collection, collId); a.commit('Move collection'); }
           else {
             const objs = d.objects.map((id) => sm.getById(id)).filter(Boolean);
-            sm.moveToCollection(objs, collId);
+            const along = a.links.withFollowers(objs), all = [...objs, ...along];
+            // out to Scene: they stop following what stays behind
+            if (!collId) for (const o of objs) if (a.links.owner(o) && !all.includes(a.links.owner(o))) delete o.userData.vf.props.link;
+            sm.moveToCollection(all, collId);
             a.commit(`Move to ${collId ? sm.getCollection(collId).name : 'Scene'}`);
           }
         } catch (err) { a.toast(err.message, 'warn'); }
+      });
+    };
+
+    // dropping objects on an object links them to it
+    const linkTarget = (node, owner) => {
+      node.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes(DRAG)) { e.preventDefault(); node.classList.add('drop'); } });
+      node.addEventListener('dragleave', () => node.classList.remove('drop'));
+      node.addEventListener('drop', (e) => {
+        node.classList.remove('drop');
+        const raw = e.dataTransfer.getData(DRAG);
+        if (!raw) return;
+        e.preventDefault(); e.stopPropagation();
+        const d = JSON.parse(raw);
+        if (!d.objects) { a.toast('Drop objects here to link them. Collections go on a collection or on Scene.', 'warn'); return; }
+        const objs = d.objects.map((id) => sm.getById(id)).filter((o) => o && o !== owner);
+        if (objs.length) a.links.linkTo(objs, owner, { collect: true });
       });
     };
 
@@ -554,6 +573,7 @@ export class UI {
         const ids = (sm.selection.includes(o) ? sm.selection : [o]).map((x) => x.userData.vf.id);
         startDrag(e, { objects: ids });
       });
+      linkTarget(r, o);
       r.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         if (!sm.selection.includes(o)) sm.select([o]);
@@ -614,7 +634,7 @@ export class UI {
     };
 
     // Scene root row (drop here = move out of any collection)
-    const root = el('div', { class: 'ol-row ol-root' }, el('span', { class: 'ico' }, '◈'), el('span', { class: 'nm' }, 'Scene'), el('span', { class: 'ol-count' }, String(sm.objects.length)));
+    const root = el('div', { class: 'ol-row ol-root' }, el('span', { class: 'ico' }, '◈'), el('span', { class: 'nm', 'data-tip': 'Drop objects here to unlink them and take them out of their collection.' }, 'Scene'), el('span', { class: 'ol-count' }, String(sm.objects.length)));
     root.addEventListener('click', () => { if (a.mode === 'edit') a.setMode('object'); sm.deselectAll(); });
     dropTarget(root, null);
     list.append(root);

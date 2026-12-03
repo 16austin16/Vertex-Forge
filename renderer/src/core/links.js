@@ -32,6 +32,11 @@ export class Links {
     return (n ? [0, n >> 1, n - 1] : []).flatMap((i) => new THREE.Vector3().fromArray(P[i]).applyMatrix4(owner.matrixWorld).toArray());
   }
 
+  /** What this object follows, and what that follows… */
+  chain(o) { const out = []; for (let p = this.owner(o); p && !out.includes(p); p = this.owner(p)) out.push(p); return out; }
+  /** Followers listed under these objects (same collection). */
+  withFollowers(objs) { return this.allFollowers(objs).filter((f) => f.userData.vf.collection === this.owner(f)?.userData.vf.collection); }
+
   /** Does not commit. False when it would go round in a circle. */
   link(o, owner) {
     for (let p = owner, i = 0; p && i < 1000; p = this.owner(p), i++) if (p === o) return false;
@@ -42,9 +47,19 @@ export class Links {
   linkSelected() {
     const a = this.app, owner = a.sm.active, objs = a.sm.selection.filter((o) => o !== owner);
     if (!owner || !objs.length) { a.toast('Select the objects, then the one they should follow last', 'warn'); return; }
+    this.linkTo(objs, owner);
+  }
+
+  /** collect: also put them in the owner's collection, so they are listed under it. */
+  linkTo(objs, owner, { collect = false } = {}) {
+    const a = this.app;
     this.sync();
+    if (collect) {
+      const coll = owner.userData.vf.collection || null, go = objs.filter((o) => ![owner, ...this.chain(owner)].includes(o));
+      a.sm.moveToCollection([...go, ...this.withFollowers(go)], coll);
+    }
     const bad = objs.filter((o) => !this.link(o, owner));
-    a.commit('Link');
+    if (bad.length < objs.length) a.commit('Link');
     a.sm.emit('selection', a.sm.selection);
     a.events.emit('scene');
     if (bad.length) a.toast(`${owner.name} already follows ${bad.map((o) => o.name).join(', ')}: unlink it first`, 'warn', 6000);
