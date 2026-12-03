@@ -87,9 +87,14 @@ export class Snapper {
     return !any;
   }
 
-  _hits(raycaster) {
+  /** solid (distance of the target): pass through surfaces drawn see-through (collision, portals, glass): what is just behind them can be snapped to. */
+  _hits(raycaster, solid = 0) {
     const d = this.drag;
     for (const h of raycaster.intersectObjects(d.objects, false)) {
+      if (solid) { // solid = distance of the target: only surfaces within 1 m of it are passed
+        const m = Array.isArray(h.object.material) ? h.object.material[h.face?.materialIndex || 0] : h.object.material;
+        if (m?.transparent && m.opacity < 0.95 && h.distance >= solid - 1) continue;
+      }
       if (h.object === d.editObj && d.movingVerts) {
         const fi = h.object.geometry.userData.triFace[h.faceIndex];
         if (h.object.userData.vf.editMesh.faces[fi]?.some((v) => d.movingVerts.has(v))) continue;
@@ -102,7 +107,7 @@ export class Snapper {
   _visible(p) {
     const vp = this.app.viewport, dir = p.clone().sub(vp.camera.position), L = dir.length();
     vp.raycaster.set(vp.camera.position, dir.divideScalar(L || 1));
-    const h = this._hits(vp.raycaster);
+    const h = this._hits(vp.raycaster, L);
     return !h || h.distance >= L - Math.max(2e-3, L * 2e-3);
   }
 
