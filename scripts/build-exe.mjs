@@ -24,6 +24,6 @@ const [dir] = await packager({
   icon: path.join(root, 'assets', 'icon.ico'),
   win32metadata: { ProductName: 'Vertex Forge', FileDescription: 'Vertex Forge', CompanyName: 'Vertex Forge' },
   // not needed at run time
-  ignore: [/^\/dist($|\/)/, /^\/external($|\/)/, /^\/\.git($|\/)/, /^\/\.github($|\/)/, /^\/\.claude($|\/)/, /^\/scripts($|\/)/, /^\/tools\/gta-textures\/(src|test|obj)($|\/)/, /\.log$/],
+  ignore: [/^\/dist($|\/)/, /^\/external($|\/)/, /^\/\.git($|\/)/, /^\/\.github($|\/)/, /^\/\.claude($|\/)/, /^\/scripts($|\/)/, /^\/DESIGN_NOTES\.local\.md$/, /^\/tools\/gta-textures\/(src|test|obj)($|\/)/, /\.log$/],
 });
 console.log('built', path.join(dir, 'Vertex Forge.exe'));
