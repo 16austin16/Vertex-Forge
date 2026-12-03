@@ -133,6 +133,7 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
 - **Editing a vanilla prop:** Shift+click it, or right-click → **Import as Editable Mesh**. You get the real model with its textures as a normal object, which is exported as *your own* model. To simply place a vanilla prop, use the plain click instead.
 - **Place entity…** (FiveM Tools): type an archetype name (e.g. `prop_chair_01a`), a position and a heading. It can snap to the ground.
 - **Flags:** static furniture uses **1572896** (the default). **Doors must be 0**, or they won't open. The FiveM tab has buttons for both.
+- **Which room for a door?** A door between two rooms: either of the two rooms (pick one; Assign Objects to Rooms picks one for you). An exit door: the room inside, or leave it empty (limbo). Every doorway still needs its own portal.
 - Turn a prop with the rotate gizmo (`R`), or set **Heading** in the FiveM tab. Rotations are converted for you, and this was confirmed in game.
 - Add the vanilla `.ytyp` each prop comes from to **ityp deps** (step 1), so the game loads it first.
 
