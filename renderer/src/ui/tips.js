@@ -277,7 +277,7 @@ const T = {
   'origin from rooms': 'Sets the MLO origin to the middle of the rooms.',
   'create room from selection': 'Edit mode: makes a room between the selected vertices (two opposite corners are enough). Object mode: makes a room around the selected objects and assigns them to it.',
   'create room from vertices': 'Makes an MLO room that fills the space between the selected vertices. Two opposite corners are enough.',
-  'create portal from quad': 'Turns the selected 4-corner face into a portal between two rooms.',
+  'create portal from selection': 'Makes a portal from the corners, edges or face selected in Edit mode (two opposite corners are enough), or from a 4-corner object.',
   'place entity': 'Places a prop by name, with position, heading and flags.',
   'wall with openings': 'Builds a wall with holes for doors and windows.',
   'make collision from selection': 'Makes a collision copy of the selected objects.',

@@ -124,6 +124,50 @@ export function boxGta(min, max) {
   return { positions, faces };
 }
 
+/** Four points in order around their middle, whatever order they were picked in. */
+function around(pts) {
+  const c = [0, 1, 2].map((k) => pts.reduce((m, p) => m + p[k] / pts.length, 0));
+  let n = [0, 0, 0], best = -1;
+  for (const p of pts) for (const q of pts) { const x = cross(sub(p, c), sub(q, c)), l = Math.hypot(...x); if (l > best) { best = l; n = norm(x); } }
+  const u = norm(sub(pts[0], c)), w = cross(n, u);
+  return pts.map((p) => ({ p, a: Math.atan2(dot(sub(p, c), w), dot(sub(p, c), u)) })).sort((x, y) => x.a - y.a).map((o) => o.p);
+}
+
+/**
+ * Four portal corners from picked points (GTA). 2 points = opposite corners of an upright opening; level points (on a
+ * line or a floor) need height, or flat = a hole in a floor; 4 = those corners; more = the rectangle around them.
+ * @returns {{ corners:number[][], kind:'upright'|'flat' } | { level:true, line:boolean } | { error:string }}
+ */
+export function portalCorners(pts, { height = null, flat = false } = {}) {
+  const MIN = 0.05;
+  if (pts.length < 2) return { error: 'Select at least two corners of the opening' };
+  const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
+  // furthest-apart points across the floor
+  let a = pts[0], b = pts[1], far = -1;
+  for (const p of pts) for (const q of pts) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > far) { far = d; a = p; b = q; } }
+  if (far < MIN) return { error: 'The corners are straight above each other. Pick corners on both sides of the opening.' };
+  const u = [(b[0] - a[0]) / far, (b[1] - a[1]) / far];
+  const off = Math.max(...pts.map((p) => Math.abs((p[0] - a[0]) * -u[1] + (p[1] - a[1]) * u[0]))); // how far from one upright plane
+  const level = hi[2] - lo[2] < MIN;
+  if (level && !flat) {
+    if (!(height > 0)) return { level: true, line: pts.length === 2 ? Math.min(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) < MIN : off < MIN };
+    return { corners: [[a[0], a[1], lo[2]], [b[0], b[1], lo[2]], [b[0], b[1], lo[2] + height], [a[0], a[1], lo[2] + height]], kind: 'upright' };
+  }
+  if (level || off >= Math.max(MIN, (hi[2] - lo[2]))) { // a hole in a floor or ceiling
+    if (pts.length === 4) return { corners: around(pts), kind: 'flat' };
+    const z = (lo[2] + hi[2]) / 2;
+    if (hi[0] - lo[0] < MIN || hi[1] - lo[1] < MIN) return { error: 'Those corners are in a line. Pick diagonally opposite corners.' };
+    return { corners: [[lo[0], lo[1], z], [hi[0], lo[1], z], [hi[0], hi[1], z], [lo[0], hi[1], z]], kind: 'flat' };
+  }
+  if (off > 0.25 && pts.length > 4) return { error: 'Those points are not on one flat surface' };
+  if (pts.length === 4) return { corners: around(pts), kind: 'upright' };
+  if (pts.length === 2) return { corners: [[a[0], a[1], lo[2]], [b[0], b[1], lo[2]], [b[0], b[1], hi[2]], [a[0], a[1], hi[2]]], kind: 'upright' };
+  // more: rectangle in the upright plane through the middle of the points
+  const c = [0, 1].map((k) => pts.reduce((m, p) => m + p[k], 0) / pts.length), s = pts.map((p) => (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1]);
+  const at = (t, z) => [c[0] + u[0] * t, c[1] + u[1] * t, z], s0 = Math.min(...s), s1 = Math.max(...s);
+  return { corners: [at(s0, lo[2]), at(s1, lo[2]), at(s1, hi[2]), at(s0, hi[2])], kind: 'upright' };
+}
+
 /**
  * Check / fix portal winding. The portal normal (CCW corners, right-hand rule) must point from the from-room
  * toward the to-room (for an exit portal: away from the interior).

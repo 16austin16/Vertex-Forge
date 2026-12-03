@@ -116,8 +116,11 @@ Rooms show as translucent blue boxes. **FiveM → Show/Hide Rooms & Portals** hi
 
 A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a room only when you can see it through a portal.
 
-1. Make a quad over the opening, e.g. **Add → Plane**, then rotate and scale it to fill the doorway. It should match the opening, not be bigger.
-2. Select it and use **Portal from quad**. Choose **From room** and **To room**.
+1. In Edit mode on your shell, select the opening: two opposite corners, all four corners, its edges, or a face that fills it. It should match the opening, not be bigger.
+   - Picked only the bottom corners of a doorway? You're asked for the height.
+   - For a stairwell, select the corners of the hole in the floor.
+   - No corners to pick? Place a quad over the opening (**Add → Plane**), fit it, and select that object instead.
+2. Click **Portal from selection** (FiveM Tools), or right-click → **Create Portal From Selection…**. **From room** and **To room** are filled in from the rooms on each side; check them.
    - For a door to the outside, set **To room** to **exterior**. This is an *exit portal*, and every MLO needs at least one.
    - Windows to the outside are exit portals too.
 3. The direction (winding) is checked and fixed automatically. **FiveM → Fix Portal Winding** re-checks all portals.

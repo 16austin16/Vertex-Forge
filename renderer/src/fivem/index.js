@@ -62,7 +62,7 @@ export default {
       ] },
       { separator: true },
       { label: 'Create Room from Selection…', action: needSel(app, () => createRoomDialog(app, sel(app))) },
-      { label: 'Create Portal from Quad…', action: needSel(app, () => portalFromQuadDialog(app, app.sm.active)) },
+      { label: 'Create Portal from Selection…', action: needSel(app, () => portalFromQuadDialog(app, app.sm.active)) },
       { label: 'Fix Portal Winding', action: () => run(app, 'fivem_fix_portals', {}, (r) => `Fixed ${r.fixed.length} portal(s)`) },
       { label: 'Assign Objects to Rooms', action: () => run(app, 'fivem_assign_rooms', {}, (r) => `Assigned ${r.assigned.length}, unassigned ${r.unassigned.length}${r.skipped_shells.length ? `; left in limbo: ${r.skipped_shells.map((x) => x.name + (x.room ? ` (still set to ${x.room})` : '')).join(', ')}` : ''}`) },
       { separator: true },

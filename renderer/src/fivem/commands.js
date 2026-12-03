@@ -156,7 +156,7 @@ export function registerFivemCommands(app) {
   R({
     name: 'fivem_create_portal',
     description: 'Create a portal quad from 4 GTA corners between from_room and to_room (room name, or "exterior"/"" for outside). The winding is checked so the normal points from → to (exit portals: away from the interior) and auto-fixed with a warning.',
-    params: { corners: '[[x,y,z] x4] GTA', from_room: 'string', to_room: 'string? (default exterior)', name: 'string?', flags: 'number?', opacity: 'number?' },
+    params: { corners: '[[x,y,z] x4] GTA', from_room: 'string', to_room: 'string? (default exterior)', name: 'string?', flags: 'number?', opacity: 'number?', select: 'bool? (default true; false keeps the selection and Edit mode)' },
     run: (a, p) => {
       const corners = list(p.corners).map((c, i) => vec3(c, `corners[${i}]`));
       if (corners.length !== 4) throw new Error('corners must be 4 points');
@@ -173,7 +173,7 @@ export function registerFivemCommands(app) {
         fivem: { type: 'portal', portal: { fromRoom: from.name, toRoom: exit ? 'exterior' : to.name, flags: +p.flags || 0, opacity: p.opacity ?? 0 } },
       });
       refreshStyles(a);
-      a.sm.select([o]);
+      if (p.select !== false) a.sm.select([o]);
       a.commit('Create portal');
       const all = portals(a).map((x) => getFivem(x)?.portal || {});
       return { ...portalInfo(a, o), flipped: chk.flipped, warning: chk.warning, exit_portal_count: all.filter((x) => isExteriorRoom(x.toRoom)).length };

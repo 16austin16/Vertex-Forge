@@ -1,8 +1,9 @@
 // FiveM properties panel + dialogs (plain DOM, app stylesheet classes).
+import { portalCorners, polygonNormal } from './geometry.js';
 import { canShowModels } from './realModels.js';
 import { getFivem, setFivem, sceneData, FIVEM_TYPES, SHADER_PRESETS, COLLISION_MATERIALS, ENTITY_FLAGS, LOD_LEVELS, BUDGETS, fivemType, isExteriorRoom } from './model.js';
 import { objectPosGta, objectQuatGta, quatToHeading, toGta } from './coords.js';
-import { rooms, portalInfo, worldBoxGta } from './mlo.js';
+import { rooms, portalInfo, worldBoxGta, roomAt } from './mlo.js';
 import { objectIssues, validate } from './validate.js';
 
 // ───────── tiny DOM helpers ─────────
@@ -185,7 +186,7 @@ function toolsSection(app, sel) {
   s.append(btns(
     tipped("Creates an MLO room. In Edit mode: select two opposite corners (e.g. a floor corner and the ceiling corner diagonally across) and the room fills the space between them. In Object mode: the box fits around the selected objects and they are assigned to it. Every interior needs at least one room.", btn('Room from selection', needSel(() => createRoomDialog(app, names)))),
     tipped("Makes a collision (.ybn) copy of the selected objects, joined into one mesh so door and window holes stay open. Set its material (CONCRETE, METAL\u2026) afterwards, per object or per face.", btn('Collision from selection', needSel(() => run(app, 'fivem_make_collision', { objects: names }, (r) => `Collision: ${r.map((x) => x.name).join(', ')}`)))),
-    tipped("Turns the selected 4-corner face/object into a portal between two rooms (or a room and the outside). The winding is checked and fixed so the portal faces the right way.", btn('Portal from quad', needSel(() => portalFromQuadDialog(app, app.sm.active)))),
+    tipped("Makes a portal between two rooms, or a room and the outside. In Edit mode: select the opening's corners (two opposite ones are enough), its edges, or a face. In Object mode: a 4-corner object. The rooms on each side are filled in and the winding is fixed for you.", btn('Portal from selection', needSel(() => portalFromQuadDialog(app, app.sm.active)))),
     tipped("Places a prop marker (e.g. prop_chair_01a) with archetype name, heading and flags. Can snap to the ground. Static furniture uses flags 1572896, doors must be 0.", btn('Place entity…', () => placeEntityDialog(app))),
     tipped("Builds a solid wall from start/end, height and thickness, with rectangular holes for doors and windows. All quads, no T-junctions, with world-aligned UVs.", btn('Wall with openings…', () => wallDialog(app))),
     tipped("Builds the outside shell of the MLO: copies every face that faces out of the rooms (outer walls, roof) from the selected objects, or all MLO drawables, into one 'exterior' object 2 mm outward. It's exported as a normal map so the building looks solid from the street.", btn('Exterior shell from rooms', () => run(app, 'fivem_make_exterior_shell', { objects: names.length ? names : undefined }, (r) => `Exterior shell "${r.name}": ${r.faces} faces from ${r.sources} object(s)`))),
@@ -275,21 +276,53 @@ export async function createRoomDialog(app, names) {
   await run(app, 'fivem_create_room', { name: vals.name, fit_to: names, padding: +vals.padding || 0 }, (r) => `Room ${r.name} created`);
 }
 
+/** Rooms on each side of an opening: [from, to] ('exterior' when one side is outside every room). */
+function roomsBeside(app, corners) {
+  const c = [0, 1, 2].map((k) => corners.reduce((m, p) => m + p[k], 0) / corners.length);
+  const n = polygonNormal(corners);
+  const side = (s) => { for (const d of [0.15, 0.4, 0.8]) { const r = roomAt(app, c.map((v, k) => v + n[k] * d * s), 0); if (r) return r; } return null; };
+  let f = side(-1), t = side(1);
+  if (f && f === t) t = null; // inside one room
+  if (!f) { f = t; t = null; }
+  return [f, t || 'exterior'];
+}
+
+/**
+ * Portal from the selection. Edit mode: the selected vertices / edges / face (two opposite corners are enough).
+ * Object mode: a 4-corner object.
+ */
 export async function portalFromQuadDialog(app, o) {
   if (!o) return;
   const em = o.userData.vf.editMesh;
+  const editing = app.mode === 'edit' && app.edit?.obj === o;
   let idx = null;
-  if (app.mode === 'edit' && app.edit?.obj === o && app.edit.selFaces?.size === 1) idx = em.faces[[...app.edit.selFaces][0]];
+  if (editing) idx = app.edit.selectMode === 'face' && app.edit.selFaces.size === 1 ? em.faces[[...app.edit.selFaces][0]] : [...app.edit.selectedVertSet()];
   else if (em.positions.length === 4) idx = em.faces[0] || [0, 1, 2, 3];
-  if (!idx || idx.length !== 4) { app.toast('Select a 4-vertex quad object (or one quad face in Edit Mode)', 'warn'); return; }
-  o.updateMatrixWorld();
-  const V = new app.THREE.Vector3();
-  const corners = idx.map((i) => toGta(V.fromArray(em.positions[i]).applyMatrix4(o.matrixWorld)));
+  if (!idx || idx.length < 2) { app.toast(editing ? 'Select the corners of the opening: two opposite ones, all four, or its edges or face' : 'Select a 4-corner object, or in Edit mode select the corners of the opening', 'warn', 6000); return; }
   const rn = rooms(app).map((r) => r.name);
   if (!rn.length) { app.toast('Create rooms first', 'warn'); return; }
-  const { body, vals } = form([['from', 'From room', rn[0], 'select', rn], ['to', 'To room', 'exterior', 'select', ['exterior', ...rn]], ['del', 'Delete source quad', em.positions.length === 4 && getFivem(o)?.type !== 'portal', 'check']]);
+  o.updateMatrixWorld();
+  const V = new app.THREE.Vector3();
+  const pts = idx.map((i) => toGta(V.fromArray(em.positions[i]).applyMatrix4(o.matrixWorld)));
+  let got = portalCorners(pts);
+  if (got.error) { app.toast(got.error, 'warn', 6000); return; }
+  const level = !!got.level;
+  if (level) got = portalCorners(pts, got.line ? { height: 2.1 } : { flat: true });
+  if (got.error) { app.toast(got.error, 'warn', 6000); return; }
+  const [f0, t0] = roomsBeside(app, got.corners);
+  const fields = [];
+  if (level) fields.push(['kind', 'Opening', got.kind === 'flat' ? 'flat' : 'upright', 'select', ['upright', 'flat']], ['height', 'Height (m)', 2.1, 'number']);
+  fields.push(['from', 'From room', f0 || rn[0], 'select', rn], ['to', 'To room', t0, 'select', ['exterior', ...rn]]);
+  if (!editing) fields.push(['del', 'Delete source quad', getFivem(o)?.type !== 'portal', 'check']);
+  const { body, vals } = form(fields);
+  const len = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  body.append(hint(level ? 'The corners are level: "upright" makes a doorway of that height above them, "flat" a hole in the floor (a stairwell).' : `${len(got.corners[0], got.corners[1]).toFixed(2)} × ${len(got.corners[1], got.corners[2]).toFixed(2)} m, ${got.kind === 'flat' ? 'flat' : 'upright'}.`),
+    hint(f0 ? 'Rooms filled in from what is on each side. Use exterior for doors and windows to the outside.' : 'No room was found beside this opening, so check both rooms.'));
   if (!(await app.ui.dialog({ title: 'Create portal', body, buttons: okCancel }))) return;
-  const r = await run(app, 'fivem_create_portal', { corners, from_room: vals.from, to_room: vals.to }, (x) => `Portal ${x.name} created (${x.exit_portal_count} exit portals)`);
+  if (level) got = portalCorners(pts, vals.kind === 'flat' ? { flat: true } : { height: +vals.height });
+  if (got.error || got.level) { app.toast(got.error || 'Enter a height above 0', 'warn', 6000); return; }
+  if (vals.from === vals.to) { app.toast('From room and To room are the same', 'warn'); return; }
+  const r = await run(app, 'fivem_create_portal', { corners: got.corners, from_room: vals.from, to_room: vals.to, select: !editing }, (x) => `Portal ${x.name} created (${x.exit_portal_count} exit portals)`);
   if (r && vals.del) { app.sm.remove(o); app.commit('Remove portal source'); }
 }
 
