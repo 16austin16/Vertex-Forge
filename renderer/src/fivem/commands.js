@@ -9,6 +9,7 @@ import {
 } from './model.js';
 import { toGta, toApp, quatToApp, headingToQuat, objectPosGta, objectQuatGta, wxyzToThree } from './coords.js';
 import { buildWallWithOpenings, gtaMeshToApp, boxGta, checkPortalWinding, entityProxyMesh } from './geometry.js';
+import { registerInteriorProxyCommands } from './interiorProxies.js';
 import { isShell, listMlo, worldBoxGta, roomByName, roomAt, portalInfo, entityInfo, portals, rv } from './mlo.js';
 import { validate, fixName } from './validate.js';
 import { applyStyle, refreshStyles } from './style.js';
@@ -525,6 +526,8 @@ export function registerFivemCommands(app) {
       portal_winding: 'Portal normal (CCW corners, right-hand rule) points from from_room toward to_room; exit portals point away from the interior.',
     }),
   });
+
+  registerInteriorProxyCommands(app, R);
 
   R({
     name: 'fivem_export_resource',

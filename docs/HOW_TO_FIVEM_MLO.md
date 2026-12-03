@@ -216,7 +216,12 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 1. Copy the folder into your server's `resources/` directory.
 2. Add `ensure bpd_mlo` to `server.cfg`.
 3. Restart the server, or run `refresh` then `ensure bpd_mlo` in the server console.
-4. In game, teleport to the origin and walk in.
+4. Add the interior to your server's `interiorproxies.meta`: **FiveM → Interior Proxies…**, open the file, **Add this MLO**, **Save**.
+   - Use one file for the whole server. If it has none, use **New…** in a resource folder.
+   - Keep the **Start from** value it already has.
+   - If it says the manifest doesn't load the file, click **Fix it**.
+   - Restart the server, and have players fully close and reopen FiveM.
+5. In game, teleport to the origin and walk in.
 
 ---
 
@@ -227,6 +232,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 | Game crashes when the area loads | An interior `.ytyp` is requested in `fxmanifest.lua` | Re-export. Vertex Forge never requests the interior ytyp; don't add it by hand. |
 | Walls missing or black from outside | No exterior shell | Step 7. |
 | A room disappears when you look at it | Missing portal, or portal winding wrong | Add the portal; **Fix Portal Winding**. |
+| Interior or players flicker or vanish inside an MLO | It may be missing from `interiorproxies.meta` | **FiveM → Interior Proxies…** → **Add this MLO**. If it stays, check its portals. |
 | You can see through the floor at the edges | Gaps between floor and walls | Overlap the slabs; run **Check mesh** for open edges. |
 | Flickering stripes on trims, decals or frames | Z-fighting (coplanar faces) | **Nudge z-fighting**, or keep decals 1–2 cm off the wall. |
 | Fall through the floor | No collision, or collision missing parts | Step 6. |

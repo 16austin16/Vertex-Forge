@@ -212,6 +212,7 @@ function sceneSection(app) {
   s.append(tippedRow("Archetype name of the interior (MLO) in the .ytyp. Convention: <prefix>_milo_.", 'MLO name', input(d.mloName, (v) => set({ mlo_name: v.trim() }))));
   s.append(tippedRow("Name of the .ymap that places the interior in the world. Convention: same as the MLO name.", 'Ymap name', input(d.ymapName, (v) => set({ ymap_name: v.trim() }))));
   s.append(tippedRow("World position (GTA X, Y, Z) of the MLO origin. All interior geometry and collision is exported relative to this point, and the ymap places the MLO here.", 'Origin (GTA)', vecInput(d.originGta, (v) => set({ origin: v }))));
+  s.append(btns(tipped("Edits your server's interiorproxies.meta: the list of added interiors. Add this MLO to it so the game numbers it the same for everyone.", btn('Interior proxies…', () => import('./interiorProxies.js').then((m) => m.interiorProxiesDialog(app))))));
   s.append(btns(tipped("Sets the MLO origin to the centre-bottom of all rooms. Use this once the rooms are built, before exporting.", btn('Origin from rooms', () => set({ origin_from: 'rooms' })))));
   const qh = Array.isArray(d.mloRotation) ? quatToHeadingLocal(d.mloRotation) : 0;
   s.append(tippedRow('Heading (°)', 'Rotation of the whole interior in the world (MLO instance heading, degrees about Z). The interior is exported as modelled and turned by this amount in game; entities and collision rotate with it.', input(+qh.toFixed(2), (v) => set({ heading: +v || 0 }), 'number', { step: 15 })));

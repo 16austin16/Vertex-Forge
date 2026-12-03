@@ -3,6 +3,7 @@
 import { PortalArrows } from './portalArrows.js';
 import { getFivem, HELPER_TYPES, COLLISION_MATERIALS, sceneData, resetSceneData, fivemType } from './model.js';
 import { registerFivemCommands } from './commands.js';
+import { interiorProxiesDialog } from './interiorProxies.js';
 import { styleAll, refreshStyles } from './style.js';
 import {
   renderPanel, badgeFor, run, createRoomDialog, portalFromQuadDialog, placeEntityDialog, wallDialog, lodDialog,
@@ -95,6 +96,7 @@ export default {
       { label: 'Fix Names (lowercase + prefix)', action: () => run(app, 'fivem_fix_names', {}, (r) => `Renamed ${r.renamed.length}`) },
       { label: 'Validate…', action: () => validateDialog(app) },
       { label: 'Scene Settings…', action: () => sceneDialog(app) },
+      { label: 'Interior Proxies…', action: () => interiorProxiesDialog(app) },
       { label: 'Export FiveM Resource…', action: () => exportDialog(app) },
     ];
   },

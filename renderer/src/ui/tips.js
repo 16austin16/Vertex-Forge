@@ -297,6 +297,7 @@ const T = {
   'fix names': 'Makes names lowercase and adds the resource prefix.',
   'validate': 'Checks the MLO for mistakes before exporting.',
   'scene settings': 'Resource prefix, MLO name and world position.',
+  'interior proxies': "Edits your server's interiorproxies.meta, the list of interiors it adds.",
   'export fivem resource': 'Builds the whole resource: models, collision, MLO, map placement and manifest.',
   'ok': 'Confirm.', 'cancel': 'Close without doing anything.', 'close': 'Close this window.',
 
