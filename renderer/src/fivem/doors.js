@@ -17,8 +17,12 @@ export const DOOR_KINDS = {
   rollup: { special: 10, label: 'Roll-up (slides up)' },
   garage: { special: 5, label: 'Garage (tilts up)' },
 };
-export const DOOR_ARCHETYPE_FLAGS = 67239936; // Dynamic + door physics, as the user's door that works in game (604110848 also sets Use Ambient Scale)
-export const DOOR_MATERIALS = ['WOOD_SOLID_MEDIUM', 'WOOD_SOLID_LARGE', 'METAL_SOLID_MEDIUM', 'METAL_GARAGE_DOOR', 'GLASS_SHOOT_THROUGH', 'PLASTIC_HOLLOW', 'CONCRETE'];
+// Dynamic + door physics + Use Ambient Scale, as most of the game's doors. (The collision fix was the physics dictionary;
+// 67239936, without Use Ambient Scale, left the door lit at full brightness.)
+export const DOOR_ARCHETYPE_FLAGS = 604110848;
+/** Vertex colour 0 of a door, about what the game's doors have (light from the sky and from lamps, both sides). */
+export const DOOR_COLOUR0 = [210, 210, 0, 255];
+export const DOOR_MATERIALS = ['WOOD_SOLID_MEDIUM', 'WOOD_SOLID_LARGE', 'WOOD_SOLID_POLISHED', 'METAL_SOLID_MEDIUM', 'METAL_SOLID_LARGE', 'METAL_GARAGE_DOOR', 'GLASS_SHOOT_THROUGH', 'PLASTIC_HOLLOW', 'CONCRETE'];
 
 export const doorOf = (o) => {
   const d = getFivem(o)?.door;

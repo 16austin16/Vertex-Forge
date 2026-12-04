@@ -39,7 +39,7 @@ import { toGta, quatToGta } from './coords.js';
 import { sanitizeName, aabb } from './xml/xmlUtil.js';
 import { buildYdr, INTERIOR_COLOUR0, EXTERIOR_COLOUR0, SHADER_DEFS, SHADER_NAMES } from './xml/ydr.js';
 import { buildYbn, writeDoorBound } from './xml/ybn.js';
-import { doorOf, doorFrame, DOOR_KINDS, DOOR_ARCHETYPE_FLAGS } from './doors.js';
+import { doorOf, doorFrame, DOOR_KINDS, DOOR_ARCHETYPE_FLAGS, DOOR_COLOUR0 } from './doors.js';
 import { buildYtyp } from './xml/ytyp.js';
 import { buildYmap } from './xml/ymap.js';
 import { buildFxmanifest } from './xml/fxmanifest.js';
@@ -312,7 +312,7 @@ export async function collectFiveMResource(app, opts = {}) {
     const room = isMlo ? roomOf(f.room, null) : 0;
     // inside an MLO everything gets the interior ambient (0,140,0) unless it is explicitly placed in limbo/exterior
     const explicitlyOutside = (f.room && isExterior(f.room)) || typeOf(ob) === 'exterior';
-    const defaultColour0 = isMlo && (room > 0 || !explicitlyOutside) ? o.interiorColour0 : o.exteriorColour0;
+    const defaultColour0 = doorOf(ob) ? DOOR_COLOUR0 : isMlo && (room > 0 || !explicitlyOutside) ? o.interiorColour0 : o.exteriorColour0;
     const em = buildExportMesh(ob, { ...meshOpts, defaultColour0 });
     const mats = Array.isArray(em.mats) && em.mats.length ? em.mats : [em.mat || {}];
     const groups = Array.isArray(em.groups) && em.groups.length ? em.groups : [{ mat: 0, start: 0, count: em.indices.length }];
