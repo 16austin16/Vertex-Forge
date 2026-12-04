@@ -4,6 +4,8 @@
 
 ### Added
 - Copy and paste objects with Ctrl+C and Ctrl+V, also into another project. Buttons in the Object bar, the Edit menu and right-click.
+- Modifiers: effects that change the shape of an object but stay editable. Mirror, Array, Circular array, Bevel, Solidify, Subdivision, Lathe / Screw, Boolean, Wireframe, Twist / Bend / Taper, Round off, Smooth, Noise, Weld and Triangulate. New Modifiers tab: switch them on and off, reorder, copy to other objects, or apply them to the mesh. Exports use the result.
+- Outliner: Ctrl+Shift+click selects everything between the last clicked object and the clicked one.
 
 ### Fixed
 - Collision of MLOs is exported with its rooms. Without them, interiors could disappear when drawing a weapon or playing an emote. The limbo room gets a proper size.

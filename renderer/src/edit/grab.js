@@ -1,5 +1,6 @@
 // Blender-style grab: things follow the mouse until you click.
 // X / Y / Z lock an axis (Shift+ = the other two), typing a number sets the distance, Ctrl flips snapping.
+import { finalMesh } from '../core/modifiers.js';
 import * as THREE from 'three';
 
 const AX = { X: new THREE.Vector3(1, 0, 0), Y: new THREE.Vector3(0, 1, 0), Z: new THREE.Vector3(0, 0, 1) };
@@ -112,7 +113,7 @@ export function grabObjects(app) {
   const objs = app.sm.selection.filter((x) => !x.userData.vf.locked);
   if (!objs.length) { app.toast(app.sm.selection.length ? 'The selection is locked' : 'Select something to move', 'warn'); return; }
   const start = objs.map((x) => { x.updateMatrixWorld(); return x.position.clone(); });
-  const src = objs.flatMap((x) => x.userData.vf.editMesh.positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(x.matrixWorld)));
+  const src = objs.flatMap((x) => finalMesh(x).positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(x.matrixWorld)));
   if (!src.length) src.push(objs[0].position.clone());
   const along = app.links?.allFollowers(objs) || []; // linked objects move too
   const put = (d) => { objs.forEach((x, i) => { x.position.copy(start[i]).add(d); x.updateMatrixWorld(); }); app.events.emit('transform'); };

@@ -1,5 +1,6 @@
 // Core commands — structured operations available to menus, MCP and scripts.
 // Coordinates are the app's native space: Y-up, metres. Rotations in degrees (XYZ Euler).
+import { finalMesh } from '../core/modifiers.js';
 import { booleanObjects } from '../core/boolean.js';
 import { remapFaceData } from '../edit/EditMode.js';
 import * as THREE from 'three';
@@ -19,7 +20,7 @@ export function objInfo(o, detail = false) {
     position: o.position.toArray().map(r6), rotation: [o.rotation.x, o.rotation.y, o.rotation.z].map((x) => r6(deg(x))),
     quaternion_wxyz: [q.w, q.x, q.y, q.z].map(r6), scale: o.scale.toArray().map(r6),
     bounds: { min: bb.min.toArray().map(r6), max: bb.max.toArray().map(r6) },
-    verts: vf.editMesh.vertexCount, faces: vf.editMesh.faceCount, tris: vf.editMesh.triangleCount(),
+    verts: vf.editMesh.vertexCount, faces: vf.editMesh.faceCount, tris: finalMesh(o).triangleCount(), ...(vf.props.modifiers ? { modifiers: vf.props.modifiers.map((m) => m.type) } : {}),
   };
   if (detail) { info.material = { ...vf.mat, map: vf.mat.map ? '[texture]' : null }; info.props = vf.props; info.smooth = vf.editMesh.smooth; }
   return info;

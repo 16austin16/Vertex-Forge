@@ -1,5 +1,6 @@
 // FiveM commands. Every position / rotation parameter and result is in GTA space (Z-up, metres,
 // quaternions [w,x,y,z]). Registered with extension:'fivem' so the registry refuses them while FiveM mode is off.
+import { finalMesh } from '../core/modifiers.js';
 import { showRealModels, canShowModels } from './realModels.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
@@ -34,7 +35,7 @@ export function gtaInfo(app, o) {
   return {
     id: o.userData.vf.id, name: o.name, visible: o.visible, fivem: getFivem(o),
     position: rv(objectPosGta(o)), quaternion_wxyz: rv(objectQuatGta(o)),
-    bbox_min: rv(b.min), bbox_max: rv(b.max), tris: o.userData.vf.editMesh.triangleCount(),
+    bbox_min: rv(b.min), bbox_max: rv(b.max), tris: finalMesh(o).triangleCount(),
   };
 }
 
@@ -294,7 +295,7 @@ export function registerFivemCommands(app) {
       const made = [];
       for (const g of groups) {
         const em = new EditMesh();
-        for (const o of g) { o.updateMatrixWorld(); em.append(o.userData.vf.editMesh, o.matrixWorld); }
+        for (const o of g) { o.updateMatrixWorld(); em.append(finalMesh(o), o.matrixWorld); }
         em.uvs = em.faces.map(() => null);
         em.mergeByDistance(p.weld ?? 0.001);
         const centre = em.boundingBox().getCenter(new THREE.Vector3());
@@ -332,7 +333,7 @@ export function registerFivemCommands(app) {
       let faces = 0, used = 0;
       for (const o of src) {
         o.updateMatrixWorld();
-        const em = o.userData.vf.editMesh;
+        const em = finalMesh(o);
         const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
         const pick = new Set();
         em.faces.forEach((_, fi) => {
@@ -408,7 +409,7 @@ export function registerFivemCommands(app) {
       const out = [];
       for (let i = 0; i < ratios.length; i++) {
         const level = names[i];
-        const { editMesh, trisBefore, trisAfter } = await simplifyEditMesh(o.userData.vf.editMesh, ratios[i]);
+        const { editMesh, trisBefore, trisAfter } = await simplifyEditMesh(finalMesh(o), ratios[i]);
         const dist = Array.isArray(p.lod_dist) ? p.lod_dist[i] : (p.lod_dist != null && ratios.length === 1 ? p.lod_dist : LOD_DEFAULT_DIST[level]);
         const lod = a.sm.addMesh(editMesh, {
           name: `${o.name}_${level.toLowerCase()}`, mats: structuredClone(o.userData.vf.mats),

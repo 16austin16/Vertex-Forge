@@ -4,6 +4,7 @@
 //   <id>.vfasset      full data: { format, version, name, category, objects:[serialized objects] }
 //   <id>.meta.json    small index entry: { id, name, category, tags, tris, verts, objects, created, updated, thumbnail }
 // Listing reads only the .meta.json files, so big libraries stay quick.
+import { finalMesh } from '../core/modifiers.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
 import { Events } from '../core/Events.js';
@@ -67,7 +68,7 @@ export class AssetLibrary extends Events {
     const anchor = box.getCenter(new THREE.Vector3()); anchor.y = box.min.y;
     const data = objects.map((o) => {
       const j = a.sm.serializeObject(o);
-      delete j.id;
+      j.srcId = j.id; delete j.id;
       j.position = [j.position[0] - anchor.x, j.position[1] - anchor.y, j.position[2] - anchor.z];
       return j;
     });
@@ -75,7 +76,7 @@ export class AssetLibrary extends Events {
     const id = existing?.id || `${slug(name || objects[0].name)}_${Date.now().toString(36)}`;
     const now = new Date().toISOString();
     let tris = 0, verts = 0;
-    objects.forEach((o) => { const m = o.userData.vf.editMesh; tris += m.triangleCount(); verts += m.vertexCount; });
+    objects.forEach((o) => { const m = finalMesh(o); tris += m.triangleCount(); verts += m.vertexCount; });
     const meta = {
       id, name: name || existing?.name || objects[0].name, category: category || existing?.category || 'General', tags,
       tris, verts, objects: objects.length, created: existing?.created || now, updated: now,
@@ -104,6 +105,7 @@ export class AssetLibrary extends Events {
       o.visible = j.visible !== false;
       return o;
     });
+    a.modifiers.remap(new Map(created.map((o, i) => [data.objects[i].srcId, o])));
     if (select) a.sm.select(created);
     a.commit('Insert ' + meta.name);
     a.toast(`Inserted "${meta.name}"`);

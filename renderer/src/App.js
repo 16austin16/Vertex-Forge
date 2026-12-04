@@ -1,4 +1,5 @@
 // App — wires everything together. Exposed as window.app (and to MCP execute_js).
+import { finalMesh, Modifiers, registerModifierCommands } from './core/modifiers.js';
 import * as THREE from 'three';
 import { Events } from './core/Events.js';
 import { Settings } from './core/Settings.js';
@@ -62,6 +63,8 @@ export class App {
     this.links = new Links(this);
     registerCoreCommands(this);
     registerLinkCommands(this);
+    this.modifiers = new Modifiers(this);
+    registerModifierCommands(this);
     registerAnalysisCommands(this);
     this.materials = new Materials(this);
     registerMaterialCommands(this);
@@ -131,6 +134,7 @@ export class App {
     const map = new Map(this.sm.selection.map((o) => [o, this.sm.duplicate(o)]));
     const copies = [...map.values()];
     this.links.copied(map);
+    this.modifiers.remap(new Map([...map].map(([o, c]) => [o.userData.vf.id, c])));
     this.sm.select(copies);
     this.commit('Duplicate');
     if (copies.length) this.toast(`Duplicated ${copies.length === 1 ? copies[0].name : copies.length + ' objects'} in the same place: move the selected copy`);
@@ -152,6 +156,7 @@ export class App {
     if (!this.clipboard?.length) { this.toast('Nothing to paste: copy objects first (Ctrl+C)', 'warn'); return []; }
     const map = new Map(this.clipboard.map((j) => [j.id, this.sm.addSerialized(j, { id: undefined, visible: true, locked: false })]));
     this.links.pasted(map);
+    this.modifiers.remap(map);
     const objs = this.clipboard.filter((j) => j.picked).map((j) => map.get(j.id));
     this.sm.select(objs);
     this.commit('Paste');
@@ -164,6 +169,7 @@ export class App {
     const sel = this.sm.selection;
     const target = this.sm.active;
     if (sel.length < 2) { this.toast('Select 2+ objects to join', 'warn'); return; }
+    try { this.modifiers.bake(target); } catch (e) { this.toast(`Join: ${target.name}: ${e.message}`, 'warn', 6000); return; }
     target.updateMatrixWorld();
     const inv = target.matrixWorld.clone().invert();
     for (const o of sel) {
@@ -177,7 +183,7 @@ export class App {
         tm.push(cloneShared(m));
         return tm.length - 1;
       });
-      const src = o.userData.vf.editMesh.clone();
+      const src = finalMesh(o).clone();
       src.faceMat = src.faceMat.map((s) => remap[s] ?? 0);
       target.userData.vf.editMesh.append(src, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       this.sm.remove(o);
@@ -239,6 +245,7 @@ export class App {
   commit(label) {
     if (this._suspendCommit) return;
     this.links?.sync(true);
+    this.modifiers?.sync();
     this.sm.history.commit(label);
     this.updateTitle();
   }
@@ -269,10 +276,17 @@ export class App {
       this.sm.select([obj]);
       this.mode = 'edit';
       this.viewport.gizmo.detach();
+      this.sm.editing = obj;
+      if (obj.userData.vf.props.modifiers) this.sm.updateGeometry(obj);
       this.edit.enter(obj);
+      this.modifiers.showGhost();
     } else {
+      const was = this.edit.obj;
+      this.modifiers.hideGhost();
       this.edit.exit();
+      this.sm.editing = null;
       this.mode = 'object';
+      if (was?.userData.vf.props.modifiers && this.sm.objects.includes(was)) this.sm.updateGeometry(was);
     }
     this.viewport.refreshSelectionOverlay();
     this._attachGizmo();
@@ -328,7 +342,7 @@ export class App {
         others: this.sm.selection.filter((o) => o !== a).map((o) => ({ o, m: o.matrixWorld.clone() })),
       };
       if (g.mode === 'translate') {
-        const src = this.sm.selection.flatMap((o) => { o.updateMatrixWorld(); return o.userData.vf.editMesh.positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(o.matrixWorld)); });
+        const src = this.sm.selection.flatMap((o) => { o.updateMatrixWorld(); return finalMesh(o).positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(o.matrixWorld)); });
         const along = this.links.allFollowers(this.sm.selection); // they move too
         this.snap.begin({ src, objects: vis.filter((o) => !this.sm.selection.includes(o) && !along.includes(o)) });
       }

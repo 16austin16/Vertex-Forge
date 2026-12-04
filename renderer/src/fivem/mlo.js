@@ -1,4 +1,5 @@
 // MLO queries: rooms, portals, entities in GTA coordinates.
+import { finalMesh } from '../core/modifiers.js';
 import * as THREE from 'three';
 import { getFivem, listByType, sceneData, isExteriorRoom } from './model.js';
 import { toGta, objectPosGta, objectQuatGta, quatToHeading, quatInvert } from './coords.js';
@@ -10,7 +11,7 @@ export const rv = (a) => a.map(r5);
 /** World AABB of an object in GTA coords: { min, max, centre }. */
 export function worldBoxGta(obj) {
   obj.updateMatrixWorld();
-  const em = obj.userData.vf.editMesh;
+  const em = finalMesh(obj);
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
   const v = new THREE.Vector3();
   for (const p of em.positions) {
@@ -120,7 +121,7 @@ export function listMlo(app) {
   });
   const typed = (t) => listByType(app, t).filter((o) => getFivem(o)).map((o) => {
     const f = getFivem(o);
-    return { name: o.name, room: f.room || null, shader: f.shader || null, tris: o.userData.vf.editMesh.triangleCount(), lod_dist: f.lodDist ?? null, ...(t === 'lod' ? { lod_of: f.lodOf, lod_level: f.lodLevel } : {}), ...(t === 'collision' ? { material: f.collisionMaterial || 'DEFAULT' } : {}) };
+    return { name: o.name, room: f.room || null, shader: f.shader || null, tris: finalMesh(o).triangleCount(), lod_dist: f.lodDist ?? null, ...(t === 'lod' ? { lod_of: f.lodOf, lod_level: f.lodLevel } : {}), ...(t === 'collision' ? { material: f.collisionMaterial || 'DEFAULT' } : {}) };
   });
   return {
     scene: { ...sd },

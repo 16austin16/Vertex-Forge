@@ -68,7 +68,7 @@ html, body { margin: 0; height: 100%; background: var(--bg0); overflow: hidden; 
 .ol-row input { flex: 1; }
 #properties { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 #prop-tabs { display: flex; background: var(--bg2); padding: 0 4px; gap: 2px; flex-wrap: wrap; }
-#prop-tabs .tab { padding: 6px 10px; cursor: pointer; color: var(--fg-dim); border-bottom: 2px solid transparent; }
+#prop-tabs .tab { padding: 6px 7px; cursor: pointer; color: var(--fg-dim); border-bottom: 2px solid transparent; }
 #prop-tabs .tab.active { color: var(--fg); border-bottom-color: var(--accent); }
 #prop-tabs .tab.ext { color: #e7b465; }
 #prop-body { flex: 1; overflow: auto; padding: 6px 8px 20px; }
@@ -262,3 +262,8 @@ button[data-tip], .vf-btn[data-tip] { cursor: pointer; }
 .lib-card:hover .lib-star, .lib-star:focus-visible { opacity: .85; }
 .lib-star:hover { color: #ffd34d; opacity: 1 !important; }
 .lib-star.on { color: #ffd34d; opacity: 1; }
+.vf-mod.off { opacity: .6; }
+.vf-mod-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.vf-mod-head b { flex: 1; font-weight: 600; }
+.vf-mod-head .vf-btn { padding: 2px 6px; flex: none; }
+.vf-mod-err { color: #ff9a6b; }

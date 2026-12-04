@@ -1,6 +1,7 @@
 // Edited vanilla GTA V files (imported .ydr.xml / .ybn.xml) exported as replacements under their original names.
 // The original XML is patched rather than rewritten: shaders, textures, parameters, collision shapes and flags that were
 // not edited stay exactly as they are; only geometry that changed is replaced. Unedited files are not exported at all.
+import { finalMesh } from '../core/modifiers.js';
 import { parseDrawable, drawablesOf } from '../io/gtaXmlImport.js';
 import { boundPolys, parseYbnXml } from '../io/ybnImport.js';
 import { COLLISION_MATERIAL_LIST, collisionMaterialIndex } from './xml/ybn.js';
@@ -66,7 +67,7 @@ function onTriangle(p, a, b, c) {
  * textures: .dds file names the drawable embeds (to copy beside the XML)
  */
 export function patchYdrXml(xml, obj, base) {
-  const warnings = [], vf = obj.userData.vf, em = vf.editMesh;
+  const warnings = [], vf = obj.userData.vf, em = finalMesh(obj);
   const root = drawablesOf(xml, base)[0], doc = root.ownerDocument;
   const orig = parseDrawable(root, base);
   const nShaders = orig.shaders.length;
@@ -268,9 +269,9 @@ export function patchYbnXml(xml, objs, base) {
     const o = objs.get(i);
     if (!o) return;
     const origin = origins.get(i) || [0, 0, 0];
-    const f = getFivem(o) || {}, em = o.userData.vf.editMesh;
+    const f = getFivem(o) || {}, em = finalMesh(o);
     // materials numbered for faces that no longer exist (deleted in an older version): trust the original's instead
-    const stale = Math.max(-1, ...Object.keys(f.faceCollisionMaterials || {}).map(Number)) >= em.faces.length;
+    const stale = Math.max(-1, ...Object.keys(f.faceCollisionMaterials || {}).map(Number)) >= o.userData.vf.editMesh.faces.length;
     if (len(sub(o.position.toArray(), origin)) > 1e-3 || Math.abs(o.quaternion.w) < 0.999999) warnings.push(`${o.name}: it was moved in the scene; the replacement keeps the game's position`);
     const M = nums(kid(c, 'CompositeTransform')?.textContent);
     const T = M.length >= 16 ? M : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -288,7 +289,7 @@ export function patchYbnXml(xml, objs, base) {
     // what is in the scene now
     const now = new Map();
     em.faces.forEach((face, fi) => {
-      const k = face.map((v) => ids.find(em.positions[v])), mat = f.faceCollisionMaterials?.[fi] ?? f.collisionMaterial ?? 'DEFAULT';
+      const k = face.map((v) => ids.find(em.positions[v])), mat = f.faceCollisionMaterials?.[em.src ? em.src[fi] : fi] ?? f.collisionMaterial ?? 'DEFAULT';
       const key = k.every((x) => x >= 0) ? (stale ? '' : mat) + '|' + loopKey(k) : 'new' + fi;
       if (!now.has(key)) now.set(key, []);
       now.get(key).push({ fi, mat });

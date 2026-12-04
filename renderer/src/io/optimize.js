@@ -1,5 +1,6 @@
 // Export-time mesh optimisation: weld, clean, triangulate, de-duplicate.
 // Produces compact indexed triangle meshes ready for any writer.
+import { finalMesh } from '../core/modifiers.js';
 import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
 
@@ -24,7 +25,7 @@ export const DEFAULT_OPT = {
 export function buildExportMesh(obj, opts = {}) {
   const o = { ...DEFAULT_OPT, ...opts };
   const vf = obj.userData.vf;
-  const m = vf.editMesh.clone();
+  const m = finalMesh(obj).clone();
   m._sync();
   const report = { name: obj.name, before: { verts: m.vertexCount, faces: m.faceCount, tris: m.triangleCount() }, welded: 0, degenerate: 0, duplicates: 0 };
 

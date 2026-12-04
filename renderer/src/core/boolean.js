@@ -2,6 +2,7 @@
 // Every face is split only where the other mesh's triangles really cross it, each piece is kept or dropped by whether
 // it lies inside the other solid (generalised winding number, so small cracks don't matter), and splits that turned
 // out to be unnecessary are undone. UVs, vertex colours and material slots are kept.
+import { finalMesh } from './modifiers.js';
 import { cloneShared } from './snapshot.js';
 import * as THREE from 'three';
 import { EditMesh } from './EditMesh.js';
@@ -325,9 +326,10 @@ function coplanarOverlap(p, t) {
  */
 export function booleanObjects(app, target, others, op, { lining = null } = {}) {
   const sm = app.sm, vf = target.userData.vf;
+  app.modifiers.bake(target);
   // a sheet (terrain, a floor, a one-sided shell) has no inside to line: cut a plain hole
   const line = lining ?? !(op === 'subtract' && openEdgeCount(vf.editMesh) > 0);
-  const open = [target, ...others].filter((o) => openEdgeCount(o.userData.vf.editMesh) > 0).map((o) => o.name);
+  const open = [target, ...others].filter((o) => openEdgeCount(finalMesh(o)) > 0).map((o) => o.name);
   target.updateMatrixWorld();
   // world axes, centred on the target: real metres, full precision far from the origin
   const c = target.getWorldPosition(new THREE.Vector3());
@@ -336,14 +338,14 @@ export function booleanObjects(app, target, others, op, { lining = null } = {}) 
   const isCol = /^(collision|exterior_col)$/.test(vf.props.fivem?.type || '');
   const prep = (o, slots) => {
     o.updateMatrixWorld();
-    const s = o.userData.vf, m = s.editMesh.clone();
+    const s = o.userData.vf, fin = finalMesh(o), m = fin.clone();
     m._sync();
     // projected UVs would jump when the mesh changes: keep what is on screen now
     m.faces.forEach((_, fi) => { const u = s.mats[m.faceMat[fi]]?.uv; if (u?.mode !== 'world') m.uvs[fi] = m.faceUVs(fi, u, o.matrixWorld).map((x) => x.slice()); });
     m.faceMat = m.faceMat.map((x) => slots[x] ?? 0);
     m.applyMatrix(new THREE.Matrix4().multiplyMatrices(toWork, o.matrixWorld));
     const f = s.props.fivem || {};
-    return { m, tags: m.faces.map((_, fi) => f.faceCollisionMaterials?.[fi] ?? f.collisionMaterial ?? null) };
+    return { m, tags: m.faces.map((_, fi) => f.faceCollisionMaterials?.[fin.src ? fin.src[fi] : fi] ?? f.collisionMaterial ?? null) };
   };
   const bake = (m) => { const n = { ...m, uv: { ...(m.uv || {}) } }; if (n.uv.mode !== 'world') n.uv = { mode: 'stored', scale: 1 }; return n; };
   let { m, tags } = prep(target, mats.map((_, i) => i));

@@ -1,4 +1,5 @@
 // FiveM properties panel + dialogs (plain DOM, app stylesheet classes).
+import { finalMesh } from '../core/modifiers.js';
 import { lightSection, isLight } from './lights.js';
 import { portalCorners, polygonNormal } from './geometry.js';
 import { canShowModels } from './realModels.js';
@@ -95,7 +96,7 @@ function objectSection(app, o, sel) {
   const type = fivemType(o);
   const names = sel.map((x) => x.name);
   const setType = (patch) => run(app, 'fivem_set_type', { objects: names, ...patch });
-  const tris = o.userData.vf.editMesh.triangleCount();
+  const tris = finalMesh(o).triangleCount();
   const s = section(`FiveM — ${o.name}${sel.length > 1 ? ` (+${sel.length - 1})` : ''}`);
   const typeOpts = [['', getFivem(o) ? '(clear)' : '(untagged)'], ...FIVEM_TYPES];
   s.append(row('Type', select(typeOpts, getFivem(o) ? type : '', (v) => (v ? setType({ type: v }) : run(app, 'fivem_clear', { objects: names })))));
@@ -367,7 +368,7 @@ export async function wallDialog(app) {
 export async function lodDialog(app, o) {
   if (!o) return;
   const { body, vals } = form([['levels', 'Ratios (MED,LOW,VLOW)', '0.5, 0.25, 0.1']]);
-  body.append(hint(`${o.name}: ${o.userData.vf.editMesh.triangleCount()} tris. Each ratio = fraction of triangles kept.`));
+  body.append(hint(`${o.name}: ${finalMesh(o).triangleCount()} tris. Each ratio = fraction of triangles kept.`));
   if (!(await app.ui.dialog({ title: 'Generate LODs', body, buttons: okCancel }))) return;
   const levels = String(vals.levels).split(',').map(Number).filter((x) => x > 0 && x <= 1);
   if (!levels.length) return;

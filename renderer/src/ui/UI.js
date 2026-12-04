@@ -1,4 +1,5 @@
 // UI — menubar, toolbar, outliner, properties, status bar, dialogs, toasts.
+import { modifierPanel, finalMesh } from '../core/modifiers.js';
 import { isLight, lightSection } from '../fivem/lights.js';
 import { linkSection } from '../core/links.js';
 import { tipTarget, tipFor } from './tips.js';
@@ -149,6 +150,8 @@ export class UI {
         { label: 'Union', action: () => a.booleanSelected('union') },
         { label: 'Subtract (cut others out of active)', action: () => a.booleanSelected('subtract') },
         { label: 'Intersect (keep the overlap)', action: () => a.booleanSelected('intersect') },
+        { label: 'Modifiers…', action: () => this.showModifiers() },
+        { label: 'Apply Modifiers', action: () => this.applyModifiers() },
         { separator: true },
         { label: 'Select All', sc: 'Ctrl+A', action: () => (a.mode === 'edit' ? a.edit.selectAll() : a.sm.selectAll()) },
         { label: 'Apply Transforms', action: () => a.applyTransforms() },
@@ -242,7 +245,7 @@ export class UI {
     const dd = el('div', { class: 'dropdown' });
     for (const it of items) {
       if (it.separator) { dd.append(el('div', { class: 'sep' })); continue; }
-      const node = el('div', { class: 'item' + (it.disabled ? ' disabled' : '') }, el('span', {}, it.label), el('span', { class: 'sc' }, it.submenu ? '▸' : it.sc || ''));
+      const node = el('div', { class: 'item' + (it.disabled ? ' disabled' : '') }, el('span', { 'data-tip': it.tip }, it.label), el('span', { class: 'sc' }, it.submenu ? '▸' : it.sc || ''));
       if (it.submenu) node.append(this._dropdown(it.submenu));
       else node.addEventListener('pointerup', (e) => { e.stopPropagation(); if (it.disabled) return; this._closeMenus(); Promise.resolve().then(() => it.action?.()).catch((err) => this.toast(String(err.message || err), 'error')); });
       dd.append(node);
@@ -394,6 +397,8 @@ export class UI {
           { label: 'Union (one solid)', action: () => a.booleanSelected('union'), disabled: sel.length < 2 },
           { label: 'Subtract From Active', action: () => a.booleanSelected('subtract'), disabled: sel.length < 2 },
           { label: 'Intersect', action: () => a.booleanSelected('intersect'), disabled: sel.length < 2 },
+          { label: 'Modifiers…', action: () => this.showModifiers() },
+          { label: 'Apply Modifiers', action: () => this.applyModifiers(), disabled: !sel.some((x) => x.userData.vf.props.modifiers) },
           { label: 'Rename…', action: async () => { const n = await this.prompt('Name', o.name); if (n) { a.sm.rename(o, n.trim()); a.commit('Rename'); } } },
           { separator: true },
           { label: 'Shade Smooth', action: () => setShade(true) },
@@ -544,7 +549,9 @@ export class UI {
       children.get(p).push(o);
       nested.add(o);
     }
+    this._olRows = []; // objects in the order shown
     const addRow = (o, depth) => {
+      this._olRows.push(o.userData.vf.id);
       list.append(objectRow(o, depth));
       if (!this._olClosed?.has(o.userData.vf.id)) for (const k of children.get(o) || []) addRow(k, depth + 2);
     };
@@ -572,6 +579,14 @@ export class UI {
       r.append(eye);
       r.addEventListener('click', (e) => {
         if (a.mode === 'edit') a.setMode('object');
+        // Ctrl+Shift: everything listed between the last clicked row and this one
+        const ids = this._olRows, from = ids.indexOf(this._olAnchor ?? sm.active?.userData.vf.id), to = ids.indexOf(o.userData.vf.id);
+        if (e.ctrlKey && e.shiftKey && from >= 0) {
+          const range = ids.slice(Math.min(from, to), Math.max(from, to) + 1).map((id) => sm.getById(id)).filter((x) => x && x !== o);
+          sm.select([...new Set([...sm.selection.filter((x) => x !== o), ...range, o])], 'replace');
+          return;
+        }
+        this._olAnchor = o.userData.vf.id;
         sm.select([o], e.shiftKey || e.ctrlKey ? 'toggle' : 'replace');
       });
       r.addEventListener('dragstart', (e) => {
@@ -663,7 +678,7 @@ export class UI {
     head.classList.add('ol-head');
     head.innerHTML = '';
     const a = this.app;
-    head.append(el('span', { style: 'flex:1' }, 'Outliner'),
+    head.append(el('span', { style: 'flex:1', 'data-tip': 'Click selects, Ctrl+click or Shift+click adds or removes, Ctrl+Shift+click selects everything between the last clicked object and this one.' }, 'Outliner'),
       tipBtn('+ Collection', 'New collection. If objects are selected they are moved into it. Drag objects or collections onto a collection to move them; drag onto "Scene" to take them out.', () => this.newCollectionFromSelection(), 'ol-hbtn'));
   }
 
@@ -707,7 +722,7 @@ export class UI {
     const tabs = document.getElementById('prop-tabs');
     const body = document.getElementById('prop-body');
     if (body.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return; // don't clobber typing
-    const list = [['object', 'Object'], ['mesh', 'Mesh'], ['material', 'Material'], ['scene', 'Scene']];
+    const list = [['object', 'Object'], ['mesh', 'Mesh'], ['modifiers', 'Modifiers'], ['material', 'Material'], ['scene', 'Scene']];
     for (const ext of a.extensions.enabled()) if (ext.panel) list.push(['ext:' + ext.id, ext.panel.title || ext.name, true]);
     if (!list.some(([id]) => id === this.propTab)) this.propTab = 'object';
     tabs.innerHTML = '';
@@ -721,6 +736,7 @@ export class UI {
     try {
       if (this.propTab === 'object') this._propObject(body, o);
       else if (this.propTab === 'mesh') this._propMesh(body, o);
+      else if (this.propTab === 'modifiers') modifierPanel(a, body, o, { el, section, row, btn, numInput, vec3Input, popup: (e, items, t) => this._popup(e, items, t) });
       else if (this.propTab === 'material') this._propMaterial(body, o);
       else if (this.propTab === 'scene') this._propScene(body);
       else {
@@ -731,6 +747,13 @@ export class UI {
       console.error(e);
       body.append(el('div', { class: 'vf-hint' }, 'Panel error: ' + e.message));
     }
+  }
+
+  showModifiers() { this.propTab = 'modifiers'; this.renderProperties(); }
+  applyModifiers() {
+    const a = this.app;
+    try { const n = a.modifiers.apply(a.sm.selection); a.toast(n ? `Applied the modifiers of ${n} object${n > 1 ? 's' : ''}` : 'The selection has no modifiers', n ? 'ok' : 'warn'); } catch (e) { a.toast(e.message, 'warn', 6000); }
+    this.renderProperties();
   }
 
   _propObject(body, o) {
@@ -803,7 +826,7 @@ export class UI {
     s.append(el('div', { class: 'vf-stat' },
       el('span', {}, 'Vertices'), el('span', {}, m.vertexCount.toLocaleString()),
       el('span', {}, 'Faces (n-gons)'), el('span', {}, m.faceCount.toLocaleString()),
-      el('span', {}, 'Triangles (export)'), el('span', {}, m.triangleCount().toLocaleString())));
+      el('span', {}, 'Triangles (export)'), el('span', {}, finalMesh(o).triangleCount().toLocaleString())));
     if (a.mode === 'edit') {
       s.append(el('div', { class: 'vf-hint', style: 'margin-top:6px' }, `Selected: ${a.edit.selectedVertSet().size} verts, ${a.edit.selectedFaceSet().size} faces`));
     }
@@ -826,6 +849,7 @@ export class UI {
     } else {
       ops.append(el('div', { class: 'vf-btns' },
         btn('Edit Mode (Tab)', () => a.setMode('edit'), 'primary'),
+        btn('Modifiers', () => this.showModifiers()),
         btn('Merge by Distance', () => { const n = m.mergeByDistance(0.0001); a.sm.updateGeometry(o); a.commit('Merge by distance'); a.toast(`Removed ${n} vertices`); }),
         btn('Recalc Normals', () => { m.recalcNormalsOutside(); a.sm.updateGeometry(o); a.commit('Recalculate normals'); }),
         btn('Subdivide', () => { m.subdivideFaces(); a.sm.updateGeometry(o); a.commit('Subdivide'); }),
@@ -1206,6 +1230,7 @@ export class UI {
     K('Num7 | Num1 | Num3', 'Top / front / right view');
     H('Objects');
     K('Click | Shift+Click | Drag', 'Select / toggle / box select');
+    K('Ctrl+Shift+Click (outliner)', 'Select everything between the last clicked object and this one');
     K('G | R | T | V', 'Move / rotate / scale gizmo / select only');
     K('Ctrl (while dragging)', 'Snap to grid / angle');
     K('+ Add', 'Adds shapes and lights (bulb, spot, tube)');
@@ -1213,6 +1238,7 @@ export class UI {
     K('Ctrl+D', 'Duplicate');
     K('X | Delete', 'Delete');
     K('Ctrl+J', 'Join selected into active');
+    K('Modifiers', 'Effects that stay editable: mirror, array, bevel, bend… (Modifiers tab)');
     K('Link', 'Selected objects follow the last one selected (Object tab, right-click or the Object bar)');
     K('H | Alt+H', 'Hide / show all');
     K('Tab', 'Toggle Edit mode');

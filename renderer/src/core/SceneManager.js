@@ -3,6 +3,7 @@
 //   userData.vf = { id, editMesh, mats:[slot,...], props:{...}, locked, kind }   (vf.mat = mats[0])
 // Faces pick a slot via editMesh.faceMat. See docs/MATERIALS_SPEC.md.
 // props is a free-form bag that extensions (e.g. FiveM mode) store data in.
+import { finalMesh, dropModCache } from './modifiers.js';
 import * as THREE from 'three';
 import { EditMesh } from './EditMesh.js';
 import { Events } from './Events.js';
@@ -81,7 +82,7 @@ export class SceneManager extends Events {
     });
     vf.collection = opts.collection && this._collGroups.has(opts.collection) ? opts.collection : null;
     mesh.updateMatrixWorld(true);
-    mesh.geometry = editMesh.toBufferGeometry(this.geometryOptions(mesh));
+    mesh.geometry = finalMesh(mesh).toBufferGeometry(this.geometryOptions(mesh));
     this._groupFor(vf.collection).add(mesh);
     this.objects.push(mesh);
     this.emit('objects', { added: mesh });
@@ -148,7 +149,8 @@ export class SceneManager extends Events {
   }
 
   updateGeometry(obj) {
-    const g = obj.userData.vf.editMesh.toBufferGeometry(this.geometryOptions(obj));
+    dropModCache(obj);
+    const g = (obj === this.editing ? obj.userData.vf.editMesh : finalMesh(obj)).toBufferGeometry(this.geometryOptions(obj)); // Edit mode shows the mesh without its modifiers
     obj.geometry.dispose();
     obj.geometry = g;
     this.emit('geometry', obj);
@@ -440,7 +442,7 @@ export class SceneManager extends Events {
     let verts = 0, faces = 0, tris = 0;
     for (const o of this.objects) {
       if (!o.visible) continue;
-      const m = o.userData.vf.editMesh;
+      const m = finalMesh(o);
       verts += m.vertexCount; faces += m.faceCount; tris += m.triangleCount();
     }
     return { objects: this.objects.length, verts, faces, tris };

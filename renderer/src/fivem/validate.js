@@ -1,4 +1,5 @@
 // FiveM validation — the checks shown in the panel and returned by fivem_validate.
+import { finalMesh } from '../core/modifiers.js';
 import { getFivem, sceneData, COLLISION_MATERIALS, SHADER_PRESETS, BUDGETS, isExteriorRoom, FIVEM_TYPES } from './model.js';
 import { rooms, portals, entities, portalInfo, roomAt, roomByName } from './mlo.js';
 import { objectPosGta } from './coords.js';
@@ -28,7 +29,7 @@ export function objectIssues(app, o) {
   const issues = [];
   const add = (level, code, message) => issues.push({ level, code, object: o.name, message });
   const type = f?.type || 'drawable';
-  const tris = o.userData.vf.editMesh.triangleCount();
+  const tris = finalMesh(o).triangleCount();
   if (type !== 'light' && !FIVEM_TYPES.includes(type)) add('error', 'bad_type', `unknown FiveM type "${type}"`);
   const gtaFile = o.userData.vf.props.gtaReplace !== false && (o.userData.vf.props.gtaYbn || (o.userData.vf.props.gtaXml && type === 'drawable'));
   const exported = !gtaFile && !o.userData.vf.props.noExport && ['drawable', 'collision', 'lod', 'room', 'portal', 'exterior', 'exterior_col'].includes(type);
@@ -97,7 +98,7 @@ export function validate(app) {
   }
   if (!typed.length) {
     for (const o of app.sm.objects) {
-      const t = o.userData.vf.editMesh.triangleCount();
+      const t = finalMesh(o).triangleCount();
       if (t > 25000) add('warn', 'poly_budget', `${t} tris > 25000 drawable budget`, o.name);
     }
     add('info', 'untagged', 'no FiveM data yet: tag objects with fivem_set_type, create rooms/portals, place entities');

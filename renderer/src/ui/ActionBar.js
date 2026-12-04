@@ -130,6 +130,7 @@ export class ActionBar {
         ['Union', '', () => a.booleanSelected('union'), sel < 2],
         ['Subtract', '', () => a.booleanSelected('subtract'), sel < 2],
         ['Intersect', '', () => a.booleanSelected('intersect'), sel < 2],
+        ['Modifiers', '', () => ui.showModifiers(), !sel],
         ['Hide', 'H', () => { a.sm.selection.forEach((o) => (o.visible = false)); a.sm.deselectAll(); a.events.emit('scene'); a.viewport.requestRender(); }, !sel],
         ['Show All', 'Alt+H', () => { a.sm.objects.forEach((o) => (o.visible = true)); a.events.emit('scene'); a.viewport.requestRender(); }],
         ['Apply Xform', '', () => a.applyTransforms(), !sel],

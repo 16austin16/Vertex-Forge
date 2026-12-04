@@ -4,17 +4,20 @@
 // unless opts.mapPoint converts them, e.g. to GTA Z-up).
 //
 // Exports: analyzeMesh, registerAnalysisCommands, nudgeCoplanar, recomputeNormalsRegion, snapBoundary
+import { finalMesh, modsOf } from './modifiers.js';
 import * as THREE from 'three';
 
 const r6 = (x) => Math.round(x * 1e6) / 1e6;
 
 // ───────────────────────────── helpers ─────────────────────────────
 
+const noModifiers = (o) => { if (o.userData && modsOf(o).length) throw new Error(`${o.name} has modifiers: apply them first (Modifiers tab)`); };
+
 /** Normalise an analysis target: a scene object (THREE.Mesh with userData.vf) or a bare EditMesh. */
 function meshData(obj) {
   let em, M = null, name = null;
   if (obj?.userData?.vf?.editMesh) {
-    em = obj.userData.vf.editMesh;
+    em = finalMesh(obj);
     obj.updateMatrixWorld?.();
     M = obj.matrixWorld;
     name = obj.name;
@@ -479,6 +482,7 @@ function worldDirToLocal(obj, d) {
 export function nudgeCoplanar(app, obj, distance = 0.002, opts = {}) {
   obj = app?.sm?.resolve ? app.sm.resolve(obj) : obj;
   if (!obj) throw new Error('nudgeCoplanar: object not found');
+  noModifiers(obj);
   const others = opts.againstScene === false ? [] : (opts.others || app?.sm?.objects?.filter((o) => o.visible && o !== obj) || []);
   const an = analyzeMesh(obj, { checks: ['coplanar'], others, maxResults: Infinity, coplanarTolerance: opts.tolerance ?? Math.max(0.002, distance), includeOpposite: true });
   const em = obj.userData?.vf?.editMesh || obj;
@@ -536,6 +540,7 @@ export function nudgeCoplanar(app, obj, distance = 0.002, opts = {}) {
 export function recomputeNormalsRegion(app, obj, region = {}) {
   obj = app?.sm?.resolve ? app.sm.resolve(obj) : obj;
   if (!obj) throw new Error('recomputeNormalsRegion: object not found');
+  noModifiers(obj);
   const em = obj.userData?.vf?.editMesh || obj;
   const weld = region.weld ?? 1e-3;
   let verts = null;
@@ -588,6 +593,7 @@ export function recomputeNormalsRegion(app, obj, region = {}) {
 export function snapBoundary(app, obj, opts = {}) {
   obj = app?.sm?.resolve ? app.sm.resolve(obj) : obj;
   if (!obj) throw new Error('snapBoundary: object not found');
+  noModifiers(obj);
   const maxD = opts.maxDistance ?? 0.05;
   const em = obj.userData.vf.editMesh;
   obj.updateMatrixWorld();

@@ -9,6 +9,7 @@
 // Quaternions are plain arrays [w, x, y, z] (the order used by GTA / CodeWalker / Blender).
 //   q_gta = R * q_app * R^-1, with R = rotation of +90 deg about X
 //   q_app = R^-1 * q_gta * R
+import { finalMesh } from '../core/modifiers.js';
 import * as THREE from 'three';
 
 const S = Math.SQRT1_2;
@@ -93,7 +94,7 @@ export function objectQuatGta(obj) {
  */
 export function objectMeshGta(obj, origin = null) {
   obj.updateMatrixWorld();
-  const em = obj.userData.vf.editMesh;
+  const em = finalMesh(obj);
   const v = new THREE.Vector3();
   const o = origin || [0, 0, 0];
   const det = obj.matrixWorld.determinant();

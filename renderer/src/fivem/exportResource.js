@@ -26,6 +26,7 @@
 // Rotation conventions: see xml/ytyp.js header. Defaults follow CodeWalker + Sollumz (MLO entity
 // rotations stored inverted); inverted is confirmed in game (garage MLO, 31 props); 'raw' is kept only as an escape hatch.
 
+import { finalMesh } from '../core/modifiers.js';
 import { buildReplacements } from './gtaReplace.js';
 import { gtaLight, exportedLights } from './lights.js';
 import { roomAt } from './mlo.js';
@@ -56,7 +57,7 @@ const gtaToApp = (g) => [g[0], g[2], -g[1]];
 /** Object mesh in local GTA space (relative to originGta), plus winding flip flag. */
 function localMeshGta(obj, originGta) {
   obj.updateMatrixWorld(true);
-  const em = obj.userData.vf.editMesh;
+  const em = finalMesh(obj);
   const v = new THREE.Vector3();
   const positions = em.positions.map((p) => {
     const g = toGta(v.fromArray(p).applyMatrix4(obj.matrixWorld));
@@ -82,7 +83,7 @@ function collisionMeshFor(obj, originGta, offset) {
   const faceMats = f.faceCollisionMaterials || {};
   for (let fi = 0; fi < em.faces.length; fi++) {
     const face = em.faces[fi];
-    const mat = faceMats[fi] ?? faceMats[String(fi)] ?? f.collisionMaterial ?? 'DEFAULT';
+    const mat = faceMats[em.src ? em.src[fi] : fi] ?? f.collisionMaterial ?? 'DEFAULT';
     for (const t of em.triangulateCorners(fi)) {
       const a = vid(face[t[0]]), b = vid(face[t[1]]), c = vid(face[t[2]]);
       if (flip) I.push(a, c, b); else I.push(a, b, c);

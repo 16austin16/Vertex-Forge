@@ -3,6 +3,7 @@
 // it onto the exact spot) plus one tab per external library (imported JSON catalogs):
 //   textures — GTA V texture catalog; click applies to the selected object's material slot
 //   props    — GTA V props; click/drag places a FiveM entity marker
+import { finalMesh } from '../core/modifiers.js';
 import * as THREE from 'three';
 import { el, section, row } from './dom.js';
 import { ensureGameLibraries } from '../library/ExternalLibraries.js';
@@ -725,7 +726,7 @@ export class LibraryPanel {
         const hit = vp.raycaster.intersectObjects(a.sm.objects.filter((o) => o.visible), false)[0];
         if (!hit) { a.toast('Drop the material onto an object', 'warn'); return; }
         const ob = hit.object, fi = ob.geometry.userData.triFace?.[hit.faceIndex];
-        const em = ob.userData.vf.editMesh;
+        const em = a.mode === 'edit' && a.edit.obj === ob ? ob.userData.vf.editMesh : finalMesh(ob);
         const selFaces = a.mode === 'edit' && a.edit.obj === ob ? a.edit.selectedFaceSet() : null;
         const opts = selFaces?.size && selFaces.has(fi) ? { faces: selFaces } : { slot: em.faceMat[fi] ?? 0 };
         a.matLibrary.apply(matId, ob, opts).then((s) => { a.sm.select([ob]); a.ui.currentMaterialSlot = s; a.ui.renderProperties(); a.toast(`Material applied to ${ob.name}`); }).catch((err) => a.toast(err.message, 'error'));

@@ -87,6 +87,17 @@ Use whatever modelling tools suit you. These are the quickest:
 
 Every object is a **drawable** by default (one `.ydr` file each). Name them with your prefix, or use **FiveM → Fix Names** later.
 
+### More complex shapes: modifiers
+
+The **Modifiers** tab (or the **Modifiers** button) adds effects that stay editable. They work from top to bottom.
+
+- **Bevel** rounds edges, **Solidify** gives a plane thickness, **Mirror** builds the other half.
+- **Array** and **Circular array** repeat a shape: fences, railings, steps, spiral stairs.
+- **Lathe / Screw** turns a flat outline into pipes, columns and bowls. In Edit mode move the plane away from its origin first.
+- **Twist / Bend / Taper**, **Subdivision**, **Noise**, **Wireframe** (grates) and **Boolean** (cuts another object out, which stays movable: **Hide it** also keeps it out of the export).
+
+The export and collision use the result, so watch the triangle count in the tab. In Edit mode you edit the original mesh and the result is shown in blue. To edit the result itself, for example to texture single faces of it, press **Apply** first. Lengths follow the object's scale: **Apply Transforms** first makes them metres.
+
 ### Materials and textures
 
 1. Open the **Material** tab. Use **Add slot from type…** to add *Interior wall*, *Floor*, *Exterior wall*, *Glass*, *Grime decal* and so on. Each type comes with sensible tile sizes and the right GTA shader.

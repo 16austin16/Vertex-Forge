@@ -1,5 +1,6 @@
 // Snapping while moving with the gizmo (like Blender's magnet): the moved geometry's closest corner jumps to a
 // vertex, edge, edge midpoint or face under the mouse. Grid snapping is done by the gizmo itself.
+import { finalMesh } from '../core/modifiers.js';
 import * as THREE from 'three';
 
 export const SNAP_MODES = [
@@ -42,7 +43,7 @@ export class Snapper {
     if (d.geo) return d.geo;
     const V = [], E = [], W = [], w = new THREE.Vector3(); // W: which object / local vertex, for the facing test
     for (const o of d.objects) {
-      const m = o.userData.vf.editMesh, moving = o === d.editObj ? d.movingVerts : null;
+      const m = o === d.editObj ? o.userData.vf.editMesh : finalMesh(o), moving = o === d.editObj ? d.movingVerts : null;
       if (V.length / 3 + m.positions.length > MAX_VERTS) continue;
       o.updateMatrixWorld();
       const base = V.length / 3;

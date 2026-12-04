@@ -83,6 +83,8 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | `Tab` | Toggle Edit mode |
 | `1` `2` `3` | Vertex / edge / face (Edit mode) |
 | `E` `I` `Shift+F` `M` | Extrude faces or edges / inset / fill / merge vertices |
+| Modifiers button / tab | Editable effects: mirror, array, circular array, bevel, solidify, subdivision, lathe, boolean, wireframe, twist / bend / taper, noise and more. Apply makes them part of the mesh |
+| `Ctrl+Shift+Click` in the outliner | Select everything between the last clicked object and this one |
 | Union / Subtract / Intersect buttons | Combine 2+ selected solids; Subtract cuts the others out of the last one selected |
 | `Shift+G` | Select similar: same height, plane, facing, open edges |
 | `Ctrl+R` | Loop cut: add a line across a run of four-sided faces and slide it (snaps) |
