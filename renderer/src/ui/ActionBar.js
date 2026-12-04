@@ -80,7 +80,8 @@ export class ActionBar {
     const a = this.app, ui = this.ui, e = a.edit;
     const inset = async () => { const v = await ui.prompt('Inset amount (0-1)', '0.2'); if (v != null) e.inset(parseFloat(v)); };
     if (a.mode === 'edit') {
-      const nF = e.selectedFaceSet().size, nV = e.selectedVertSet().size;
+      const line = e.obj?.userData.vf.props.lines;
+      const nF = line ? 0 : e.selectedFaceSet().size, nV = e.selectedVertSet().size;
       return [
         { group: 'Select', items: [
           ['All', 'Ctrl+A', () => e.selectAll()],
@@ -89,7 +90,13 @@ export class ActionBar {
           ['Similar ▾', 'Shift+G', (ev) => ui._popup(ev, e.similarItems(), 'Select similar')],
           ['X-ray', 'Alt+Z', () => { e.xray = !e.xray; e.rebuildOverlay(); this.render(); }, false, e.xray],
         ] },
-        { group: 'Faces', items: [
+        ...(line ? [{ group: 'Line', items: [
+          ['Move', 'G', () => a.grab(), !nV],
+          ['Add Point', 'E', () => e.extrude(), !nV],
+          ['Split Edges', '', () => e.subdivide()],
+          ['Join Points', 'Shift+F', () => e.fill(), nV !== 2],
+          ['Merge', 'M', () => e.merge(), nV < 2],
+        ] }] : [{ group: 'Faces', items: [
           ['Move', 'G', () => a.grab(), !nV],
           ['Extrude', 'E', () => e.extrude(), nV < 2],
           ['Inset', 'I', inset, !nF],
@@ -105,11 +112,12 @@ export class ActionBar {
           ['Merge', 'M', () => e.merge(), nV < 2],
           ['Fill', 'Shift+F', () => e.fill(), nV < 3],
           ['Weld', '', () => e.mergeByDistance(0.001)],
+          ['To Line', '', () => e.edgesToLine(), nV < 2],
         ] },
         { group: 'Normals', items: [
           ['Flip', '', () => e.flip()],
           ['Recalc', 'Shift+N', () => e.recalcNormals()],
-        ] },
+        ] }]),
         { group: '', items: [['Delete', 'X', () => e.deleteSelected(), !nV, false, 'danger'], ['Done', 'Tab', () => a.setMode('object'), false, false, 'primary']] },
       ];
     }

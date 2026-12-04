@@ -325,7 +325,8 @@ export class UI {
     if (a.mode === 'edit') {
       const e = a.edit;
       const fs = e.selectedFaceSet(), vs = e.selectedVertSet();
-      const nF = fs.size, nV = vs.size;
+      const line = e.obj.userData.vf.props.lines;
+      const nF = line ? 0 : fs.size, nV = vs.size;
       title = nF ? `${nF} face${nF > 1 ? 's' : ''} selected` : nV ? `${nV} vert${nV > 1 ? 's' : ''} selected` : 'Edit mode';
       items = [];
       if (nF) {
@@ -352,13 +353,15 @@ export class UI {
           { separator: true });
       }
       if (nV >= 2 && a.settings.get('fivemMode')) items.push({ label: 'Create Room From Vertices…', action: () => import('../fivem/panel.js').then((m) => m.createRoomDialog(a, [])) }, { label: 'Create Portal From Selection…', action: () => import('../fivem/panel.js').then((m) => m.portalFromQuadDialog(a, e.obj)) });
-      if (nV >= 2) {
+      if (line && nV) items.push({ label: 'Add Point', sc: 'E', action: () => e.extrude() }, { label: 'Split Edges', action: () => e.subdivide() }, { label: 'Join Points', sc: 'Shift+F', action: () => e.fill(), disabled: nV !== 2 }, { label: 'Merge Points', sc: 'M', action: () => e.merge(), disabled: nV < 2 });
+      if (nV >= 2 && !line) {
         items.push(
           ...(nF ? [] : [{ label: 'Extrude Edge (make face)', sc: 'E', action: () => e.extrude() }]),
           { label: 'Merge Vertices at Center', sc: 'M', action: () => e.merge() },
-          { label: 'Merge by Distance', action: () => e.mergeByDistance(0.001) });
+          { label: 'Merge by Distance', action: () => e.mergeByDistance(0.001) },
+          { label: 'Edges to Line', action: () => e.edgesToLine() });
       }
-      if (nV >= 3) items.push({ label: 'Fill (Make Face)', sc: 'Shift+F', action: () => e.fill() });
+      if (nV >= 3 && !line) items.push({ label: 'Fill (Make Face)', sc: 'Shift+F', action: () => e.fill() });
       if (nV) {
         items.push(
           { separator: true },
@@ -1239,6 +1242,7 @@ export class UI {
     K('X | Delete', 'Delete');
     K('Ctrl+J', 'Join selected into active');
     K('Modifiers', 'Effects that stay editable: mirror, array, bevel, bend… (Modifiers tab)');
+    K('+ Add → Line', 'A path for the Curve and Skin modifiers. Edit mode: E adds a point, Shift+F joins two');
     K('Link', 'Selected objects follow the last one selected (Object tab, right-click or the Object bar)');
     K('H | Alt+H', 'Hide / show all');
     K('Tab', 'Toggle Edit mode');

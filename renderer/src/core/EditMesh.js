@@ -18,6 +18,7 @@ export class EditMesh {
     this.colors = colors || {};
     this.smooth = false;
     this.autoSmoothAngle = 30; // degrees, used when smooth = true
+    this.weighted = 0;         // smooth: how much more large faces count (0 = by area)
   }
 
   clone() {
@@ -30,6 +31,7 @@ export class EditMesh {
     );
     m.smooth = this.smooth;
     m.autoSmoothAngle = this.autoSmoothAngle;
+    m.weighted = this.weighted;
     return m;
   }
 
@@ -37,6 +39,7 @@ export class EditMesh {
     this._sync();
     const j = { positions: this.positions, faces: this.faces, uvs: this.uvs, smooth: this.smooth, autoSmoothAngle: this.autoSmoothAngle };
     if (this.faceMat.some((m) => m)) j.faceMat = this.faceMat;
+    if (this.weighted) j.weighted = this.weighted;
     if (Object.keys(this.colors).length) j.colors = this.colors;
     return j;
   }
@@ -45,6 +48,7 @@ export class EditMesh {
     const m = new EditMesh(j.positions || [], j.faces || [], j.uvs || null, j.faceMat || null, j.colors || null);
     m._sync();
     m.smooth = !!j.smooth;
+    m.weighted = j.weighted || 0;
     if (j.autoSmoothAngle != null) m.autoSmoothAngle = j.autoSmoothAngle;
     return m;
   }
@@ -275,12 +279,20 @@ export class EditMesh {
   // Auto-smooth: average normals of faces around a vertex whose angle is within threshold
   _smoothCornerNormals(fn) {
     const cosT = Math.cos(THREE.MathUtils.degToRad(this.autoSmoothAngle >= 180 ? 180 : this.autoSmoothAngle));
-    const vf = this.vertexFaces();
+    const vf = this.vertexFaces(), w = this.weighted > 0 ? this.weighted : 0, size = w ? this.faces.map((_, i) => this._trueArea(i)) : null, top = w ? size.reduce((x, y) => Math.max(x, y), 1e-12) : 1;
+    const weight = (i) => (w ? (size[i] / top) ** (1 + w) + 1e-15 : this.faceArea(i) + 1e-9);
     return this.faces.map((f, fi) => f.map((vi) => {
       const out = new THREE.Vector3();
-      for (const oj of vf[vi]) if (oj === fi || fn[oj].dot(fn[fi]) >= cosT - 1e-6) out.addScaledVector(fn[oj], this.faceArea(oj) + 1e-9);
+      for (const oj of vf[vi]) if (oj === fi || fn[oj].dot(fn[fi]) >= cosT - 1e-6) out.addScaledVector(fn[oj], weight(oj));
       return out.lengthSq() > 0 ? out.normalize() : fn[fi].clone();
     }));
+  }
+
+  _trueArea(fi) { // also right for concave faces
+    const f = this.faces[fi];
+    let x = 0, y = 0, z = 0;
+    for (let i = 0; i < f.length; i++) { const p = this.positions[f[i]], q = this.positions[f[(i + 1) % f.length]]; x += (p[1] - q[1]) * (p[2] + q[2]); y += (p[2] - q[2]) * (p[0] + q[0]); z += (p[0] - q[0]) * (p[1] + q[1]); }
+    return Math.hypot(x, y, z) / 2;
   }
 
   vertexFaces() {
@@ -689,7 +701,7 @@ export class EditMesh {
         g.push(t); corners.push(ci);
       });
       while (g.length > 1 && g[0] === g[g.length - 1]) { g.pop(); corners.pop(); }
-      if (new Set(g).size >= 3) { const r = this._pick(this._rec(fi), corners); r.f = g; recs.push(r); }
+      if (new Set(g).size >= (f.length === 2 ? 2 : 3)) { const r = this._pick(this._rec(fi), corners); r.f = g; recs.push(r); }
     });
     this._setRecs(recs);
     this.removeUnusedVerts();

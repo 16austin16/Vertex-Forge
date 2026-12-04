@@ -95,6 +95,10 @@ The **Modifiers** tab (or the **Modifiers** button) adds effects that stay edita
 - **Array** and **Circular array** repeat a shape: fences, railings, steps, spiral stairs.
 - **Lathe / Screw** turns a flat outline into pipes, columns and bowls. In Edit mode move the plane away from its origin first.
 - **Twist / Bend / Taper**, **Subdivision**, **Noise**, **Wireframe** (grates) and **Boolean** (cuts another object out, which stays movable: **Hide it** also keeps it out of the export).
+- **Skin** turns a Line into a pipe, cable or railing. **Curve** runs an object along a Line: fences, curbs, handrails (**Repeat to fit**). Make the line with **+ Add → Line** or **New line**; in Edit mode press `E` to add points. Lines are not exported by themselves.
+- **Scatter on surface** spreads copies of an object (rubble, trash, grass). The copies become part of the mesh, so leave collision objects without it. **Shrinkwrap** presses decals and paths onto uneven ground.
+- **Lattice** bends an object with a cage (**New cage**), **Wave** makes corrugated sheets, **Corrective smooth** repairs creases after a bend.
+- **Decimate** lowers the triangle count. **Weighted normal** below a **Bevel** keeps large faces flat.
 
 The export and collision use the result, so watch the triangle count in the tab. In Edit mode you edit the original mesh and the result is shown in blue. To edit the result itself, for example to texture single faces of it, press **Apply** first. Lengths follow the object's scale: **Apply Transforms** first makes them metres.
 

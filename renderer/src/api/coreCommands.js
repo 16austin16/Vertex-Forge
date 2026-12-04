@@ -74,7 +74,7 @@ export function registerCoreCommands(app) {
     } });
 
   // ----- creation -----
-  R({ name: 'create_primitive', description: `Add a primitive (${Object.keys(PRIMITIVES).join(', ')}). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions.`,
+  R({ name: 'create_primitive', description: `Add a primitive (${Object.keys(PRIMITIVES).join(', ')}). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions; line: points [[x,y,z],...] (not exported; use the skin modifier for a pipe, or as the object of a curve modifier).`,
     params: { type: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg x,y,z]?', scale: 'number|[x,y,z]?', color: '#hex?' },
     run: (a, p) => {
       const o = a.addPrimitive(p.type, { ...p, mat: p.color ? { color: p.color } : p.mat, position: p.position || [0, 0, 0] }, false);

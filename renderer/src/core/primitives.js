@@ -139,5 +139,6 @@ export const PRIMITIVES = {
   cylinder: { label: 'Cylinder', make: (o = {}) => cylinder(o.radius ?? 1, o.height ?? 2, o.segments ?? 32) },
   cone: { label: 'Cone', make: (o = {}) => cone(o.radius ?? 1, o.height ?? 2, o.segments ?? 32) },
   sphere: { label: 'UV Sphere', make: (o = {}) => uvSphere(o.radius ?? 1, o.segments ?? 32, o.rings ?? 16) },
+  line: { label: 'Line', props: { lines: { smooth: false, steps: 8 }, noExport: true }, mat: { color: '#ffb454' }, make: (o = {}) => { const P = o.points?.map((p) => p.slice(0, 3).map(Number)) || [[-1, 0, 0], [0, 0, 0], [1, 0, 0]]; return new EditMesh(P, P.slice(1).map((_, i) => [i, i + 1])); } },
   torus: { label: 'Torus', make: (o = {}) => torus(o.radius ?? 1, o.tube ?? 0.25, o.segments ?? 48, o.sides ?? 12) },
 };

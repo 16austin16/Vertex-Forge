@@ -1,6 +1,7 @@
 // EditMode — vertex / edge / face editing of one object's EditMesh.
 import { startLoopCut } from './loopCut.js';
 import { grabVerts } from './grab.js';
+import { EditMesh } from '../core/EditMesh.js';
 import { cloneShared } from '../core/snapshot.js';
 import * as THREE from 'three';
 
@@ -20,6 +21,88 @@ export class EditMode {
     this.pivot = new THREE.Object3D();
     this.pivot.name = '__edit_pivot__';
     this.modal = null;
+    // lines and cages have no faces
+    const both = ['inset', 'mergeFaces', 'triangulate', 'loopCut', 'knife', 'knifeCut', 'separate', 'duplicateFaces', 'flip', 'recalcNormals', 'mergeByDistance', 'edgesToLine'], cage = ['extrude', 'deleteSelected', 'subdivide', 'fill', 'merge'];
+    for (const k of [...both, ...cage]) {
+      const fn = this[k];
+      this[k] = (...a) => {
+        const p = this.obj?.userData.vf.props;
+        if (p?.lattice) { this.app.toast('The points of a cage can only be moved', 'warn'); return; }
+        if (p?.lines && both.includes(k)) { this.app.toast('Not for lines: they have points and edges only', 'warn'); return; }
+        if (p?.lines && this.lineOps[k]) return this.lineOps[k](...a);
+        return fn.apply(this, a);
+      };
+    }
+    this.lineOps = { extrude: () => this._lineExtrude(), deleteSelected: () => this._lineDelete(), subdivide: () => this._lineSplit(), fill: () => this._lineJoin() };
+  }
+
+  // ---------- lines ----------
+  /** E: a new point joined to every selected one, moved with the mouse. */
+  _lineExtrude() {
+    const vs = [...this.selectedVertSet()], m = this.mesh;
+    if (!vs.length) { this.app.toast('Select a point to continue from', 'warn'); return; }
+    const before = m.clone(), news = new Set(vs.map((v) => { const n = m.positions.push(m.positions[v].slice()) - 1; m.faces.push([v, n]); return n; }));
+    m._sync();
+    this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: news });
+    grabVerts(this.app, news, {
+      label: 'Add point',
+      onEnd: () => { this._autoMerge(news); this._afterTopologyChange('Add point'); },
+      onCancel: () => { this.obj.userData.vf.editMesh = before; this._afterTopologyChange(null, { keepFaces: new Set(), keepVerts: new Set(vs) }); },
+    });
+  }
+  _lineDelete() {
+    const m = this.mesh;
+    if (this.selectMode === 'edge') {
+      const es = new Set(this.selectedEdges().map(([a, b]) => this._ek(a, b)));
+      if (!es.size) return;
+      if (es.size >= m.faces.length) { this.app.toast('A line needs at least one edge. Delete the object in Object mode instead', 'warn'); return; }
+      m.deleteFaces(new Set(m.faces.flatMap((f, i) => (es.has(this._ek(...f)) ? [i] : []))));
+    } else {
+      const vs = this.selectedVertSet();
+      if (!vs.size) return;
+      let E = m.faces.map((f) => f.slice());
+      for (const v of vs) {
+        const nb = [...new Set(E.filter((f) => f.includes(v)).map(([a, b]) => (a === v ? b : a)))];
+        E = E.filter((f) => !f.includes(v));
+        if (nb.length === 2 && !E.some((f) => f.includes(nb[0]) && f.includes(nb[1]))) E.push(nb); // stays connected
+      }
+      if (!E.length) { this.app.toast('A line needs at least 2 points. Delete the object in Object mode instead', 'warn'); return; }
+      m.faces = E; m.uvs = E.map(() => null); m.faceMat = E.map(() => 0); m.colors = {};
+      m.removeUnusedVerts();
+    }
+    this._afterTopologyChange('Delete', { keepFaces: new Set(), keepVerts: new Set() });
+  }
+  _lineSplit() {
+    const m = this.mesh, sel = this.selectedEdges(), es = new Set((sel.length ? sel : m.edges()).map(([a, b]) => this._ek(a, b))), keep = new Set(this.selectedVertSet()), F = [];
+    for (const [a, b] of m.faces) {
+      if (!es.has(this._ek(a, b))) { F.push([a, b]); continue; }
+      const n = m.positions.push(m.positions[a].map((x, i) => (x + m.positions[b][i]) / 2)) - 1;
+      keep.add(n); F.push([a, n], [n, b]);
+    }
+    m.faces = F; m.uvs = F.map(() => null); m.faceMat = F.map(() => 0); m.colors = {};
+    this._afterTopologyChange('Subdivide', { keepFaces: new Set(), keepVerts: keep });
+  }
+  _lineJoin() {
+    const vs = [...this.selectedVertSet()], m = this.mesh;
+    if (vs.length !== 2) { this.app.toast('Select 2 points to join', 'warn'); return; }
+    if (m.faces.some((f) => f.includes(vs[0]) && f.includes(vs[1]))) { this.app.toast('These points are already joined', 'warn'); return; }
+    m.faces.push(vs); m._sync();
+    this._afterTopologyChange('Join points', { keepFaces: new Set(), keepVerts: new Set(vs) });
+  }
+  /** Selected edges as a new line object. */
+  edgesToLine() {
+    const es = this.selectedEdges();
+    if (!es.length) { this.app.toast('Select edges first', 'warn'); return null; }
+    const id = new Map(), P = [], at = (v) => { if (!id.has(v)) { id.set(v, P.length); P.push(this.mesh.positions[v].slice()); } return id.get(v); };
+    const F = es.map(([a, b]) => [at(a), at(b)]), o = this.obj;
+    const n = this.app.addPrimitive('line', { name: o.name + '_line', position: o.position.toArray(), points: [[0, 0, 0], [1, 0, 0]] }, false); // leaves Edit mode
+    n.quaternion.copy(o.quaternion); n.scale.copy(o.scale);
+    n.userData.vf.editMesh = new EditMesh(P, F);
+    this.app.sm.updateGeometry(n);
+    this.app.sm.emit('selection', this.app.sm.selection);
+    this.app.commit('Edges to line');
+    this.app.toast(`Made ${n.name} from ${es.length} edge${es.length > 1 ? 's' : ''}`);
+    return n;
   }
 
   get mesh() { return this.obj?.userData.vf.editMesh; }
@@ -28,6 +111,8 @@ export class EditMode {
     this.obj = obj;
     this._snapFaceData();
     this.selVerts.clear(); this.selFaces.clear();
+    this._faceAfter = !!obj.userData.vf.props.lines && this.selectMode === 'face'; // lines have no faces
+    if (this._faceAfter) this.selectMode = 'vertex';
     obj.add(this.group);
     this.app.viewport.overlays.add(this.pivot);
     this.rebuildOverlay();
@@ -38,10 +123,12 @@ export class EditMode {
     this.obj?.remove(this.group);
     this.app.viewport.overlays.remove(this.pivot);
     this.clearOverlay();
+    if (this._faceAfter) { this.selectMode = 'face'; this._faceAfter = false; }
     this.obj = null;
   }
 
   setSelectMode(m) {
+    if (m === 'face' && this.obj?.userData.vf.props.lines) { this.app.toast('Not for lines: they have points and edges only', 'warn'); return; }
     if (m === 'face') this._openOnly = false;
     if (m === this.selectMode) return;
     // convert selection
@@ -623,7 +710,7 @@ export class EditMode {
 
   /** Auto-merge: after moving or extruding, weld the moved vertices onto vertices and edges they now touch. */
   _autoMerge(verts) {
-    if (!this.app.settings.get('autoMerge')) return;
+    if (!this.app.settings.get('autoMerge') || this.obj.userData.vf.props.lattice) return;
     const P = this.mesh.positions, dist = 0.001, moved = new Set(verts), map = new Map();
     for (const v of moved) {
       const p = P[v];
@@ -632,7 +719,7 @@ export class EditMode {
         if (Math.hypot(p[0] - P[i][0], p[1] - P[i][1], p[2] - P[i][2]) <= dist) { map.set(v, i); break; }
       }
     }
-    const r = this.mesh.joinVertsToEdges(dist, new Set([...moved].filter((v) => !map.has(v))));
+    const r = this.obj.userData.vf.props.lines ? { joined: 0, origin: this.mesh.faces.map((_, i) => i) } : this.mesh.joinVertsToEdges(dist, new Set([...moved].filter((v) => !map.has(v))));
     remapFaceData(this.obj, r.origin);
     if (map.size) this.mesh._collapseWithMap(map);
     if (!map.size && !r.joined) return;

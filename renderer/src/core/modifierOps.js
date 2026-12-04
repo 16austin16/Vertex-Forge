@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { EditMesh } from './EditMesh.js';
 import { booleanMesh } from './boolean.js';
+import { keepRest } from './modifierOps2.js';
 
 export const MAX_FACES = 300000;
 const AX = { x: 0, y: 1, z: 2 };
@@ -38,19 +39,19 @@ export function mirror(m, p) {
   for (const ax of ['x', 'y', 'z']) {
     if (!p[ax]) continue;
     const k = AX[ax], keep = p.flip ? -1 : 1;
-    if (p.bisect) {
+    if (p.bisect && m.faces.every((f) => f.length > 2)) {
       m.slicePlane([0, 1, 2].map((i) => (i === k ? 1 : 0)), 0);
       const gone = new Set();
       m.faces.forEach((f, i) => { const c = f.reduce((s, v) => s + m.positions[v][k], 0) / f.length; if (c * keep < -1e-6) gone.add(i); });
       m.deleteFaces(gone);
     }
-    const tol = p.merge ? p.mergeDistance : -1;
+    const tol = p.merge ? p.mergeDistance : -1, lines = m.faces.every((f) => f.length === 2);
     const on = (v) => Math.abs(m.positions[v][k]) <= tol;
     if (p.merge) {
       m.positions.forEach((q) => { if (Math.abs(q[k]) <= tol) q[k] = 0; });
       // faces lying in the mirror plane would end up inside
       const flat = new Set(m.faces.flatMap((f, i) => (f.every(on) ? [i] : [])));
-      if (flat.size && flat.size < m.faces.length) m.deleteFaces(flat);
+      if (!lines && flat.size && flat.size < m.faces.length) m.deleteFaces(flat);
     }
     guard(m.faces.length * 2);
     const s = [1, 1, 1]; s[k] = -1;
@@ -189,7 +190,7 @@ function fitSphere(pts) {
 }
 
 /** Faces lying flat against each other become one, so that cuts left by booleans don't limit the bevel. Returns m unchanged if unsure. */
-function joinFlat(m, keyOf) {
+export function joinFlat(m, keyOf) {
   const P = m.positions, fn = normals(m), E = new Map();
   m.faces.forEach((f, fi) => f.forEach((a, i) => { const k = ek(a, f[(i + 1) % f.length]); if (!E.has(k)) E.set(k, []); E.get(k).push({ fi, a }); }));
   const root = m.faces.map((_, i) => i), find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
@@ -497,7 +498,9 @@ export function bevel(m, p) {
 export function screw(m, p) {
   m._sync();
   const fn = normals(m), P = m.positions, dirE = new Map();
-  m.faces.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = ek(a, b); dirE.set(k, dirE.has(k) ? null : { a, b, fi }); }));
+  const lines = m.faces.every((f) => f.length === 2);
+  if (lines) m.faces.forEach(([a, b], fi) => dirE.set(ek(a, b), { a, b, fi }));
+  else m.faces.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = ek(a, b); dirE.set(k, dirE.has(k) ? null : { a, b, fi }); }));
   const edges = [...dirE.values()].filter(Boolean);
   if (!edges.length) throw new Error('Needs an open outline to turn, such as a Plane (a closed shape has no outline)');
   const N = p.steps, A = rad(p.angle), full = Math.abs(Math.abs(p.angle) - 360) < 1e-6 && Math.abs(p.rise) < 1e-9;
@@ -510,7 +513,12 @@ export function screw(m, p) {
   // which way the outline moves at the start
   let s = 0;
   m.faces.forEach((_, fi) => { const c = m.faceCenter(fi, new THREE.Vector3()); s += dot(fn[fi], add(mul(cross(ax.toArray(), c.toArray()), A), ax.toArray(), p.rise)) * m.faceArea(fi); });
-  const flip = s > 0, r0 = m.clone();
+  if (lines) for (const { a, b } of edges) { // a drawn profile: away from the axis
+    const c = mul(add(P[a], P[b]), 0.5), out = c.slice();
+    out[AX[p.axis]] = 0;
+    s += dot(cross(mul(cross(ax.toArray(), c), A), sub(P[b], P[a])), out);
+  }
+  const flip = lines ? s < 0 : s > 0, r0 = m.clone();
   // distance along the outline, for UVs
   const next = new Map(edges.map((e) => [e.a, e])), dist = new Map();
   for (const e of edges) { if (dist.has(e)) continue; let d = 0; for (let x = e, g = 0; x && !dist.has(x) && g < edges.length + 1; x = next.get(x.b), g++) { dist.set(x, d); d += len(sub(P[x.b], P[x.a])); } }
@@ -524,7 +532,7 @@ export function screw(m, p) {
     r.uv = [[k * uStep, d + l], [k * uStep, d], [(k + 1) * uStep, d], [(k + 1) * uStep, d + l]];
     m._pushRec(r);
   }
-  if (!full && p.caps) for (const end of [0, 1]) r0.faces.forEach((f, i) => {
+  if (!full && p.caps && !lines) for (const end of [0, 1]) r0.faces.forEach((f, i) => {
     const c = r0._pick(r0._rec(i), end ? f.map((_, j) => f.length - 1 - j) : f.map((_, j) => j));
     c.f = c.f.map((q) => q + (end ? N * nV : 0));
     m._pushRec(c);
@@ -540,10 +548,12 @@ export function deform(m, p) {
   const bb = m.boundingBox(), lo = bb.min.toArray()[k], L = bb.max.toArray()[k] - lo;
   if (L < 1e-9) return m;
   const n = [0, 0, 0]; n[k] = 1;
-  for (let i = 1; i < p.cuts; i++) { m.slicePlane(n, lo + L * i / p.cuts); guard(m.faces.length); }
+  const lines = m.faces.every((f) => f.length === 2);
+  for (let i = 1; i < p.cuts && !lines; i++) { m.slicePlane(n, lo + L * i / p.cuts); guard(m.faces.length); }
   const A = rad(p.angle);
   // faces that stay flat enough bend as they are; others would fold
   if (p.mode === 'twist') m.triangulateFaces(new Set(m.faces.flatMap((f, i) => (f.length > 4 ? [i] : []))));
+  keepRest(m);
   const to = p.axis === p.toward ? ['x', 'y', 'z'][o1] : p.toward, b = AX[to];
   m.positions = m.positions.map((q) => {
     const t = (q[k] - lo) / L, r = q.slice();
@@ -580,6 +590,7 @@ export function wireframe(m, p) {
 }
 
 export function cast(m, p) {
+  keepRest(m);
   const c = m.boundingBox().getCenter(new THREE.Vector3()).toArray(), use = p.shape === 'cylinder' ? [1, 0, 1] : [1, 1, 1];
   const rel = m.positions.map((q) => sub(q, c)), rr = rel.map((q) => Math.hypot(q[0] * use[0], q[1] * use[1], q[2] * use[2]));
   const R = p.radius > 0 ? p.radius : rr.reduce((s, x) => s + x, 0) / (rr.length || 1);
@@ -588,6 +599,7 @@ export function cast(m, p) {
 }
 
 export function smooth(m, p) {
+  keepRest(m);
   const nb = m.positions.map(() => new Set());
   for (const [a, b] of m.edges()) { nb[a].add(b); nb[b].add(a); }
   for (let i = 0; i < p.repeat; i++) {
@@ -598,6 +610,7 @@ export function smooth(m, p) {
 }
 
 export function displace(m, p) {
+  keepRest(m);
   const h = (x, y, z) => { let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1440662683) ^ Math.imul(p.seed | 0, 1274126177); n = Math.imul(n ^ (n >>> 13), 1103515245); return ((n ^ (n >>> 16)) >>> 0) / 4294967295; };
   const s3 = (t) => t * t * (3 - 2 * t);
   const noise = (q) => {

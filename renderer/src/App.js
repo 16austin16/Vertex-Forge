@@ -1,5 +1,5 @@
 // App — wires everything together. Exposed as window.app (and to MCP execute_js).
-import { finalMesh, Modifiers, registerModifierCommands } from './core/modifiers.js';
+import { finalMesh, Modifiers, registerModifierCommands, isLine, isCage, lineMesh } from './core/modifiers.js';
 import * as THREE from 'three';
 import { Events } from './core/Events.js';
 import { Settings } from './core/Settings.js';
@@ -114,7 +114,7 @@ export class App {
       const g = this.settings.get('gridSize');
       position = [Math.round(p.x / g) * g, p.y, Math.round(p.z / g) * g];
     }
-    const obj = this.sm.addMesh(em, { name: opts.name || P.label.replace(/\s+/g, ''), position, rotation: opts.rotation, scale: opts.scale, mat: opts.mat, props: opts.props });
+    const obj = this.sm.addMesh(em, { name: opts.name || P.label.replace(/\s+/g, ''), position, rotation: opts.rotation, scale: opts.scale, mat: opts.mat || P.mat, props: { ...P.props, ...opts.props } });
     if (this.mode === 'edit') this.setMode('object');
     this.sm.select([obj]);
     if (commit) this.commit('Add ' + P.label);
@@ -169,6 +169,9 @@ export class App {
     const sel = this.sm.selection;
     const target = this.sm.active;
     if (sel.length < 2) { this.toast('Select 2+ objects to join', 'warn'); return; }
+    if (sel.some(isCage)) { this.toast('A cage cannot be joined', 'warn'); return; }
+    const bare = (o) => isLine(o) && !!finalMesh(o).linesOnly, lines = bare(target);
+    if (sel.some((o) => bare(o) !== lines)) { this.toast('Lines can only be joined with lines: give the line a Skin first', 'warn', 5000); return; }
     try { this.modifiers.bake(target); } catch (e) { this.toast(`Join: ${target.name}: ${e.message}`, 'warn', 6000); return; }
     target.updateMatrixWorld();
     const inv = target.matrixWorld.clone().invert();
@@ -183,7 +186,7 @@ export class App {
         tm.push(cloneShared(m));
         return tm.length - 1;
       });
-      const src = finalMesh(o).clone();
+      const src = (lines ? lineMesh(o) : finalMesh(o)).clone();
       src.faceMat = src.faceMat.map((s) => remap[s] ?? 0);
       target.userData.vf.editMesh.append(src, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       this.sm.remove(o);
@@ -199,6 +202,7 @@ export class App {
   booleanSelected(op) {
     const target = this.sm.active, others = this.sm.selection.filter((o) => o !== target);
     if (!target || !others.length) { this.toast('Select 2 or more objects first', 'warn'); return null; }
+    if (this.sm.selection.some((o) => isCage(o) || (isLine(o) && finalMesh(o).linesOnly))) { this.toast('Lines and cages have no surface to cut with', 'warn'); return null; }
     if (this.mode === 'edit') this.setMode('object');
     try {
       const r = booleanObjects(this, target, others, op);
@@ -219,6 +223,7 @@ export class App {
   /** Bake object transform into the mesh (like Blender's Apply All Transforms). */
   applyTransforms(objs = this.sm.selection) {
     for (const o of objs) {
+      if (isCage(o)) continue; // its points are relative to the cage's own box
       o.updateMatrix();
       o.userData.vf.editMesh.applyMatrix(o.matrix);
       o.position.set(0, 0, 0); o.quaternion.identity(); o.scale.set(1, 1, 1);
@@ -230,6 +235,7 @@ export class App {
   /** Move the object origin to its geometry centre (or bottom centre). */
   originToGeometry(objs = this.sm.selection, where = 'center') {
     for (const o of objs) {
+      if (isCage(o)) continue;
       const em = o.userData.vf.editMesh;
       const bb = em.boundingBox();
       const c = bb.getCenter(new THREE.Vector3());
