@@ -1,5 +1,6 @@
 // "Work Together" window, the menubar chip and the commands for Claude.
 import { el, btn } from '../ui/dom.js';
+import { isRoomCode } from './Rendezvous.js';
 
 const area = (value = '', ph = '') => el('textarea', { class: 'vf-input collab-code', rows: 4, readonly: value ? 'true' : undefined, placeholder: ph, spellcheck: 'false' }, value);
 const copyBtn = (ta, app) => btn('Copy', async () => { ta.select(); try { await navigator.clipboard.writeText(ta.value); } catch { document.execCommand('copy'); } app.toast('Copied: send it to your friend (Discord, WhatsApp…)'); });
@@ -22,10 +23,25 @@ export function showCollabDialog(app) {
     show(nameRow(),
       p('Work on the same scene at the same time. One of you hosts with the scene open; the other joins and gets a copy. Every change shows up for both of you. Ctrl+Z only undoes your own changes, and what you hide is hidden only for you. An object one of you edits in Edit mode is locked for the other.'),
       el('div', { class: 'collab-btns' }, btn('Host: invite a friend', hostStep, 'primary'), btn('Join a friend', joinStep)),
-      p('You swap two codes, no account needed. The connection goes straight between your computers (public STUN servers of Google and Cloudflare only tell each side its internet address). On some strict networks it cannot connect; then install a VPN such as Tailscale on both computers and try again.'));
+      p('The host gets a code and sends it; the friend types it in and joins. No account needed. Two public WebTorrent trackers pass the connection details (sealed with the code), then the connection goes straight between your computers (public STUN servers of Google and Cloudflare only tell each side its internet address). On some strict networks it cannot connect; then install a VPN such as Tailscale on both computers and try again.'));
   };
 
+  const codeView = (code) => {
+    const box = el('input', { class: 'vf-input collab-room', value: code, readonly: 'true' });
+    return [box, el('div', { class: 'collab-btns' }, copyBtn(box, app))];
+  };
   const hostStep = async () => {
+    show(p('Getting your code…'));
+    let code;
+    try { code = await c.host(); } catch (e) { show(p('Could not start: ' + e.message), el('div', { class: 'collab-btns' }, btn('Use two codes instead', manualHost), btn('Back', home))); return; }
+    show(el('b', {}, 'Send this code to your friend'), ...codeView(code),
+      p('They open Work together → Join a friend and type it in. That is all: you can close this window, they join on their own while Vertex Forge stays open. Several friends can use the same code until you stop working together.'),
+      el('div', { class: 'collab-btns' }, btn('Close', () => close(), 'primary'), btn('Use two codes instead', manualHost)));
+    const ev = () => { if (c.peers.size && body.isConnected) { c.events.removeEventListener('change', ev); people(); } };
+    c.events.addEventListener('change', ev);
+  };
+
+  const manualHost = async () => {
     show(p('Making an invite…'));
     let inv;
     try { inv = await c.invite(); } catch (e) { show(p('Could not start: ' + e.message), btn('Back', home)); return; }
@@ -45,7 +61,26 @@ export function showCollabDialog(app) {
   };
 
   const joinStep = () => {
-    const inv = area('', 'Paste the invite code from the host'), status = p('');
+    const inv = el('input', { class: 'vf-input collab-room', placeholder: 'VF-XXXX-XXXX-XXXX' }), status = p('');
+    inv.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') go.click(); });
+    let busy = false;
+    const go = btn('Join', async () => {
+      if (busy) return;
+      if (inv.value.trim().startsWith('VF1-')) return manualJoin(inv.value);
+      busy = true;
+      try {
+        await c.joinByCode(inv.value, (t) => { status.textContent = t; });
+        app.toast('Joined: you are working together');
+        if (body.isConnected) people();
+      } catch (e) { status.textContent = e.message; } finally { busy = false; }
+    }, 'primary');
+    show(nameRow(), el('b', {}, 'Type the code from the host'), inv, el('div', { class: 'collab-btns' }, go, btn('Back', home)), status,
+      p('Your current scene is replaced by theirs. Save it first if you need it.'));
+    inv.focus();
+  };
+
+  const manualJoin = (code = '') => {
+    const inv = area(code, 'Paste the invite code from the host'), status = p('');
     const go = btn('Make my reply code', async () => {
       try {
         status.textContent = 'Working…';
@@ -56,6 +91,7 @@ export function showCollabDialog(app) {
       } catch (e) { status.textContent = e.message; }
     }, 'primary');
     show(nameRow(), el('b', {}, 'Paste the invite code from the host'), inv, el('div', { class: 'collab-btns' }, go, btn('Back', home)), status);
+    if (code) go.click();
   };
 
   const people = () => {
@@ -68,9 +104,9 @@ export function showCollabDialog(app) {
         el('span', { style: 'flex:1' }), btn('Go to view', () => { c.goTo(id); close(); })));
     }
     const acts = el('div', { class: 'collab-btns' });
-    if (c.role === 'host') acts.append(btn('Invite another friend', hostStep));
+    if (c.role === 'host') acts.append(btn(c.room ? 'Show the join code' : 'Invite another friend', hostStep));
     acts.append(btn('Leave', async () => { await c.leave(); home(); }, 'danger'));
-    show(list, acts, p(c.role === 'host' ? 'You host: Save keeps the project in your file as usual. When you leave, the others keep a copy.' : 'Save (Ctrl+S) keeps a copy of the scene on your computer. When the host stops, you keep your copy.'));
+    show(list, ...(c.room ? [p('Friends join with ' + c.room.code)] : []), acts, p(c.role === 'host' ? 'You host: Save keeps the project in your file as usual. When you leave, the others keep a copy.' : 'Save (Ctrl+S) keeps a copy of the scene on your computer. When the host stops, you keep your copy.'));
   };
 
   home();
@@ -100,10 +136,11 @@ export function registerCollabCommands(app) {
   const R = (d) => app.commands.register(d);
   const c = app.collab;
   let inv = null;
-  R({ name: 'collab_invite', description: 'Work together: host the scene and make an invite code for one friend. Then collab_accept with their reply code.', params: { name: 'string? your name' }, run: async (_, p) => { if (p.name) app.settings.set('collabName', p.name); inv = await c.invite(); return { code: inv.code }; } });
+  R({ name: 'collab_host', description: 'Work together: host the scene and get the one code friends join with (VF-XXXX-XXXX-XXXX). Nothing more is needed on the host side.', params: { name: 'string? your name' }, run: async (_, p) => { if (p.name) app.settings.set('collabName', p.name); return { code: await c.host() }; } });
+  R({ name: 'collab_invite', description: 'Work together, the two-code way: host the scene and make an invite code for one friend. Then collab_accept with their reply code.', params: { name: 'string? your name' }, run: async (_, p) => { if (p.name) app.settings.set('collabName', p.name); inv = await c.invite(); return { code: inv.code }; } });
   R({ name: 'collab_accept', description: 'Host: connect with the reply code the friend sent back.', params: { reply: 'string' }, run: async (_, p) => { if (!inv) throw new Error('collab_invite first'); return { friend: await inv.accept(p.reply) }; } });
   let joining = null;
-  R({ name: 'collab_join', description: 'Join a friend: from their invite code, returns the reply code to send back. The scene arrives once they accept it (collab_status).', params: { code: 'string', name: 'string? your name' }, run: async (_, p) => { if (p.name) app.settings.set('collabName', p.name); joining = await c.join(p.code); joining.joined.catch(() => {}); return { reply: joining.reply, host: joining.hostName }; } });
+  R({ name: 'collab_join', description: 'Join a friend: with their VF-XXXX-XXXX-XXXX code, waits until the scene has arrived. With a VF1- invite code (two-code way), returns the reply code to send back; the scene arrives once they accept it (collab_status).', params: { code: 'string', name: 'string? your name' }, run: async (_, p) => { if (p.name) app.settings.set('collabName', p.name); if (isRoomCode(p.code)) return { host: await c.joinByCode(p.code) }; joining = await c.join(p.code); joining.joined.catch(() => {}); return { reply: joining.reply, host: joining.hostName }; } });
   R({ name: 'collab_status', description: 'Working together: role, people, what they select and edit.', params: {}, run: () => ({ role: c.role, me: c.name, people: [...c.people].map(([id, x]) => ({ name: x.name, selected: (c.presence.get(id)?.sel || []).map((i) => app.sm.getById(i)?.name), editing: app.sm.getById(c.presence.get(id)?.editing)?.name || null })) }) });
   R({ name: 'collab_leave', description: 'Stop working together (the scene stays).', params: {}, run: async () => { await c.leave(); return { ok: true }; } });
 }

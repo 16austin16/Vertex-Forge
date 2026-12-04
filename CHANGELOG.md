@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.9.0-beta.5
 
 ### Added
 - Custom doors: model your own door, then FiveM tab → **Door** (Hinged, Sliding, Roll-up or Garage) to make it open in game like the game's doors. The export gives it its own model with a box collision inside and puts its turning point on the hinge for you. **Preview** shows how it will open. Hinge side and collision material can be chosen.
 
 ### Changed
+- Work together: the host only sends one short code (VF-XXXX-XXXX-XXXX). The friend types it in Join a friend and joins on their own; the host does nothing more and can close the window. The same code works for more friends until the host stops. Two public WebTorrent trackers pass the connection details, sealed with the code. The two-code way is still there (Use two codes instead).
 - Collision from selection leaves custom doors out, so the doorway stays open.
 - Work together: hiding objects and collections (and Isolate) is now your own. It no longer hides them for the others, and a friend who joins sees everything.
 

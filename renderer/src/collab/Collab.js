@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Peer } from './Peer.js';
 import { Presence } from './Presence.js';
 import { sameMesh } from './codec.js';
+import { Room, newRoomCode, isRoomCode } from './Rendezvous.js';
 import { normalizeMat } from '../core/SceneManager.js';
 import { cloneShared } from '../core/snapshot.js';
 
@@ -73,8 +74,7 @@ export class Collab {
   /** Host: start (if needed) and make an invite code for one more friend. Returns { code, accept(reply) }. */
   async invite() {
     if (this.role === 'guest') throw new Error('Only the host can invite');
-    if (this.app.mode === 'edit') this.app.setMode('object');
-    if (!this.role) { this.role = 'host'; this.app.commit('Start working together'); this._resync(); this._emit(); }
+    this._startHosting();
     const peer = new Peer(), pid = rid();
     const code = await peer.invite({ kind: 'invite', name: this.name, id: this.id });
     const accept = async (reply) => {
@@ -86,6 +86,68 @@ export class Collab {
       return person.name;
     };
     return { code, accept, cancel: () => peer.close() };
+  }
+
+  _startHosting() {
+    if (this.app.mode === 'edit') this.app.setMode('object');
+    if (!this.role) { this.role = 'host'; this.app.commit('Start working together'); this._resync(); this._emit(); }
+  }
+
+  /** Host: the one code friends join with (made once, valid until you stop). The host does nothing more:
+   *  a friend's copy knocks, gets an invite, sends its reply, all through the meeting servers. */
+  async host() {
+    if (this.role === 'guest') throw new Error('Only the host can invite');
+    if (this.room) return this.room.code;
+    const pending = new Map(); // friend's room id -> invite waiting for their reply
+    const room = new Room(newRoomCode(), async (m, from, offerId) => {
+      if (this.room !== room) return;
+      if (m.t === 'knock') {
+        if (pending.has(from)) return; // knocked again before our answer arrived
+        const inv = await this.invite();
+        pending.set(from, inv);
+        setTimeout(() => { if (pending.get(from) === inv) { pending.delete(from); inv.cancel(); } }, 90000);
+        room.answer(from, offerId, { t: 'invite', code: inv.code });
+      } else if (m.t === 'reply') {
+        const inv = pending.get(from);
+        if (!inv) return;
+        pending.delete(from);
+        inv.accept(m.code).catch((e) => console.error('[collab] reply', e));
+      }
+    });
+    await room.start();
+    this._startHosting();
+    this.room = room;
+    this._emit();
+    return room.code;
+  }
+
+  /** Friend: join with the host's one code (VF-XXXX-XXXX-XXXX). Resolves when the scene has arrived. */
+  async joinByCode(code, onStatus = () => {}) {
+    if (!isRoomCode(code)) throw new Error('This is not a join code (it looks like VF-ABCD-EFGH-JKLM)');
+    if (this.role) throw new Error('You are already working together');
+    let j = null, hostPeer = null, fail;
+    const failed = new Promise((_, rej) => { fail = rej; });
+    const room = new Room(code, async (m, from) => {
+      if (m.t !== 'invite' || j) return;
+      hostPeer = from;
+      try {
+        onStatus('Found the host, connecting…');
+        j = await this.join(m.code);
+        j.joined.catch(fail);
+        onStatus(`Connecting to ${j.hostName}…`);
+        for (let i = 0; i < 6 && !this.role; i++) { room.broadcast({ t: 'reply', code: j.reply }, hostPeer); await new Promise((r) => setTimeout(r, 4000)); }
+      } catch (e) { fail(e); }
+    });
+    try {
+      onStatus('Looking for the host…');
+      await room.start();
+      const knock = async () => { for (let i = 0; i < 10 && !j; i++) { await room.broadcast({ t: 'knock' }); await new Promise((r) => setTimeout(r, 3000)); } };
+      knock();
+      const found = new Promise((res) => { const t = setInterval(() => { if (j) { clearInterval(t); res(); } }, 200); setTimeout(() => clearInterval(t), 31000); });
+      await Promise.race([found, failed, new Promise((_, rej) => setTimeout(() => !j && rej(new Error('No host answered this code. Check the code, and that the host still has Vertex Forge open')), 31000))]);
+      const host = await Promise.race([j.joined, failed, new Promise((_, rej) => setTimeout(() => !this.role && rej(new Error('Could not connect to the host. On some strict networks this fails: try a VPN such as Tailscale on both computers')), 60000))]);
+      return host;
+    } catch (e) { j?.cancel(); throw e; } finally { room.stop(); }
   }
 
   /** Friend: from the host's invite code to the reply code. Resolves `joined` when the scene has arrived. */
@@ -110,6 +172,7 @@ export class Collab {
     this.app.toast('You stopped working together. The scene stays as it is');
   }
   _reset() {
+    this.room?.stop(); this.room = null;
     this.role = null; this.peers.clear(); this.people.clear(); this.pending.clear();
     this.presence.clear();
     this._emit();
