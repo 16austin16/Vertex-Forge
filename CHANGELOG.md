@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0-beta.4
 
 ### Added
 - Copy and paste objects with Ctrl+C and Ctrl+V, also into another project. Buttons in the Object bar, the Edit menu and right-click.
