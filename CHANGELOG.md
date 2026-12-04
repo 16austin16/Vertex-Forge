@@ -11,6 +11,7 @@
 
 ### Fixed
 - Looking around with the mouse no longer sometimes spins the camera far round or straight at the ground when the mouse moves fast (a single bogus mouse jump from the system is now ignored).
+- Work together: when the other person moves, turns or scales an object, or changes its material, your copy no longer builds its whole mesh again (a big model froze the view for a moment every time), and an unchanged mesh is not sent again. Building a mesh for the view is also about a third faster, which helps imports and edits on big models.
 
 ## 0.9.0-beta.4
 

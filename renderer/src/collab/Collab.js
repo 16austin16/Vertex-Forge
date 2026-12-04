@@ -5,24 +5,15 @@
 import * as THREE from 'three';
 import { Peer } from './Peer.js';
 import { Presence } from './Presence.js';
+import { sameMesh } from './codec.js';
+import { normalizeMat } from '../core/SceneManager.js';
+import { cloneShared } from '../core/snapshot.js';
 
 const COLORS = ['#ff9f1c', '#2ec4b6', '#e71d36', '#a06cd5', '#3a86ff', '#8ac926'];
 const COLL = '#coll';
 const EXT = '#ext:';
 const rid = () => Math.random().toString(36).slice(2, 10);
 
-const sameArr = (a, b) => a === b;
-function sameMesh(a, b) {
-  if (a === b) return true;
-  if (!a?.packed || !b?.packed) return false;
-  for (const k of ['pos', 'len', 'idx', 'mat']) if (!sameArr(a[k], b[k])) return false;
-  if (a.smooth !== b.smooth || a.autoSmoothAngle !== b.autoSmoothAngle || a.weighted !== b.weighted) return false;
-  if (a.uv.has !== b.uv.has || a.uv.val !== b.uv.val) return false;
-  const ca = Object.keys(a.col), cb = Object.keys(b.col);
-  if (ca.length !== cb.length) return false;
-  for (const ch of ca) if (!b.col[ch] || a.col[ch].has !== b.col[ch].has || a.col[ch].val !== b.col[ch].val) return false;
-  return true;
-}
 function deepEq(a, b) {
   if (a === b) return true;
   if (typeof a !== typeof b || !a || !b || typeof a !== 'object') return false;
@@ -41,6 +32,14 @@ const withMine = (list, mine) => {
   const m = new Map((mine || []).map((c) => [c.id, c]));
   return sharedColls(list).map((c) => ({ ...c, visible: m.get(c.id)?.visible ?? true, open: m.get(c.id)?.open ?? true }));
 };
+
+const TRANSFORM = new Set(['position', 'quaternion', 'scale', 'visible', 'mesh']);
+/** The same object apart from where it is (and whether it is shown). */
+function onlyMoved(a, b, also = null) {
+  if (!sameMesh(a.mesh, b.mesh)) return false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!TRANSFORM.has(k) && k !== also && !deepEq(a[k], b[k])) return false;
+  return true;
+}
 
 function sameEntry(a, b) {
   if (a === b) return true;
@@ -241,9 +240,12 @@ export class Collab {
     try {
       const ups = (m.upsert || []).filter((j) => !skip(j.id)), rem = (m.remove || []).filter((id) => !skip(id));
       const coll = m.collections && !skip(COLL);
+      const moved = new Set(), recoloured = new Set(); // only moved / turned / scaled, or materials changed: no need to build the mesh again
       for (const j of ups) {
-        const o = sm.getById(j.id);
+        const o = sm.getById(j.id), prev = this.synced.get(j.id);
         j.visible = o ? o.userData.vf.selfVisible !== false : !sm.isolated;
+        if (o && prev && onlyMoved(prev, j)) moved.add(j.id);
+        else if (o && prev && onlyMoved(prev, j, 'mats')) recoloured.add(j.id);
         put(j.id, j);
         this.synced.set(j.id, j);
       }
@@ -256,7 +258,20 @@ export class Collab {
         sm.deserialize({ ...h.current, selection: sel }, { silent: true });
       } else {
         for (const id of rem) { const o = sm.getById(id); if (o) sm.remove(o); }
-        for (const j of ups) this._replace(j);
+        for (const j of ups) {
+          const o = moved.has(j.id) && sm.getById(j.id);
+          const r = !o && recoloured.has(j.id) && sm.getById(j.id);
+          if (o) { o.position.fromArray(j.position); o.quaternion.fromArray(j.quaternion); o.scale.fromArray(j.scale); o.updateMatrixWorld(true); if (sm.usesWorldUV(o)) sm.updateGeometry(o); }
+          else if (r) {
+            const uvOf = (ms) => JSON.stringify(ms.map((m) => m?.uv ?? null));
+            const before = uvOf(r.userData.vf.mats);
+            r.position.fromArray(j.position); r.quaternion.fromArray(j.quaternion); r.scale.fromArray(j.scale); r.updateMatrixWorld(true);
+            r.userData.vf.mats = j.mats.map((m) => normalizeMat(cloneShared(m)));
+            sm._rebuildMaterials(r);
+            if (uvOf(r.userData.vf.mats) !== before || sm.usesWorldUV(r)) sm.updateGeometry(r);
+            sm.emit('material', r);
+          } else this._replace(j);
+        }
       }
       for (const [k, v] of Object.entries(m.ext || {})) {
         if (skip(EXT + k)) continue;

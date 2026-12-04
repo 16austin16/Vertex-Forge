@@ -19,6 +19,8 @@ export class Peer {
     this.pc = new RTCPeerConnection({ iceServers: ICE });
     this.known = new Set(); // textures the other side has
     this.store = new Map(); // textures received
+    this.sentMeshes = new Map(); // object id -> mesh last sent (unchanged ones are not sent again)
+    this.gotMeshes = new Map(); // object id -> mesh last received
     this.onMessage = () => {};
     this.onOpen = () => {};
     this.onClose = () => {};
@@ -73,7 +75,7 @@ export class Peer {
   }
   async _send(msg) {
     if (this.closed || this.ch?.readyState !== 'open') return;
-    const bytes = await encode(msg, this.known), id = this._next++, n = Math.max(1, Math.ceil(bytes.length / CHUNK));
+    const bytes = await encode(msg, this.known, this.sentMeshes), id = this._next++, n = Math.max(1, Math.ceil(bytes.length / CHUNK));
     for (let i = 0; i < n; i++) {
       if (this.ch.bufferedAmount > 8 << 20) await new Promise((r) => { this.ch.onbufferedamountlow = () => { this.ch.onbufferedamountlow = null; r(); }; });
       if (this.closed || this.ch.readyState !== 'open') return;
@@ -97,7 +99,7 @@ export class Peer {
     let o = 0;
     for (const x of p.list) { all.set(x, o); o += x.length; }
     // decode in order: a later small message must not overtake a big one
-    this._rx = (this._rx || Promise.resolve()).then(() => decode(all, this.store)).then((m) => this.onMessage(m)).catch((e) => console.error('[collab] message', e));
+    this._rx = (this._rx || Promise.resolve()).then(() => decode(all, this.store, this.gotMeshes)).then((m) => this.onMessage(m)).catch((e) => console.error('[collab] message', e));
   }
 
   close() { this.closed = true; try { this.ch?.close(); } catch {} try { this.pc.close(); } catch {} }

@@ -141,7 +141,7 @@ export class EditMesh {
   }
 
   /** Triangulate one face; returns array of [cornerA, cornerB, cornerC] (corner = index into face array). */
-  triangulateCorners(fi) {
+  triangulateCorners(fi, faceNrm = null) {
     const f = this.faces[fi];
     const n = f.length;
     if (n < 3) return [];
@@ -150,14 +150,14 @@ export class EditMesh {
     if (n === 4) {
       // split along the shorter diagonal unless that produces a fold (concave quad)
       const d02 = dist2(P[0], P[2]), d13 = dist2(P[1], P[3]);
-      const nrm = this.faceNormal(fi, new THREE.Vector3());
+      const nrm = faceNrm || this.faceNormal(fi, new THREE.Vector3());
       const ok02 = triOk(P[0], P[1], P[2], nrm) && triOk(P[0], P[2], P[3], nrm);
       const ok13 = triOk(P[0], P[1], P[3], nrm) && triOk(P[1], P[2], P[3], nrm);
       if ((d02 <= d13 && ok02) || !ok13) return [[0, 1, 2], [0, 2, 3]];
       return [[0, 1, 3], [1, 2, 3]];
     }
     // General n-gon: project to the face plane and ear-clip.
-    const nrm = this.faceNormal(fi, new THREE.Vector3());
+    const nrm = faceNrm || this.faceNormal(fi, new THREE.Vector3());
     const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
     let pts;
     if (az >= ax && az >= ay) pts = P.map((p) => new THREE.Vector2(p[0], p[1] * Math.sign(nrm.z || 1)));
@@ -222,7 +222,10 @@ export class EditMesh {
   toBufferGeometry(opts = {}) {
     // opts: { uvOpts: [{mode, scale}] per material slot, matrix: object world matrix, colorChannel: 0|1|2|null }
     this._sync();
-    const pos = [], nor = [], uv = [], col = [], triFace = [];
+    // every face becomes (corners - 2) triangles, so the arrays can be made at their full size up front
+    let corners = 0;
+    for (const f of this.faces) if (f.length >= 3) corners += (f.length - 2) * 3;
+    const pos = new Float32Array(corners * 3), nor = new Float32Array(corners * 3), uv = new Float32Array(corners * 2), col = [], triFace = [];
     const fn = this.faces.map((_, i) => this.faceNormal(i, new THREE.Vector3()));
     let vertexNormals = null;
     if (this.smooth) vertexNormals = this._smoothCornerNormals(fn);
@@ -243,13 +246,13 @@ export class EditMesh {
       const fuv = this.faceUVs(fi, opts.uvOpts?.[m], opts.matrix);
       const fcol = colLayer ? colLayer[fi] : null;
       const start = vcount;
-      for (const t of this.triangulateCorners(fi)) {
+      const nf = fn[fi], vo = vertexNormals ? vertexNormals.off[fi] : 0, vn = vertexNormals?.n;
+      for (const t of this.triangulateCorners(fi, nf)) {
         for (const c of t) {
-          const p = this.positions[f[c]];
-          pos.push(p[0], p[1], p[2]);
-          const nn = vertexNormals ? vertexNormals[fi][c] : fn[fi];
-          nor.push(nn.x, nn.y, nn.z);
-          uv.push(fuv[c][0], fuv[c][1]);
+          const p = this.positions[f[c]], i3 = vcount * 3;
+          pos[i3] = p[0]; pos[i3 + 1] = p[1]; pos[i3 + 2] = p[2];
+          if (vn) { const o = (vo + c) * 3; nor[i3] = vn[o]; nor[i3 + 1] = vn[o + 1]; nor[i3 + 2] = vn[o + 2]; } else { nor[i3] = nf.x; nor[i3 + 1] = nf.y; nor[i3 + 2] = nf.z; }
+          uv[vcount * 2] = fuv[c][0]; uv[vcount * 2 + 1] = fuv[c][1];
           if (ch != null) { const cc = fcol ? fcol[c] : defCol; col.push(cc[0] / 255, cc[1] / 255, cc[2] / 255); }
           if (blendLayer) { const cc = blendLayer[fi]?.[c]; blend.push(cc ? cc[1] / 255 : 0, cc ? cc[2] / 255 : 0); }
           for (const k of allCh) { const cs = this.colors[k][fi]; const cc = cs ? cs[c] : null; allCols[k].push(...(cc || [-1, -1, -1, -1])); }
@@ -267,9 +270,10 @@ export class EditMesh {
     if (blendLayer) g.setAttribute('vfblend', new THREE.Float32BufferAttribute(blend, 2));
     // -1 marks "unset" corners; the exporter fills them with the channel default
     for (const k of allCh) g.setAttribute('vfcolor' + k, new THREE.Int16BufferAttribute(allCols[k], 4));
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    // (triangulation always gives corners - 2 triangles; if it ever gave fewer, use only what was filled)
+    g.setAttribute('position', new THREE.BufferAttribute(vcount * 3 === pos.length ? pos : pos.slice(0, vcount * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(vcount * 3 === nor.length ? nor : nor.slice(0, vcount * 3), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(vcount * 2 === uv.length ? uv : uv.slice(0, vcount * 2), 2));
     g.userData.triFace = triFace;
     g.computeBoundingBox();
     g.computeBoundingSphere();
@@ -279,13 +283,31 @@ export class EditMesh {
   // Auto-smooth: average normals of faces around a vertex whose angle is within threshold
   _smoothCornerNormals(fn) {
     const cosT = Math.cos(THREE.MathUtils.degToRad(this.autoSmoothAngle >= 180 ? 180 : this.autoSmoothAngle));
-    const vf = this.vertexFaces(), w = this.weighted > 0 ? this.weighted : 0, size = w ? this.faces.map((_, i) => this._trueArea(i)) : null, top = w ? size.reduce((x, y) => Math.max(x, y), 1e-12) : 1;
-    const weight = (i) => (w ? (size[i] / top) ** (1 + w) + 1e-15 : this.faceArea(i) + 1e-9);
-    return this.faces.map((f, fi) => f.map((vi) => {
-      const out = new THREE.Vector3();
-      for (const oj of vf[vi]) if (oj === fi || fn[oj].dot(fn[fi]) >= cosT - 1e-6) out.addScaledVector(fn[oj], weight(oj));
-      return out.lengthSq() > 0 ? out.normalize() : fn[fi].clone();
-    }));
+    const F = this.faces, nf = F.length, w = this.weighted > 0 ? this.weighted : 0, size = w ? F.map((_, i) => this._trueArea(i)) : null, top = w ? size.reduce((x, y) => Math.max(x, y), 1e-12) : 1;
+    // each face's weight once, and flat arrays instead of a vector per corner: much faster on big meshes
+    const wt = new Float64Array(nf), fx = new Float64Array(nf), fy = new Float64Array(nf), fz = new Float64Array(nf);
+    for (let i = 0; i < nf; i++) { wt[i] = w ? (size[i] / top) ** (1 + w) + 1e-15 : this.faceArea(i) + 1e-9; fx[i] = fn[i].x; fy[i] = fn[i].y; fz[i] = fn[i].z; }
+    // faces around each vertex, in face order
+    const nv = this.positions.length, start = new Int32Array(nv + 1), off = new Int32Array(nf + 1);
+    for (let fi = 0; fi < nf; fi++) { const f = F[fi]; off[fi + 1] = off[fi] + f.length; for (let c = 0; c < f.length; c++) start[f[c] + 1]++; }
+    for (let v = 0; v < nv; v++) start[v + 1] += start[v];
+    const adj = new Int32Array(start[nv]), at = start.slice(0, nv);
+    for (let fi = 0; fi < nf; fi++) for (const vi of F[fi]) adj[at[vi]++] = fi;
+    const lim = cosT - 1e-6, out = new Float64Array(off[nf] * 3);
+    for (let fi = 0; fi < nf; fi++) {
+      const f = F[fi], nx = fx[fi], ny = fy[fi], nz = fz[fi];
+      for (let c = 0; c < f.length; c++) {
+        const vi = f[c];
+        let x = 0, y = 0, z = 0;
+        for (let k = start[vi]; k < start[vi + 1]; k++) {
+          const oj = adj[k];
+          if (oj === fi || fx[oj] * nx + fy[oj] * ny + fz[oj] * nz >= lim) { const s = wt[oj]; x += fx[oj] * s; y += fy[oj] * s; z += fz[oj] * s; }
+        }
+        const o = (off[fi] + c) * 3, l2 = x * x + y * y + z * z;
+        if (l2 > 0) { const r = 1 / Math.sqrt(l2); out[o] = x * r; out[o + 1] = y * r; out[o + 2] = z * r; } // like Vector3.normalize else { out[o] = nx; out[o + 1] = ny; out[o + 2] = nz; }
+      }
+    }
+    return { off, n: out };
   }
 
   _trueArea(fi) { // also right for concave faces
