@@ -86,6 +86,8 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | + Add → Line | A path of points for Curve and Skin. In Edit mode E adds a point, Shift+F joins two, Split Edges adds points in between |
 | `Shift+H` / `Shift`+click an eye | Isolate: hide everything else. Again shows what was shown before |
 | Modifiers button / tab | Editable effects: mirror, array, circular array, bevel, solidify, subdivision, lathe, boolean, wireframe, twist / bend / taper, noise, curve, skin, decimate, scatter, shrinkwrap, lattice, wave, weighted normal and more. Apply makes them part of the mesh |
+| `U` / Place Texture (Edit mode) | Texture placement: move, scale, rotate or flip the texture on the selected faces, or put them on one part of a texture atlas |
+| File → Work Together | Work on the same scene with a friend at the same time (swap two codes; changes, cameras and selections show up for both) |
 | `Ctrl+Shift+Click` in the outliner | Select everything between the last clicked object and this one |
 | Union / Subtract / Intersect buttons | Combine 2+ selected solids; Subtract cuts the others out of the last one selected |
 | `Shift+G` | Select similar: same height, plane, facing, open edges |

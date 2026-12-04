@@ -8,12 +8,15 @@
 - Outliner: Ctrl+Shift+click selects everything between the last clicked object and the clicked one.
 - Line objects (+ Add → Line, or Edges to Line in Edit mode): a path for Curve, or a pipe with Skin. They are not exported by themselves.
 - Isolate: Shift+click an eye in the outliner (or Shift+H, the Isolate button, right-click) hides everything else. Do it again to show what was shown before. It is saved with the project.
+- Work together: File → Work Together lets a friend join your scene from their own computer by swapping two codes. You both see every change, where the other is looking and what they have selected. Ctrl+Z only undoes your own changes, and an object one of you edits in Edit mode is locked for the other.
+- Texture placement editor (U in Edit mode, the Place Texture button, or Material tab → Place texture…): shows the selected faces on their texture. Drag to move the texture, drag corners to scale it, drag the dot to rotate it. Flip, Rotate 90°, Flatten and Fit whole are buttons. For a texture with several pictures in one file, set the parts grid (e.g. 2 × 2) and click the part to use, or draw an area. Faces that shared a world-aligned slot get their own slot, so the rest stays as it was.
 
 ### Fixed
 - Players and peds looked too bright inside MLOs: rooms were exported without a timecycle, so they got daylight. Rooms now use `int_extlight_none` unless you choose another. New **Timecycle** setting on rooms and **Room timecycle** for the whole MLO (FiveM tab), with the timecycles Rockstar's own interiors use to pick from.
 - Collision of MLOs is exported with its rooms. Without them, interiors could disappear when drawing a weapon or playing an emote. The limbo room gets a proper size.
 
 ### Changed
+- Undo and redo in Edit mode keep the selected faces and vertices.
 - Ctrl+C no longer starts slow flight downwards. C still flies down, and Ctrl still slows it while flying.
 
 ## 0.9.0-beta.3

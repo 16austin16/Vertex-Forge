@@ -954,6 +954,7 @@ export class UI {
     u.append(tipRow('Mode', 'World-aligned: texture is projected from world position, so neighbouring walls line up with no seams (recommended for MLOs). Stored: keeps the UVs from imports / bake. Box: projected in object space (moves with the object).', mode));
     if (mat.uv.mode !== 'stored') u.append(tipRow('Tile size (m)', 'Metres covered by one repeat of the texture. e.g. 2 = the texture repeats every 2 m.', numInput(mat.uv.scale, (v) => set({ uv: { scale: Math.max(0.01, v) } }, 'Tile size'), 0.25)));
     u.append(el('div', { class: 'vf-btns' },
+      tipBtn('Place texture…', 'Opens the texture editor for the faces using this slot: move, scale and rotate the texture on them, or put them on one part of an atlas (several pictures in one file). Select faces in Edit mode first to place it on only those (U).', () => a.uvEditor.openSlot(o, cur)),
       tipBtn('Bake UVs', 'Freeze the current projected UVs into the mesh (mode → Stored), so moving or editing the object no longer shifts the texture.', () => { M.bakeUVs(o, [cur]); a.commit('Bake UVs'); this.renderProperties(); }),
       tipBtn('World-align all slots', 'Switch every slot of this object to world-aligned UVs, keeping each slot\'s tile size.', () => { vf.mats.forEach((_, i) => a.sm.setMaterial(o, { uv: { mode: 'world' } }, i)); a.commit('World UVs'); this.renderProperties(); })));
     body.append(u);
@@ -1262,6 +1263,7 @@ export class UI {
     K('Link', 'Selected objects follow the last one selected (Object tab, right-click or the Object bar)');
     K('H | Alt+H', 'Hide / show all');
     K('File → Work Together', 'Work on one scene with a friend at the same time');
+    K('U', 'Texture placement: move, scale, rotate the texture on the selected faces, or put them on one part of an atlas');
     K('Shift+H | Shift+click 👁', 'Hide everything else. Again: show what was shown before');
     K('Tab', 'Toggle Edit mode');
     K('M', 'Move selected objects to a collection (Object mode)');

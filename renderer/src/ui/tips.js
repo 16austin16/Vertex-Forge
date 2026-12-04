@@ -10,6 +10,8 @@ const T = {
   'transform/scale': 'Size multiplier on each axis. 1 = original size. A negative value mirrors.',
   'dimensions': 'The object\'s real size in metres (X × Y × Z).',
   'apply transforms': 'Bakes the location, rotation and scale into the mesh: it looks the same, but the values reset to 0, 0 and 1 and the origin moves to the world centre. Useful before exporting or after scaling.',
+  'place texture': 'Opens the texture editor (U): the selected faces drawn on their texture. Drag to move it, corners to scale, the dot to rotate, or click one part of an atlas grid to put the faces on it.',
+  'work together': 'Work on one scene at the same time as a friend: one hosts, the other joins with a code. Changes show up for both.',
   'apply xform': 'Apply Transforms: bakes the location, rotation and scale into the mesh. It looks the same, but the values reset to 0, 0 and 1.',
   'origin → center': 'Moves the origin (the pivot for moving, rotating and scaling) to the middle of the mesh. The mesh stays where it is.',
   'origin → bottom': 'Moves the origin to the bottom centre of the mesh, so it sits on the ground at its location. Good for props and furniture.',

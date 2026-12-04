@@ -31,6 +31,7 @@ import { Links, registerLinkCommands } from './core/links.js';
 import { Updates } from './ui/updates.js';
 import { Collab } from './collab/Collab.js';
 import { registerCollabCommands } from './collab/CollabUI.js';
+import { UVEditor, registerUVCommands } from './edit/UVEditor.js';
 import { Extensions } from './core/Extensions.js';
 import { registerAnalysisCommands } from './core/analysis.js';
 import { AssetLibrary, registerLibraryCommands } from './library/AssetLibrary.js';
@@ -67,6 +68,8 @@ export class App {
     registerLinkCommands(this);
     this.collab = new Collab(this);
     registerCollabCommands(this);
+    this.uvEditor = new UVEditor(this);
+    registerUVCommands(this);
     this.modifiers = new Modifiers(this);
     registerModifierCommands(this);
     registerAnalysisCommands(this);
@@ -263,18 +266,30 @@ export class App {
   undo() {
     if (this.edit.modal) return;
     const wasEdit = this.mode === 'edit' ? this.edit.obj?.userData.vf.id : null;
+    const keep = this._editSel();
     if (wasEdit) this.setMode('object', true);
     const l = this.sm.history.undo();
-    if (wasEdit) { const o = this.sm.getById(wasEdit); if (o) { this.sm.select([o]); this.setMode('edit', true); } }
+    if (wasEdit) { const o = this.sm.getById(wasEdit); if (o) { this.sm.select([o]); this.setMode('edit', true); this._editSel(keep); } }
     if (l) this.toast('Undo: ' + l);
   }
 
   redo() {
     const wasEdit = this.mode === 'edit' ? this.edit.obj?.userData.vf.id : null;
+    const keep = this._editSel();
     if (wasEdit) this.setMode('object', true);
     const l = this.sm.history.redo();
-    if (wasEdit) { const o = this.sm.getById(wasEdit); if (o) { this.sm.select([o]); this.setMode('edit', true); } }
+    if (wasEdit) { const o = this.sm.getById(wasEdit); if (o) { this.sm.select([o]); this.setMode('edit', true); this._editSel(keep); } }
     if (l) this.toast('Redo: ' + l);
+  }
+  /** Edit-mode selection kept through undo / redo when the mesh still has the same vertices and faces. */
+  _editSel(keep) {
+    const e = this.edit, m = e.mesh;
+    if (!keep) return this.mode === 'edit' && m ? { mode: e.selectMode, v: [...e.selVerts], f: [...e.selFaces], nv: m.positions.length, nf: m.faces.length } : null;
+    if (this.mode !== 'edit' || !m || m.positions.length !== keep.nv || m.faces.length !== keep.nf) return;
+    if (e.selectMode !== keep.mode) e.setSelectMode(keep.mode);
+    e.selVerts = new Set(keep.v); e.selFaces = new Set(keep.f); e.selEdges = null;
+    e.rebuildOverlay();
+    this.events.emit('editSelection');
   }
 
   // ---------- isolate ----------
@@ -551,6 +566,7 @@ export class App {
       if (k === 'Numpad3') return run(() => this.viewFrom('right'));
       if (k === 'NumpadDecimal') return run(() => this.frameSelection());
       if (k === 'KeyM' && this.mode === 'object' && !e.shiftKey && !e.altKey) return run(() => this.ui.showMoveToCollection());
+      if (k === 'KeyU' && !e.shiftKey && !e.altKey) return run(() => this.uvEditor.toggle());
       if (this.mode === 'edit') {
         if (k === 'Digit1') return run(() => this.edit.setSelectMode('vertex'));
         if (k === 'Digit2') return run(() => this.edit.setSelectMode('edge'));

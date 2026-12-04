@@ -108,6 +108,9 @@ export class ActionBar {
           ['Duplicate', 'Ctrl+D', () => e.duplicateFaces(), !nF],
           ['Separate', 'P', () => e.separate(), !nF],
         ] },
+        { group: 'Texture', items: [
+          ['Place Texture', 'U', () => a.uvEditor.toggle(), false, a.uvEditor.isOpen],
+        ] },
         { group: 'Vertices', items: [
           ['Merge', 'M', () => e.merge(), nV < 2],
           ['Fill', 'Shift+F', () => e.fill(), nV < 3],
