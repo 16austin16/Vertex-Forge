@@ -38,7 +38,8 @@ import { DEFAULT_ROOM_TIMECYCLE } from './timecycles.js';
 import { toGta, quatToGta } from './coords.js';
 import { sanitizeName, aabb } from './xml/xmlUtil.js';
 import { buildYdr, INTERIOR_COLOUR0, EXTERIOR_COLOUR0, SHADER_DEFS, SHADER_NAMES } from './xml/ydr.js';
-import { buildYbn } from './xml/ybn.js';
+import { buildYbn, writeBoxBound } from './xml/ybn.js';
+import { doorOf, doorFrame, DOOR_KINDS, DOOR_ARCHETYPE_FLAGS } from './doors.js';
 import { buildYtyp } from './xml/ytyp.js';
 import { buildYmap } from './xml/ymap.js';
 import { buildFxmanifest } from './xml/fxmanifest.js';
@@ -333,6 +334,7 @@ export async function collectFiveMResource(app, opts = {}) {
     return { meshes, tris: em.indices.length / 3, room, defaultColour0 };
   };
 
+  const doorEntities = []; // custom doors: their own entity at the hinge, like placed props
   for (const ob of [...drawObjs, ...extraDraw, ...extObjs]) {
     const f = getF(ob);
     const isExt = extObjs.includes(ob);
@@ -340,6 +342,13 @@ export async function collectFiveMResource(app, opts = {}) {
     const state = { list: [], byKey: new Map(), embedded: new Map(), vanillaYtds: [] };
     const hi = await prepMesh(ob, name, state);
     if (!hi.tris) { warnings.push(`${ob.name}: no triangles, skipped`); continue; }
+    const door = !isExt && drawObjs.includes(ob) ? doorOf(ob) : null;
+    let frame = null;
+    if (door) { // the mesh goes into the door's own space: origin where GTA turns it, width along X
+      frame = doorFrame(ob, door, hi.meshes[0].positions, hi.meshes[0].normals);
+      for (const m of hi.meshes) { m.positions = frame.positions; m.normals = frame.normals; }
+      if (lodsByTarget.has(ob)) { warnings.push(`${ob.name}: a custom door has no LODs; its LOD objects are left out`); lodsByTarget.delete(ob); }
+    }
     if (hi.tris > BUDGETS.drawableTris) warnings.push(`${ob.name}: ${hi.tris} triangles (budget ${BUDGETS.drawableTris})`);
     const lodSets = lodsByTarget.get(ob) || { med: [], low: [], vlow: [] };
     const lods = {}, lodDist = { high: f.lodDist };
@@ -351,6 +360,7 @@ export async function collectFiveMResource(app, opts = {}) {
     const embedded = [...state.embedded.values()];
     const ydr = buildYdr({
       name, meshes: hi.meshes, lods, lodDist, defaultColour0: hi.defaultColour0,
+      writeBounds: door ? (w) => writeBoxBound(w, frame.box, door.material) : null,
       embeddedTextures: embedded.map((t) => ({ name: t.name, width: t.width, height: t.height, mipLevels: t.mips, format: t.format, usage: t.usage, usageFlags: t.usageFlags })),
     });
     add(`stream/${name}.ydr.xml`, ydr.xml);
@@ -375,12 +385,18 @@ export async function collectFiveMResource(app, opts = {}) {
       for (const y of state.vanillaYtds) texReport.push({ ydr: name, ytd: y, mode: 'vanilla-reference' });
     }
     const radius = ydr.sphere.radius;
-    const lodD = Number(f.lodDist ?? Math.max(150, Math.ceil(radius * 3)));
+    const lodD = Number(f.lodDist ?? (door ? 100 : Math.max(150, Math.ceil(radius * 3))));
     (isExt ? extArchetypes : archetypes).push({
-      name, lodDist: lodD, flags: f.archetypeFlags ?? 0, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max,
+      name, lodDist: lodD, flags: door ? DOOR_ARCHETYPE_FLAGS : f.archetypeFlags ?? 0, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max,
       bsCentre: ydr.sphere.center, bsRadius: radius, hdTextureDist: Math.min(lodD, 100),
-      textureDictionary: txd, assetName: name,
+      textureDictionary: txd, assetName: name, ...(door ? { specialAttribute: DOOR_KINDS[door.kind].special } : {}),
     });
+    if (door) {
+      doorEntities.push({ archetypeName: name, obj: ob, roomName: f.room, local: frame.position, world: frame.position.map((v, k) => v + originGta[k]),
+        rotation: frame.rotation, flags: 0, lodDist: lodD, scaleXY: 1, scaleZ: 1, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max });
+      notes.push(`${ob.name}: custom ${door.kind} door (special attribute ${DOOR_KINDS[door.kind].special}), own collision box ${frame.box.max.map((v, k) => (v - frame.box.min[k]).toFixed(2)).join(' × ')} m. Leave the doorway out of the room's collision.`);
+      continue;
+    }
     (isExt ? extEntities : drawEntities).push({ archetypeName: name, obj: ob, room: hi.room, roomName: f.room, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max, lodDist: lodD, flags: f.flags ?? STATIC_FLAGS });
   }
 
@@ -460,6 +476,7 @@ export async function collectFiveMResource(app, opts = {}) {
       scaleXY: s.x, scaleZ: s.y, bbMin: own?.bbMin, bbMax: own?.bbMax,
     };
   });
+  propEntities.push(...doorEntities);
 
   const portalReport = {};
   let ytypRes, ymapRes;

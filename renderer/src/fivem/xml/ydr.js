@@ -445,6 +445,7 @@ export function buildYdr(p) {
   writeModels(w, 'DrawableModelsMedium', med);
   writeModels(w, 'DrawableModelsLow', low);
   writeModels(w, 'DrawableModelsVeryLow', vlow);
+  if (p.writeBounds) p.writeBounds(w); // embedded collision (custom doors)
   if (p.lights?.length) writeLights(w, p.lights);
   w.close('Drawable');
 

@@ -16,6 +16,7 @@ import { validate, fixName } from './validate.js';
 import { applyStyle, refreshStyles } from './style.js';
 import { DEFAULT_ROOM_TIMECYCLE } from './timecycles.js';
 import { simplifyEditMesh, LOD_DEFAULT_DIST } from './lod.js';
+import { registerDoorCommands, doorOf } from './doors.js';
 
 const NON_GROUND = new Set(['room', 'portal', 'entity', 'lod', 'light']);
 
@@ -85,6 +86,7 @@ function setGtaTransform(o, p) {
 }
 
 export function registerFivemCommands(app) {
+  registerDoorCommands(app);
   const R = (c) => app.commands.register({ extension: 'fivem', ...c });
 
   R({
@@ -289,7 +291,9 @@ export function registerFivemCommands(app) {
     description: 'Make a collision copy (world space, type collision) of source objects; holes/openings are kept because the real geometry is copied. join (default true) merges all sources into one object. material default CONCRETE.',
     params: { objects: 'string[]', material: 'string?', name: 'string?', join: 'bool?', weld: 'number? (default 0.001)', exterior: 'bool? (exterior_col: world-space static collision for the outside shell)' },
     run: (a, p) => {
-      const src = list(p.objects).map((r) => need(a, r)).filter((o) => ['drawable', 'lod', 'collision', 'exterior', 'exterior_col'].includes(fivemType(o)) || !getFivem(o));
+      const all = list(p.objects).map((r) => need(a, r)).filter((o) => ['drawable', 'lod', 'collision', 'exterior', 'exterior_col'].includes(fivemType(o)) || !getFivem(o));
+      const src = all.filter((o) => !doorOf(o)); // a custom door brings its own collision: copying it would close the doorway
+      if (src.length < all.length) a.toast(`Left out ${all.length - src.length} custom door(s): they have their own collision`, 'info', 5000);
       if (!src.length) throw new Error('no drawable source objects');
       const material = normMaterial(p.material) || 'CONCRETE';
       const groups = p.join === false ? src.map((o) => [o]) : [src];

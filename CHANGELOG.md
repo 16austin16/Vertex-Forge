@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Custom doors: model your own door, then FiveM tab → **Door** (Hinged, Sliding, Roll-up or Garage) to make it open in game like the game's doors. The export gives it its own model with a box collision inside and puts its turning point on the hinge for you. **Preview** shows how it will open. Hinge side and collision material can be chosen.
+
+### Changed
+- Collision from selection leaves custom doors out, so the doorway stays open.
+
 ## 0.9.0-beta.4
 
 ### Added

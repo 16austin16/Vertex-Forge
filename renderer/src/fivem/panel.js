@@ -8,6 +8,7 @@ import { getFivem, setFivem, sceneData, FIVEM_TYPES, SHADER_PRESETS, COLLISION_M
 import { objectPosGta, objectQuatGta, quatToHeading, toGta } from './coords.js';
 import { rooms, portalInfo, worldBoxGta, roomAt } from './mlo.js';
 import { objectIssues, validate } from './validate.js';
+import { doorOf, previewDoor, DOOR_KINDS, DOOR_MATERIALS } from './doors.js';
 
 // ───────── tiny DOM helpers ─────────
 export function h(tag, attrs = {}, ...kids) {
@@ -127,6 +128,18 @@ function objectSection(app, o, sel) {
     if (f.shader) s.append(hint(SHADER_PRESETS[f.shader]?.description || ''));
     s.append(roomSel());
     s.append(row('LOD dist', input(f.lodDist ?? '', (v) => setType({ lod_dist: v }), 'number', { step: 5, placeholder: 'auto' })));
+    if (type === 'drawable') {
+      const d = doorOf(o), setDoor = (patch) => run(app, 'fivem_door', { objects: names, kind: d?.kind || 'hinged', ...patch });
+      s.append(tippedRow('Make this object a door that opens in game, like the game\'s own doors. It is exported as its own model with a box collision inside and the turning point GTA needs, worked out for you. Model it closed, in the doorway, as wide as it is (along its X when not rotated). Leave the doorway out of the room collision.', 'Door',
+        select([['', 'No'], ...Object.entries(DOOR_KINDS).map(([k, v]) => [k, v.label])], d?.kind || '', (v) => run(app, 'fivem_door', { objects: names, kind: v || 'none' }))));
+      if (d) {
+        if (d.kind === 'hinged' || d.kind === 'sliding') s.append(tippedRow(d.kind === 'hinged' ? 'The edge with the hinges, seen from the front of the object. Preview shows how it opens.' : 'Which edge it is placed from. Preview shows which way it slides; switch if it is the wrong way.', d.kind === 'hinged' ? 'Hinge' : 'Side',
+          select([['left', 'Left'], ['right', 'Right']], d.hinge, (v) => setDoor({ hinge: v }))));
+        s.append(tippedRow('What the door is made of for the game: sound and bullet holes when hit.', 'Collision', select(DOOR_MATERIALS, d.material, (v) => setDoor({ material: v }))));
+        s.append(btns(tipped('Shows how the door opens in game (nothing is changed).', btn('Preview', () => previewDoor(app, o)))));
+        s.append(hint('Exported with archetype flags 604110848, special attribute ' + DOOR_KINDS[d.kind].special + ' and entity flags 0, like the game\'s own doors. Locking and auto-opening are done by door-lock scripts on your server.'));
+      }
+    }
     if (type === 'lod') {
       s.append(row('LOD level', select(LOD_LEVELS, f.lodLevel || 'MED', (v) => setType({ lod_level: v }))));
       s.append(row('LOD of', h('span', { class: 'grow' }, f.lodOf || '?')));
