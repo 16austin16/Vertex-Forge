@@ -335,6 +335,22 @@ export async function collectFiveMResource(app, opts = {}) {
   };
 
   const doorEntities = []; // custom doors: their own entity at the hinge, like placed props
+  /**
+   * A door without a room goes in the room of the doorway it stands in (the inside one for an exit door): in limbo it
+   * was lit like outdoors, full bright next to a dark room.
+   */
+  const doorRoom = (ob) => {
+    const c = new THREE.Box3().setFromObject(ob).getCenter(new THREE.Vector3());
+    let best = null, bd = 1.5;
+    for (const po of portals) {
+      const pd = getF(po).portal || {}, inside = [pd.fromRoom, pd.toRoom].find((n) => n && !isExterior(n));
+      if (!inside) continue;
+      const d = new THREE.Box3().setFromObject(po).distanceToPoint(c);
+      if (d < bd) { bd = d; best = inside; }
+    }
+    if (best) notes.push(`${ob.name}: door put in room "${best}" (the room of its doorway)`);
+    return best || roomAt(app, toGta(c.toArray())) || null;
+  };
   for (const ob of [...drawObjs, ...extraDraw, ...extObjs]) {
     const f = getF(ob);
     const isExt = extObjs.includes(ob);
@@ -389,10 +405,12 @@ export async function collectFiveMResource(app, opts = {}) {
     (isExt ? extArchetypes : archetypes).push({
       name, lodDist: lodD, flags: door ? DOOR_ARCHETYPE_FLAGS : f.archetypeFlags ?? 0, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max,
       bsCentre: ydr.sphere.center, bsRadius: radius, hdTextureDist: Math.min(lodD, 100),
-      textureDictionary: txd, assetName: name, ...(door ? { specialAttribute: DOOR_KINDS[door.kind].special } : {}),
+      textureDictionary: txd, assetName: name,
+      // physicsDictionary = its own name makes the game use the collision inside the model (as the user's working door)
+      ...(door ? { specialAttribute: DOOR_KINDS[door.kind].special, physicsDictionary: name } : {}),
     });
     if (door) {
-      doorEntities.push({ archetypeName: name, obj: ob, roomName: f.room, local: frame.position, world: frame.position.map((v, k) => v + originGta[k]),
+      doorEntities.push({ archetypeName: name, obj: ob, roomName: f.room || doorRoom(ob), local: frame.position, world: frame.position.map((v, k) => v + originGta[k]),
         rotation: frame.rotation, flags: 0, lodDist: lodD, scaleXY: 1, scaleZ: 1, bbMin: ydr.bbox.min, bbMax: ydr.bbox.max });
       notes.push(`${ob.name}: custom ${door.kind} door (special attribute ${DOOR_KINDS[door.kind].special}), own collision box ${frame.box.max.map((v, k) => (v - frame.box.min[k]).toFixed(2)).join(' × ')} m. Leave the doorway out of the room's collision.`);
       continue;

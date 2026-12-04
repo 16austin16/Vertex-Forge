@@ -17,7 +17,7 @@ export const DOOR_KINDS = {
   rollup: { special: 10, label: 'Roll-up (slides up)' },
   garage: { special: 5, label: 'Garage (tilts up)' },
 };
-export const DOOR_ARCHETYPE_FLAGS = 604110848;
+export const DOOR_ARCHETYPE_FLAGS = 67239936; // Dynamic + door physics, as the user's door that works in game (604110848 also sets Use Ambient Scale)
 export const DOOR_MATERIALS = ['WOOD_SOLID_MEDIUM', 'WOOD_SOLID_LARGE', 'METAL_SOLID_MEDIUM', 'METAL_GARAGE_DOOR', 'GLASS_SHOOT_THROUGH', 'PLASTIC_HOLLOW', 'CONCRETE'];
 
 export const doorOf = (o) => {

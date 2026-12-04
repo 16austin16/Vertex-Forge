@@ -171,10 +171,10 @@ Props are markers in the editor (pink boxes); the real model appears in game.
 2. FiveM tab → **Door**: *Hinged* (swings), *Sliding* (to the side), *Roll-up* (slides up) or *Garage* (tilts up).
 3. **Hinge**: the edge with the hinges, seen from the front. Click **Preview** to watch it open, and switch Left / Right if it opens the wrong way.
 4. **Collision**: what it is made of (wood, metal, glass…), for the sounds and bullet holes.
-5. Give it the room it stands in (or leave it empty for an exit door) and make sure the doorway has a portal.
+5. Make sure the doorway has a portal. The door goes in the room of that doorway by itself (or give it a room).
 6. Make the room collision **without** the door, so the doorway is open in the collision. **Collision from selection** leaves custom doors out for you.
 
-On export the door gets its own model with a box collision inside it (a composite with the usual collision flags, so people, cars and bullets hit it), the turning point GTA needs (the hinge, half way up) and the same settings as the game's own doors: archetype flags 604110848, special attribute 7 (hinged), 8 (sliding), 10 (roll-up) or 5 (garage), entity flags 0. You don't need to move its origin. Locking, and doors that open by themselves, are done by a door-lock script on your server (it finds the door by its model name and position).
+On export the door gets its own model with a box collision inside it (a composite with the usual collision flags, so people, cars and bullets hit it), the turning point GTA needs (the hinge, half way up) and the settings of a door that works in game: archetype flags 67239936, physics dictionary set to its own name (so the game uses the collision inside the model), special attribute 7 (hinged), 8 (sliding), 10 (roll-up) or 5 (garage), entity flags 0. A door with no room goes in the room of the doorway it stands in; outside every room it would be lit like outdoors (full bright). You don't need to move its origin. Locking, and doors that open by themselves, are done by a door-lock script on your server (it finds the door by its model name and position).
 
 Doors exported before 0.9.0-beta.5 had a box collision without those flags and you walked through them: export again.
 
