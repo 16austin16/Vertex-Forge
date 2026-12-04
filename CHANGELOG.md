@@ -9,6 +9,9 @@
 - Collision from selection leaves custom doors out, so the doorway stays open.
 - Work together: hiding objects and collections (and Isolate) is now your own. It no longer hides them for the others, and a friend who joins sees everything.
 
+### Fixed
+- Looking around with the mouse no longer sometimes spins the camera far round or straight at the ground when the mouse moves fast (a single bogus mouse jump from the system is now ignored).
+
 ## 0.9.0-beta.4
 
 ### Added

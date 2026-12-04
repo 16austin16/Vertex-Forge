@@ -120,7 +120,9 @@ export class FlyCamera {
       if (!this.looking && !this.orbiting) return;
       const sens = this.settings.get('lookSensitivity') * 0.0025;
       const inv = this.settings.get('invertY') ? -1 : 1;
-      const dx = e.movementX || 0, dy = e.movementY || 0;
+      const d = this._delta(e);
+      if (!d) return;
+      const [dx, dy] = d;
       this._moved += Math.abs(dx) + Math.abs(dy);
       if (this.looking) {
         this.yaw -= dx * sens;
@@ -136,6 +138,8 @@ export class FlyCamera {
         this.lookAt(this.pivot);
       }
     });
+    // the first move after the mouse is locked can carry the jump to the lock point: skip it
+    document.addEventListener('pointerlockchange', () => { this._skip = 1; });
     dom.addEventListener('wheel', (e) => {
       if (!this.enabled) return;
       e.preventDefault();
@@ -165,6 +169,23 @@ export class FlyCamera {
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.looking = false; this.orbiting = false; });
+  }
+
+  /**
+   * Mouse movement of one event, or null to ignore it. With the mouse locked, Chromium on Windows
+   * sometimes reports one move hundreds of pixels long when the mouse moves fast, which spun the
+   * camera to the ground or far round. Such a lone jump, far bigger than the moves around it, is dropped.
+   */
+  _delta(e) {
+    const dx = e.movementX || 0, dy = e.movementY || 0;
+    if (this._skip) { this._skip = 0; if (Math.abs(dx) + Math.abs(dy) > 50) return null; }
+    const len = Math.hypot(dx, dy), now = performance.now();
+    if (!this._avg || now - this._avgAt > 150) this._avg = 0; // after a pause, start over
+    this._avgAt = now;
+    if (len > 400 && len > Math.max(60, this._avg) * 8) { this._spikes = (this._spikes || 0) + 1; if (this._spikes <= 2) return null; }
+    this._spikes = 0;
+    this._avg = this._avg * 0.7 + len * 0.3;
+    return [dx, dy];
   }
 
   /** True while any movement key is held. */
