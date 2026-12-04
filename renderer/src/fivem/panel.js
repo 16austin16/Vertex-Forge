@@ -44,16 +44,62 @@ function input(value, onChange, type = 'text', attrs = {}) {
   i.addEventListener('keydown', (e) => e.stopPropagation());
   return i;
 }
-/** Text box with the game's interior timecycles to pick from (any name can be typed). */
-function timecycleInput(value, placeholder, onChange) {
-  if (!document.getElementById('vf-timecycles')) {
+let timecycleList = null;
+/** Every timecycle to pick from: Rockstar's recommended ones first, then the others rooms use. */
+function timecycles() {
+  if (!timecycleList) {
     const known = new Set(RECOMMENDED_TIMECYCLES.map(([n]) => n));
-    document.body.append(h('datalist', { id: 'vf-timecycles' },
-      ...RECOMMENDED_TIMECYCLES.map(([n, d]) => h('option', { value: n, label: d })),
-      ...ROOM_TIMECYCLES.filter(([n]) => !known.has(n)).map(([n, c]) => h('option', { value: n, label: `used by ${c} GTA room${c > 1 ? 's' : ''}` }))));
+    timecycleList = [...RECOMMENDED_TIMECYCLES.map(([n, d]) => [n, d]),
+      ...ROOM_TIMECYCLES.filter(([n]) => !known.has(n)).map(([n, c]) => [n, `used by ${c} GTA room${c > 1 ? 's' : ''}`])];
   }
-  const i = input(value, (v) => onChange(String(v).trim()), 'text', { list: 'vf-timecycles', placeholder, spellcheck: 'false' });
-  i.addEventListener('focus', () => i.select());
+  return timecycleList;
+}
+/**
+ * Text box with the game's interior timecycles to pick from (any name can be typed). Its own list, not a <datalist>:
+ * the browser's list of several hundred names could not be scrolled.
+ */
+function timecycleInput(value, placeholder, onChange) {
+  const i = input(value, (v) => onChange(String(v).trim()), 'text', { placeholder, spellcheck: 'false', autocomplete: 'off' });
+  let pop = null, items = [], active = -1;
+  const close = () => { pop?.remove(); pop = null; active = -1; };
+  const pick = (n) => { i.value = n; close(); i.dispatchEvent(new Event('change')); i.blur(); };
+  const mark = (k) => {
+    items[active]?.classList.remove('active');
+    active = Math.max(0, Math.min(items.length - 1, k));
+    items[active]?.classList.add('active');
+    items[active]?.scrollIntoView({ block: 'nearest' });
+  };
+  const open = (all) => {
+    close();
+    const q = all ? '' : i.value.trim().toLowerCase();
+    const list = timecycles().filter(([n, d]) => !q || n.toLowerCase().includes(q) || d.toLowerCase().includes(q));
+    if (!list.length) return;
+    const r = i.getBoundingClientRect(), below = window.innerHeight - r.bottom - 8, above = r.top - 8;
+    const up = below < 200 && above > below;
+    pop = h('div', { class: 'vf-tc-pop' });
+    const w = Math.min(Math.max(r.width, 300), window.innerWidth - 8); // kept inside the window
+    Object.assign(pop.style, { left: Math.max(4, Math.min(r.left, window.innerWidth - w - 4)) + 'px', width: w + 'px', maxHeight: Math.min(320, up ? above : below) + 'px', [up ? 'bottom' : 'top']: (up ? window.innerHeight - r.top + 2 : r.bottom + 2) + 'px' });
+    items = list.map(([n, d]) => {
+      const it = h('div', { class: 'vf-tc-item' + (n === i.value ? ' current' : '') }, h('span', { class: 'n' }, n), h('span', { class: 'd' }, d));
+      it.addEventListener('mousedown', (e) => { e.preventDefault(); pick(n); }); // before the box loses focus
+      return it;
+    });
+    pop.append(...items);
+    document.body.append(pop);
+    const cur = items.findIndex((it) => it.classList.contains('current'));
+    if (cur >= 0) items[cur].scrollIntoView({ block: 'center' });
+  };
+  i.addEventListener('focus', () => { i.select(); open(true); });
+  i.addEventListener('input', () => open(false));
+  i.addEventListener('blur', () => setTimeout(close, 0));
+  i.addEventListener('keydown', (e) => {
+    if (!pop && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { open(true); return; }
+    if (!pop) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); mark(active + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); mark(active - 1); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(items[active].firstChild.textContent); }
+    else if (e.key === 'Escape') close();
+  });
   return i;
 }
 function vecInput(v, onChange, step = 0.1) {

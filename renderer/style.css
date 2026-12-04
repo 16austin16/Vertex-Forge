@@ -294,3 +294,11 @@ button[data-tip], .vf-btn[data-tip] { cursor: pointer; }
 .uv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .uv-foot { border-top: 1px solid var(--border); color: var(--fg-dim); font-size: 11px; }
 .uv-hint { padding: 0 6px 5px; color: var(--fg-dim); font-size: 10.5px; line-height: 1.35; }
+/* timecycle picker (FiveM tab) */
+.vf-tc-pop { position: fixed; z-index: 10000; overflow-y: auto; background: var(--bg1, #232323); border: 1px solid var(--bg4); border-radius: 3px; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+.vf-tc-item { display: flex; gap: 8px; justify-content: space-between; padding: 4px 8px; cursor: pointer; white-space: nowrap; }
+.vf-tc-item .d { color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; }
+.vf-tc-item:hover, .vf-tc-item.active { background: var(--accent2); color: #fff; }
+.vf-tc-item:hover .d, .vf-tc-item.active .d { color: #e8f0ff; }
+.vf-tc-item.current .n { color: var(--accent); }
+.vf-tc-item.current:hover .n, .vf-tc-item.current.active .n { color: #fff; }

@@ -13,6 +13,7 @@
 - Looking around with the mouse no longer sometimes spins the camera far round or straight at the ground when the mouse moves fast (a single bogus mouse jump from the system is now ignored).
 - Custom doors: you walked through them and they did not open. Their collision is now written the way of a door that works in game (a composite with the usual collision flags). Export again.
 - A model whose materials use game textures from two texture dictionaries (e.g. a door with wood and glass) showed random textures that changed with the camera on the second one. That texture is now put inside the model.
+- FiveM tab: the Timecycle list could not be scrolled. It is now the app's own list: scroll it, type to filter, arrow keys and Enter to pick.
 - Work together: when the other person moves, turns or scales an object, or changes its material, your copy no longer builds its whole mesh again (a big model froze the view for a moment every time), and an unchanged mesh is not sent again. Building a mesh for the view is also about a third faster, which helps imports and edits on big models.
 
 ## 0.9.0-beta.4
