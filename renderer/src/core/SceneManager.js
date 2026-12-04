@@ -106,6 +106,7 @@ export class SceneManager extends Events {
     for (const g of this._collGroups.values()) g.parent?.remove(g);
     this._collGroups.clear();
     this.collections = [];
+    this.isolated = null;
   }
 
   duplicate(obj, offset = [0, 0, 0]) {
@@ -408,11 +409,11 @@ export class SceneManager extends Events {
 
   snapshot(prev = null) {
     const old = new Map((prev?.objects || []).map((j) => [j.id, j.mesh]));
-    return { collections: structuredClone(this.collections), objects: this.objects.map((o) => this.serializeObject(o, true, old.get(o.userData.vf.id))), selection: this.selection.map((o) => o.userData.vf.id) };
+    return { isolated: structuredClone(this.isolated), collections: structuredClone(this.collections), objects: this.objects.map((o) => this.serializeObject(o, true, old.get(o.userData.vf.id))), selection: this.selection.map((o) => o.userData.vf.id) };
   }
 
   serialize() {
-    return { format: 'vertex-forge', version: 1, collections: structuredClone(this.collections), objects: this.objects.map((o) => this.serializeObject(o)), selection: this.selection.map((o) => o.userData.vf.id) };
+    return { format: 'vertex-forge', version: 1, ...(this.isolated && { isolated: structuredClone(this.isolated) }), collections: structuredClone(this.collections), objects: this.objects.map((o) => this.serializeObject(o)), selection: this.selection.map((o) => o.userData.vf.id) };
   }
 
   deserialize(data, { silent = false } = {}) {
@@ -421,6 +422,7 @@ export class SceneManager extends Events {
     for (const g of this._collGroups.values()) g.parent?.remove(g);
     this._collGroups.clear();
     this.collections = [];
+    this.isolated = data.isolated ? structuredClone(data.isolated) : null; // what was shown before Isolate
     // parents before children
     const pending = [...(data.collections || [])];
     for (let guard = 0; pending.length && guard < 1000; guard++) {

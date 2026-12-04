@@ -218,7 +218,9 @@ const T = {
   'select objects': 'Selects everything in this collection.',
   'move selected here': 'Moves the selected objects into this collection.',
   'new sub-collection': 'Adds a collection inside this one.',
-  'isolate': 'Hides every other collection.',
+  'isolate': 'Hides everything else. Do it again to show what was shown before.',
+  'isolate (hide others)': 'Hides everything else. Do it again to show what was shown before.',
+  'show others': 'Shows everything that was shown before Isolate.',
   'delete collection (keep objects)': 'Removes the folder but keeps the objects in it.',
   'delete collection and objects': 'Deletes the folder and every object in it.',
 

@@ -413,6 +413,7 @@ export class UI {
           { separator: true },
           { label: 'Frame Selected', sc: 'F', action: () => a.frameSelection() },
           { label: 'Hide', sc: 'H', action: () => { sel.forEach((s) => (s.visible = false)); a.sm.deselectAll(); a.events.emit('scene'); a.viewport.requestRender(); } },
+          { label: a.sm.isolated ? 'Show Others' : 'Isolate (hide others)', sc: 'Shift+H', action: () => a.isolate(a.sm.isolated ? [] : sel) },
           { label: 'Pull Textures', action: () => a.pullTexturesDialog() },
           { label: 'Move to Collection', sc: 'M', submenu: this._moveToCollectionItems(sel) },
           { label: 'Save to Library…', action: () => this.library.saveSelection() },
@@ -428,7 +429,8 @@ export class UI {
           { label: 'Open Library', sc: 'L', action: () => this.library.toggle(true) },
           { label: 'Paste', sc: 'Ctrl+V', action: () => a.pasteObjects(), disabled: !a.clipboard },
           { label: 'Select All', sc: 'Ctrl+A', action: () => a.sm.selectAll() },
-          { label: 'Show All Hidden', sc: 'Alt+H', action: () => { a.sm.objects.forEach((s) => (s.visible = true)); a.events.emit('scene'); a.viewport.requestRender(); } },
+          ...(a.sm.isolated ? [{ label: 'Show Others', sc: 'Shift+H', action: () => a.isolate([]) }] : []),
+          { label: 'Show All Hidden', sc: 'Alt+H', action: () => a.showAll() },
           { label: 'Frame All', sc: 'F', action: () => a.frameSelection() },
           { label: 'Import…', sc: 'Ctrl+I', action: () => a.importDialog() },
         ];
@@ -543,6 +545,7 @@ export class UI {
       });
     };
 
+    if (this._olShow) this._olShow.style.display = sm.isolated ? '' : 'none';
     // linked objects are listed under the one they follow
     const children = new Map(), nested = new Set();
     for (const o of sm.objects) {
@@ -577,8 +580,8 @@ export class UI {
       const follows = a.links.owner(o);
       if (follows) { const b = el('span', { class: 'vf-badge' }, '🔗'); b.dataset.tip = `Linked to ${follows.name}: moves with it.`; r.append(b); }
       const self = o.userData.vf.selfVisible !== false;
-      const eye = el('span', { class: 'eye' + (self ? '' : ' off') + (self && !o.visible ? ' dim' : ''), 'data-tip': self && !o.visible ? 'Hidden because its collection is hidden' : 'Toggle visibility' }, '👁');
-      eye.addEventListener('click', (e) => { e.stopPropagation(); o.visible = !self; a.events.emit('scene'); a.viewport.requestRender(); });
+      const eye = el('span', { class: 'eye' + (self ? '' : ' off') + (self && !o.visible ? ' dim' : ''), 'data-tip': self && !o.visible ? 'Hidden because its collection is hidden' : 'Show / hide. Shift+click: hide everything else, again to bring it back' }, '👁');
+      eye.addEventListener('click', (e) => { e.stopPropagation(); if (e.shiftKey) { a.isolate([o]); return; } o.visible = !self; a.events.emit('scene'); a.viewport.requestRender(); });
       r.append(eye);
       r.addEventListener('click', (e) => {
         if (a.mode === 'edit') a.setMode('object');
@@ -620,8 +623,8 @@ export class UI {
       const tw = el('span', { class: 'twisty' }, c.open ? '▾' : '▸');
       tw.addEventListener('click', (e) => { e.stopPropagation(); sm.updateCollection(c.id, { open: !c.open }); this.renderOutliner(); });
       const nm = el('span', { class: 'nm' }, c.name);
-      const eye = el('span', { class: 'eye' + (c.visible ? '' : ' off'), 'data-tip': 'Show / hide everything in this collection' }, '👁');
-      eye.addEventListener('click', (e) => { e.stopPropagation(); sm.updateCollection(c.id, { visible: !c.visible }); a.commit(c.visible ? 'Show collection' : 'Hide collection'); a.viewport.requestRender(); });
+      const eye = el('span', { class: 'eye' + (c.visible ? '' : ' off'), 'data-tip': 'Show / hide everything in this collection. Shift+click: hide everything else, again to bring it back' }, '👁');
+      eye.addEventListener('click', (e) => { e.stopPropagation(); if (e.shiftKey) { a.isolate(members); return; } sm.updateCollection(c.id, { visible: !c.visible }); a.commit(c.visible ? 'Show collection' : 'Hide collection'); a.viewport.requestRender(); });
       r.append(tw, el('span', { class: 'ico coll' }, '🗀'), nm, el('span', { class: 'ol-count' }, String(members.length)), eye);
       r.addEventListener('click', (e) => {
         if (a.mode === 'edit') a.setMode('object');
@@ -646,7 +649,7 @@ export class UI {
           { label: 'New Sub-collection', action: () => { const n = sm.createCollection('Collection', c.id); sm.updateCollection(c.id, { open: true }); a.commit('New collection'); this._renameCollectionSoon(n.id); } },
           { label: 'Rename…', action: rename },
           { label: c.visible ? 'Hide' : 'Show', action: () => { sm.updateCollection(c.id, { visible: !c.visible }); a.commit('Collection visibility'); } },
-          { label: 'Isolate (hide others)', action: () => { for (const x of sm.collections) if (!sm._isInside(c.id, x.id) && !sm._isInside(x.id, c.id)) sm.updateCollection(x.id, { visible: false }); sm.updateCollection(c.id, { visible: true }); a.commit('Isolate collection'); } },
+          { label: 'Isolate (hide others)', disabled: !members.length, action: () => a.isolate(members) },
           { label: 'Save to Library…', disabled: !members.length, action: () => { sm.select(members); this.library.saveSelection(); } },
           { separator: true },
           { label: 'Delete Collection (keep objects)', action: () => { sm.deleteCollection(c.id); a.commit('Delete collection'); } },
@@ -682,6 +685,7 @@ export class UI {
     head.innerHTML = '';
     const a = this.app;
     head.append(el('span', { style: 'flex:1', 'data-tip': 'Click selects, Ctrl+click or Shift+click adds or removes, Ctrl+Shift+click selects everything between the last clicked object and this one.' }, 'Outliner'),
+      this._olShow = tipBtn('Show Others', 'Other objects are hidden. Shows everything that was shown before.', () => a.isolate([]), 'ol-hbtn'),
       tipBtn('+ Collection', 'New collection. If objects are selected they are moved into it. Drag objects or collections onto a collection to move them; drag onto "Scene" to take them out.', () => this.newCollectionFromSelection(), 'ol-hbtn'));
   }
 
@@ -1245,6 +1249,7 @@ export class UI {
     K('+ Add → Line', 'A path for the Curve and Skin modifiers. Edit mode: E adds a point, Shift+F joins two');
     K('Link', 'Selected objects follow the last one selected (Object tab, right-click or the Object bar)');
     K('H | Alt+H', 'Hide / show all');
+    K('Shift+H | Shift+click 👁', 'Hide everything else. Again: show what was shown before');
     K('Tab', 'Toggle Edit mode');
     K('M', 'Move selected objects to a collection (Object mode)');
     K('L', 'Open / close the asset library (click or drag an asset to place it)');

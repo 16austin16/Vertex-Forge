@@ -60,7 +60,7 @@ Importing the real building or street lets you line up doorways exactly. Use **F
 >
 > **Important:** tick **Skip export** (Object tab → Visibility) on other reference objects, such as vanilla props imported by name, or they will be exported as part of your MLO.
 
-Use **collections** to keep things tidy: **+ Collection** in the outliner, then drag objects in or press `M`. The eye icon hides a whole collection. Hiding alone does **not** stop an object from being exported.
+Use **collections** to keep things tidy: **+ Collection** in the outliner, then drag objects in or press `M`. The eye icon hides a whole collection. `Shift`+click an eye to hide everything else, and again to bring it back. Hiding alone does **not** stop an object from being exported.
 
 ---
 

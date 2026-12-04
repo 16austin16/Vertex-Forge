@@ -273,6 +273,43 @@ export class App {
     if (l) this.toast('Redo: ' + l);
   }
 
+  // ---------- isolate ----------
+  /** Hide everything but objs. Doing it again for the same objects, or with nothing, shows what was shown before. */
+  isolate(objs = this.sm.selection) {
+    const sm = this.sm, ids = objs.map((o) => o.userData.vf.id), was = sm.isolated;
+    if (!was && !ids.length) { this.toast('Select an object to isolate', 'warn'); return false; }
+    sm.history.amend(); // hiding is not an undo step of its own: undo must come back to this
+    if (was) this._restoreHidden(); // another object: what was shown first stays remembered
+    const same = was && was.keep.length === ids.length && ids.every((i) => was.keep.includes(i));
+    sm.isolated = null;
+    if (ids.length && !same) {
+      if (this.mode === 'edit' && !objs.includes(this.edit.obj)) this.setMode('object');
+      const keep = new Set(objs);
+      sm.isolated = { keep: ids, objects: Object.fromEntries(sm.objects.map((o) => [o.userData.vf.id, o.userData.vf.selfVisible !== false])), collections: Object.fromEntries(sm.collections.map((c) => [c.id, c.visible])) };
+      for (const o of sm.objects) o.visible = keep.has(o);
+      for (const o of objs) for (let c = sm.getCollection(o.userData.vf.collection); c; c = sm.getCollection(c.parent)) if (!c.visible) sm.updateCollection(c.id, { visible: true });
+      if (this.mode === 'object' && sm.selection.some((o) => !keep.has(o))) sm.select(sm.selection.filter((o) => keep.has(o)));
+    }
+    this._shown(sm.isolated ? 'Isolate' : 'Show others');
+    return !!sm.isolated;
+  }
+  _restoreHidden() {
+    const sm = this.sm, { objects, collections } = sm.isolated;
+    for (const o of sm.objects) if (o.userData.vf.id in objects) o.visible = objects[o.userData.vf.id];
+    for (const c of sm.collections) if (c.id in collections && c.visible !== collections[c.id]) sm.updateCollection(c.id, { visible: collections[c.id] });
+  }
+  showAll() {
+    if (this.sm.isolated) { this.sm.history.amend(); this._restoreHidden(); this.sm.isolated = null; this.sm.objects.forEach((o) => (o.visible = true)); this._shown('Show all'); return; }
+    this.sm.objects.forEach((o) => (o.visible = true));
+    this.events.emit('scene'); this.viewport.requestRender();
+  }
+  _shown(label) {
+    this.commit(label);
+    this.events.emit('scene');
+    this.sm.emit('objects', { visibility: true });
+    this.viewport.requestRender();
+  }
+
   // ---------- modes & tools ----------
   setMode(mode, quiet = false) {
     if (mode === this.mode) return;
@@ -500,7 +537,9 @@ export class App {
       if (k === 'Delete' || k === 'KeyX') return run(() => this.deleteSelected());
       if (k === 'Escape') return run(() => (this.mode === 'edit' ? (this.edit.selVerts.clear(), this.edit.selFaces.clear(), this.edit.rebuildOverlay()) : this.sm.deselectAll()));
       if (k === 'KeyL' && !e.shiftKey && !e.altKey) return run(() => this.ui.library.toggle());
-      if (k === 'KeyH') return run(() => { for (const o of this.sm.selection) o.visible = e.altKey ? true : !o.visible; if (e.altKey) this.sm.objects.forEach((o) => (o.visible = true)); this.events.emit('scene'); this.viewport.requestRender(); });
+      if (k === 'KeyH' && e.shiftKey) return run(() => e.repeat || this.isolate());
+      if (k === 'KeyH' && e.altKey) return run(() => this.showAll());
+      if (k === 'KeyH') return run(() => { for (const o of this.sm.selection) o.visible = !o.visible; this.events.emit('scene'); this.viewport.requestRender(); });
       if (k === 'KeyZ' && e.altKey) return run(() => { this.edit.xray = !this.edit.xray; this.edit.rebuildOverlay(); this.toast('X-ray ' + (this.edit.xray ? 'on' : 'off')); });
       if (k === 'Numpad7') return run(() => this.viewFrom('top'));
       if (k === 'Numpad1') return run(() => this.viewFrom(e.ctrlKey ? 'back' : 'front'));

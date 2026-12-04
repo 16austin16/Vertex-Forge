@@ -84,6 +84,7 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | `1` `2` `3` | Vertex / edge / face (Edit mode) |
 | `E` `I` `Shift+F` `M` | Extrude faces or edges / inset / fill / merge vertices |
 | + Add → Line | A path of points for Curve and Skin. In Edit mode E adds a point, Shift+F joins two, Split Edges adds points in between |
+| `Shift+H` / `Shift`+click an eye | Isolate: hide everything else. Again shows what was shown before |
 | Modifiers button / tab | Editable effects: mirror, array, circular array, bevel, solidify, subdivision, lathe, boolean, wireframe, twist / bend / taper, noise, curve, skin, decimate, scatter, shrinkwrap, lattice, wave, weighted normal and more. Apply makes them part of the mesh |
 | `Ctrl+Shift+Click` in the outliner | Select everything between the last clicked object and this one |
 | Union / Subtract / Intersect buttons | Combine 2+ selected solids; Subtract cuts the others out of the last one selected |

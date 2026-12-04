@@ -117,6 +117,7 @@ export function registerCoreCommands(app) {
     run: (a, p) => { const o = need(a, p.object); a.sm.rename(o, p.name); a.commit('Rename'); return objInfo(o); } });
   R({ name: 'set_visibility', params: { objects: 'string[]', visible: 'bool' }, description: 'Show/hide objects.',
     run: (a, p) => { p.objects.forEach((r) => (need(a, r).visible = !!p.visible)); a.events.emit('scene'); a.viewport.requestRender(); a.commit('Visibility'); return { ok: true }; } });
+  R({ name: 'isolate', params: { objects: 'string[]?' }, description: 'Hide everything but these objects. Without objects (or with the same ones): show what was shown before.', run: (a, p) => ({ isolated: a.isolate((p.objects || []).map((n) => need(a, n))) }) });
   R({ name: 'set_material', description: 'Set material: color (#hex), roughness, metalness, opacity, double_sided, name, texture_path (image file, embedded).', params: { object: 'string|string[]', color: '#hex?', roughness: 'number?', metalness: 'number?', opacity: 'number?', double_sided: 'bool?', name: 'string?', texture_path: 'string?' },
     run: async (a, p) => {
       const patch = {};
