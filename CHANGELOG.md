@@ -21,6 +21,9 @@
 - FiveM tab: the Timecycle list could not be scrolled. It is now the app's own list: scroll it, type to filter, arrow keys and Enter to pick.
 - Work together: when the other person moves, turns or scales an object, or changes its material, your copy no longer builds its whole mesh again (a big model froze the view for a moment every time), and an unchanged mesh is not sent again. Building a mesh for the view is also about a third faster, which helps imports and edits on big models.
 
+### Known issues
+- Custom doors open but make no sound yet.
+
 ## 0.9.0-beta.4
 
 ### Added
