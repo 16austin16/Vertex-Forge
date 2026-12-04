@@ -34,6 +34,14 @@ function deepEq(a, b) {
   return true;
 }
 /** Same object, apart from whether it is shown (that is everyone's own choice). */
+/** Collections as everyone shares them: hidden / folded open is each person's own. */
+const sharedColls = (list) => (list || []).map(({ visible, open, ...c }) => c);
+/** Shared collections with this person's own hidden / open state put back (new ones: shown, open). */
+const withMine = (list, mine) => {
+  const m = new Map((mine || []).map((c) => [c.id, c]));
+  return sharedColls(list).map((c) => ({ ...c, visible: m.get(c.id)?.visible ?? true, open: m.get(c.id)?.open ?? true }));
+};
+
 function sameEntry(a, b) {
   if (a === b) return true;
   if (!sameMesh(a.mesh, b.mesh)) return false;
@@ -111,7 +119,8 @@ export class Collab {
   // ---------------------------------------------------------------- host side
   _state() {
     const h = this.app.sm.history;
-    return { t: 'state', objects: h.current.objects, collections: h.current.collections, ext: this.app.extensions.serialize(), people: this._peopleList(), host: { id: this.id, name: this.name } };
+    // hiding is each person's own: a friend who joins sees everything
+    return { t: 'state', objects: h.current.objects.map((j) => (j.visible === false ? { ...j, visible: true } : j)), collections: withMine(h.current.collections, []), ext: this.app.extensions.serialize(), people: this._peopleList(), host: { id: this.id, name: this.name } };
   }
   _peopleList() {
     return [{ id: this.id, name: this.name, color: COLORS[0] }, ...[...this.peers.values()].map((p) => ({ id: p.id, name: p.name, color: p.color }))];
@@ -191,7 +200,7 @@ export class Collab {
   _resync() {
     const h = this.app.sm.history;
     this.synced = new Map(h.current.objects.map((j) => [j.id, j]));
-    this.syncedText = new Map([[COLL, JSON.stringify(h.current.collections)], ...Object.entries(this.app.extensions.serialize()).map(([k, v]) => [EXT + k, JSON.stringify(v ?? null)])]);
+    this.syncedText = new Map([[COLL, JSON.stringify(sharedColls(h.current.collections))], ...Object.entries(this.app.extensions.serialize()).map(([k, v]) => [EXT + k, JSON.stringify(v ?? null)])]);
   }
 
   _changed() {
@@ -206,8 +215,8 @@ export class Collab {
     }
     for (const id of [...this.synced.keys()]) if (!seen.has(id)) { remove.push(id); this.synced.delete(id); keys.push(id); }
     const msg = { t: 'ops', from: this.id, upsert, remove };
-    const c = JSON.stringify(cur.collections);
-    if (c !== this.syncedText.get(COLL)) { msg.collections = cur.collections; this.syncedText.set(COLL, c); keys.push(COLL); }
+    const shared = sharedColls(cur.collections), c = JSON.stringify(shared); // hiding a collection stays on this computer
+    if (c !== this.syncedText.get(COLL)) { msg.collections = shared; this.syncedText.set(COLL, c); keys.push(COLL); }
     for (const [k, v] of Object.entries(this.app.extensions.serialize())) {
       const s = JSON.stringify(v ?? null);
       if (s !== this.syncedText.get(EXT + k)) { (msg.ext ||= {})[k] = v ?? null; this.syncedText.set(EXT + k, s); keys.push(EXT + k); }
@@ -239,7 +248,7 @@ export class Collab {
         this.synced.set(j.id, j);
       }
       for (const id of rem) { put(id, null); this.synced.delete(id); }
-      if (coll) { for (const s of states) s.collections = structuredClone(m.collections); this.syncedText.set(COLL, JSON.stringify(m.collections)); }
+      if (coll) { for (const s of states) s.collections = withMine(m.collections, sm.collections); this.syncedText.set(COLL, JSON.stringify(sharedColls(m.collections))); }
       const touched = [...ups.map((j) => j.id), ...rem];
       if (a.mode === 'edit' && touched.includes(a.edit.obj?.userData.vf.id)) { a.setMode('object'); a.toast('Someone else changed the object you were editing', 'warn'); }
       if (coll) { // rebuild everything (rare)

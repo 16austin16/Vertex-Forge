@@ -7,6 +7,7 @@
 
 ### Changed
 - Collision from selection leaves custom doors out, so the doorway stays open.
+- Work together: hiding objects and collections (and Isolate) is now your own. It no longer hides them for the others, and a friend who joins sees everything.
 
 ## 0.9.0-beta.4
 

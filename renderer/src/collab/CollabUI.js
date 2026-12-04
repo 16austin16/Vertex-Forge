@@ -20,7 +20,7 @@ export function showCollabDialog(app) {
   const home = () => {
     if (c.active) return people();
     show(nameRow(),
-      p('Work on the same scene at the same time. One of you hosts with the scene open; the other joins and gets a copy. Every change shows up for both of you. Ctrl+Z only undoes your own changes. An object one of you edits in Edit mode is locked for the other.'),
+      p('Work on the same scene at the same time. One of you hosts with the scene open; the other joins and gets a copy. Every change shows up for both of you. Ctrl+Z only undoes your own changes, and what you hide is hidden only for you. An object one of you edits in Edit mode is locked for the other.'),
       el('div', { class: 'collab-btns' }, btn('Host: invite a friend', hostStep, 'primary'), btn('Join a friend', joinStep)),
       p('You swap two codes, no account needed. The connection goes straight between your computers (public STUN servers of Google and Cloudflare only tell each side its internet address). On some strict networks it cannot connect; then install a VPN such as Tailscale on both computers and try again.'));
   };
