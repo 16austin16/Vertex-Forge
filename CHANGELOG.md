@@ -10,6 +10,7 @@
 - Work together: hiding objects and collections (and Isolate) is now your own. It no longer hides them for the others, and a friend who joins sees everything.
 
 ### Fixed
+- Properties panel: picking from a dropdown (e.g. FiveM tab → Door) now shows what it adds (Hinge, Collision, Preview) at once, without clicking another object and back.
 - Looking around with the mouse no longer sometimes spins the camera far round or straight at the ground when the mouse moves fast (a single bogus mouse jump from the system is now ignored).
 - Custom doors: you walked through them and they did not open. Their collision is now written the way of a door that works in game (a composite with the usual collision flags), the model points to that collision (physics dictionary) and uses the same archetype flags. Export again.
 - Custom doors looked full bright. A door with no room now goes in the room of the doorway it stands in, and doors get the game doors' archetype flags (with Use Ambient Scale) and vertex colour (about 210, 210, 0).

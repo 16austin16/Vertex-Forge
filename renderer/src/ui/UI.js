@@ -733,7 +733,8 @@ export class UI {
     const a = this.app;
     const tabs = document.getElementById('prop-tabs');
     const body = document.getElementById('prop-body');
-    if (body.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return; // don't clobber typing
+    // don't clobber typing (a dropdown keeps focus after a pick but has nothing typed: redraw, e.g. to show what the pick adds)
+    if (body.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return;
     const list = [['object', 'Object'], ['mesh', 'Mesh'], ['modifiers', 'Modifiers'], ['material', 'Material'], ['scene', 'Scene']];
     for (const ext of a.extensions.enabled()) if (ext.panel) list.push(['ext:' + ext.id, ext.panel.title || ext.name, true]);
     if (!list.some(([id]) => id === this.propTab)) this.propTab = 'object';
