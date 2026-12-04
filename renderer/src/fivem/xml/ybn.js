@@ -139,29 +139,17 @@ function writeBaseFields(w, b) {
 }
 
 /**
- * One box as the whole collision of a drawable (how Rockstar's simple door props are made, e.g. p_mp_door_01).
- * Volume and inertia are those of a solid box (inertia per unit mass), the margin an eighth of the thinnest side.
+ * The collision of a custom door, inside its drawable: one box, written as a Composite with a GeometryBVH child that
+ * carries the usual collision flags (people, vehicles, objects, weapons…). This is how the user's door that works in
+ * game is made; a bare <Bounds type="Box"> (as in p_mp_door_01) has no such flags and people walked through it.
  */
-export function writeBoxBound(w, box, material = 'DEFAULT', tag = 'Bounds') {
-  const { min, max } = box, d = [0, 1, 2].map((k) => Math.max(1e-3, max[k] - min[k])), c = [0, 1, 2].map((k) => (min[k] + max[k]) / 2);
-  w.open(tag, { type: 'Box' });
-  w.vec3('BoxMin', min);
-  w.vec3('BoxMax', max);
-  w.vec3('BoxCenter', c);
-  w.vec3('SphereCenter', c);
-  w.value('SphereRadius', Math.hypot(...d) / 2);
-  w.value('Margin', Math.min(...d) / 8);
-  w.value('Volume', d[0] * d[1] * d[2]);
-  w.vec3('Inertia', [(d[1] ** 2 + d[2] ** 2) / 12, (d[0] ** 2 + d[2] ** 2) / 12, (d[0] ** 2 + d[1] ** 2) / 12]);
-  w.ivalue('MaterialIndex', collisionMaterialIndex(material) ?? collisionMaterialIndex('WOOD_SOLID_MEDIUM'));
-  w.ivalue('MaterialColourIndex', 0);
-  w.ivalue('ProceduralID', 0);
-  w.ivalue('RoomID', 0);
-  w.ivalue('PedDensity', 0);
-  w.ivalue('UnkFlags', 0);
-  w.ivalue('PolyFlags', 0);
-  w.ivalue('UnkType', 1);
-  w.close(tag);
+export function writeDoorBound(w, box, material = 'DEFAULT', tag = 'Bounds') {
+  const [x0, y0, z0] = box.min, [x1, y1, z1] = box.max;
+  const positions = [x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1];
+  // two triangles per side, wound outwards
+  const indices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+  const mat = collisionMaterialIndex(material) != null ? material : 'WOOD_SOLID_MEDIUM';
+  return writeBoundsComposite(w, [{ positions, indices, material: mat }], {}, tag);
 }
 
 /**

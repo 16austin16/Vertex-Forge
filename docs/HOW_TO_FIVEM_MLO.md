@@ -174,9 +174,11 @@ Props are markers in the editor (pink boxes); the real model appears in game.
 5. Give it the room it stands in (or leave it empty for an exit door) and make sure the doorway has a portal.
 6. Make the room collision **without** the door, so the doorway is open in the collision. **Collision from selection** leaves custom doors out for you.
 
-On export the door gets its own model with a box collision inside it, the turning point GTA needs (the hinge, half way up) and the same settings as the game's own doors: archetype flags 604110848, special attribute 7 (hinged), 8 (sliding), 10 (roll-up) or 5 (garage), entity flags 0. You don't need to move its origin. Locking, and doors that open by themselves, are done by a door-lock script on your server (it finds the door by its model name and position).
+On export the door gets its own model with a box collision inside it (a composite with the usual collision flags, so people, cars and bullets hit it), the turning point GTA needs (the hinge, half way up) and the same settings as the game's own doors: archetype flags 604110848, special attribute 7 (hinged), 8 (sliding), 10 (roll-up) or 5 (garage), entity flags 0. You don't need to move its origin. Locking, and doors that open by themselves, are done by a door-lock script on your server (it finds the door by its model name and position).
 
-Not yet confirmed in game: please test a door before building many.
+Doors exported before 0.9.0-beta.5 had a box collision without those flags and you walked through them: export again.
+
+One model can use game textures from only one texture dictionary. If its materials use textures from two (e.g. wood from one prop and glass from another), the export puts the others inside the model; before, they were missing in game and showed random textures that changed as the camera moved.
 
 ### Lights
 

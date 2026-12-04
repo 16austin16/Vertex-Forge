@@ -38,7 +38,7 @@ import { DEFAULT_ROOM_TIMECYCLE } from './timecycles.js';
 import { toGta, quatToGta } from './coords.js';
 import { sanitizeName, aabb } from './xml/xmlUtil.js';
 import { buildYdr, INTERIOR_COLOUR0, EXTERIOR_COLOUR0, SHADER_DEFS, SHADER_NAMES } from './xml/ydr.js';
-import { buildYbn, writeBoxBound } from './xml/ybn.js';
+import { buildYbn, writeDoorBound } from './xml/ybn.js';
 import { doorOf, doorFrame, DOOR_KINDS, DOOR_ARCHETYPE_FLAGS } from './doors.js';
 import { buildYtyp } from './xml/ytyp.js';
 import { buildYmap } from './xml/ymap.js';
@@ -360,7 +360,7 @@ export async function collectFiveMResource(app, opts = {}) {
     const embedded = [...state.embedded.values()];
     const ydr = buildYdr({
       name, meshes: hi.meshes, lods, lodDist, defaultColour0: hi.defaultColour0,
-      writeBounds: door ? (w) => writeBoxBound(w, frame.box, door.material) : null,
+      writeBounds: door ? (w) => writeDoorBound(w, frame.box, door.material) : null,
       embeddedTextures: embedded.map((t) => ({ name: t.name, width: t.width, height: t.height, mipLevels: t.mips, format: t.format, usage: t.usage, usageFlags: t.usageFlags })),
     });
     add(`stream/${name}.ydr.xml`, ydr.xml);
@@ -733,13 +733,18 @@ function makeTextureManager({ o, prefix, warnings, notes }) {
      * no map → solid colour (opts.solidColourTextures).
      */
     async diffuse(mat, shader, stem, what, state) {
-      const gta = mat.gta && mat.gta.name ? mat.gta : null;
+      let gta = mat.gta && mat.gta.name ? mat.gta : null;
       if (gta && !gta.embed) {
         const y = ytdBase(gta.ytd);
         if (!y) warnings.push(`${what}: game texture "${gta.name}" has no ytd; not referenced`);
-        else {
+        else if (!state.vanillaYtds.length || state.vanillaYtds[0] === y) {
           if (!state.vanillaYtds.includes(y)) state.vanillaYtds.push(y);
           return String(gta.name).toLowerCase();
+        } else {
+          // an object can use only one game texture dictionary: a texture from another one is put inside the model
+          // (it was referenced anyway, could not be found in game and showed random textures)
+          notes.push(`${what}: game texture ${gta.name} is in ${y}, not ${state.vanillaYtds[0]}; it is put inside the model`);
+          gta = { ...gta, embed: true };
         }
       }
       const opacity = Number(mat.opacity ?? 1);
