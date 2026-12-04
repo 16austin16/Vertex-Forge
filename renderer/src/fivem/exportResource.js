@@ -495,6 +495,23 @@ export async function collectFiveMResource(app, opts = {}) {
     };
   });
   propEntities.push(...doorEntities);
+  // Game props from an interior .ytyp (shelves, tool boxes, signs…): the game loads those files only with its own
+  // interiors, so in this MLO the prop was unknown and did not appear. Its definition is copied into our .ytyp.
+  {
+    const want = [...new Set(propEntities.map((e) => String(e.archetypeName).toLowerCase()))].filter((n) => !archetypes.some((a) => a.name === n));
+    if (want.length) {
+      const { INTERIOR_ARCHETYPES } = await import('./interiorArchetypes.js');
+      const copied = [];
+      for (const n of want) {
+        const d = INTERIOR_ARCHETYPES[n];
+        if (!d) continue;
+        const [flags, lodDist, specialAttribute, bbMin, bbMax, bsCentre, bsRadius, hdTextureDist, textureDictionary, drawableDictionary, physicsDictionary, clipDictionary, assetType, assetName] = d;
+        archetypes.push({ name: n, flags, lodDist, specialAttribute, bbMin, bbMax, bsCentre, bsRadius, hdTextureDist, textureDictionary, drawableDictionary, physicsDictionary, clipDictionary, assetType, assetName, vanillaCopy: true });
+        copied.push(n);
+      }
+      if (copied.length) notes.push(`Game props from interior files, defined again in ${ytypName}.ytyp so they appear (the game loads those files only with its own interiors): ${copied.join(', ')}`);
+    }
+  }
 
   const portalReport = {};
   let ytypRes, ymapRes;
@@ -602,7 +619,7 @@ export async function collectFiveMResource(app, opts = {}) {
   }
 
   // the ytyps that define the placed vanilla props must load with the interior, or the props don't appear
-  const propDeps = await vanillaYtyps(app, propEntities.map((e) => e.archetypeName).filter((n) => !archetypes.some((a) => a.name === n)));
+  const propDeps = await vanillaYtyps(app, propEntities.map((e) => e.archetypeName).filter((n) => !archetypes.some((a) => a.name === n && !a.vanillaCopy)));
   const itypDeps = [...new Set([...cleanDeps(sd.itypDeps), ...propDeps.ytyps])].filter((d) => d !== ytypName).sort();
   if (propDeps.ytyps.length) notes.push(`Loaded with the interior for its props: ${propDeps.ytyps.join(', ')}`);
   if (propDeps.unknown.length) warnings.push(`not found in the GTA prop list, so another resource must provide them (or add their ytyp to "ityp deps"): ${propDeps.unknown.join(', ')}`);
@@ -628,7 +645,7 @@ export async function collectFiveMResource(app, opts = {}) {
     exterior,
     mloEntityRotations: o.mloEntityRotations === 'raw' ? 'raw' : 'inverted',
     counts: {
-      drawables: archetypes.length, lods: lodObjs.length, collisionObjects: colObjs.length,
+      drawables: archetypes.filter((a) => !a.vanillaCopy).length, lods: lodObjs.length, collisionObjects: colObjs.length,
       rooms: rooms.length, portals: portals.length, entities: propEntities.length, lights: lightObjs.length, textures: texReport.length,
     },
     collision: collisionInfo,

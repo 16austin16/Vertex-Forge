@@ -14,6 +14,7 @@
 - Custom doors: you walked through them and they did not open. Their collision is now written the way of a door that works in game (a composite with the usual collision flags), the model points to that collision (physics dictionary) and uses the same archetype flags. Export again.
 - Custom doors looked full bright: a door with no room was outside every room and lit like outdoors. It now goes in the room of the doorway it stands in.
 - A model whose materials use game textures from two texture dictionaries (e.g. a door with wood and glass) showed random textures that changed with the camera on the second one. That texture is now put inside the model.
+- Some game props did not appear in game (e.g. v_ret_fh_shelf_01, v_serv_tvrack, tool boxes, signs): they are defined in the game's interior files, which the game loads only with its own interiors. The export now defines them again in your .ytyp (about 9000 such props are known).
 - FiveM tab: the Timecycle list could not be scrolled. It is now the app's own list: scroll it, type to filter, arrow keys and Enter to pick.
 - Work together: when the other person moves, turns or scales an object, or changes its material, your copy no longer builds its whole mesh again (a big model froze the view for a moment every time), and an unchanged mesh is not sent again. Building a mesh for the view is also about a third faster, which helps imports and edits on big models.
 

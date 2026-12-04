@@ -165,6 +165,8 @@ A portal is a flat 4-corner quad that exactly covers an opening. GTA draws a roo
 
 Props are markers in the editor (pink boxes); the real model appears in game.
 
+Many game props (shelves, tool boxes, signs, office furniture…) are defined in the game's interior files, which the game loads only with its own interiors. Placed in your MLO such a prop would be invisible, so the export defines it again in your `.ytyp` (the export notes list them). The model and textures still come from the game.
+
 ### Your own door
 
 1. Model the door **closed, standing in the doorway**, as big as the opening (e.g. a cube scaled to 1 × 2.1 m and 4 cm thick, then add panels, a handle and a texture with `U`). Keep it one object: join the handle with `Ctrl+J`.
