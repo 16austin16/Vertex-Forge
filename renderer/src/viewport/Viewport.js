@@ -305,7 +305,7 @@ export class Viewport {
     return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   }
 
-  pickObject(e, objects = this.app.sm.objects.filter((o) => o.visible && !o.userData.vf.locked)) {
+  pickObject(e, objects = this.app.sm.objects.filter((o) => o.visible && !o.userData.vf.locked && !o.userData.vf.peerLock)) {
     this.raycaster.setFromCamera(this.ndc(e), this.camera);
     const hits = this.raycaster.intersectObjects(objects, false);
     return hits[0] || null;

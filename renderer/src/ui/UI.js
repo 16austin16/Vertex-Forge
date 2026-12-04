@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { el, vec3Input, numInput, row, section, btn } from './dom.js';
 import { EXPORT_FORMATS } from '../io/exporters.js';
 import { ActionBar } from './ActionBar.js';
+import { showCollabDialog, collabChip } from '../collab/CollabUI.js';
 import { LibraryPanel } from './LibraryPanel.js';
 import { SHADERS, UV_MODES } from '../core/materialTypes.js';
 
@@ -122,11 +123,13 @@ export class UI {
     const prim = [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])];
     const menus = [
       { label: 'File', items: [
-        { label: 'New', sc: 'Ctrl+N', action: async () => (await this.confirm('Start a new scene? Unsaved changes are lost.')) && a.newScene() },
+        { label: 'New', sc: 'Ctrl+N', action: () => this.newSceneAsk() },
         { label: 'Open…', sc: 'Ctrl+O', action: () => a.openProject() },
         { label: 'Save', sc: 'Ctrl+S', action: () => a.saveProject() },
         { label: 'Recover Last Session', action: () => a.recoverLastSession() },
         { label: 'Save As…', sc: 'Ctrl+Shift+S', action: () => a.saveProject(true) },
+        { separator: true },
+        { label: a.collab?.active ? 'Working Together…' : 'Work Together…', action: () => showCollabDialog(a) },
         { separator: true },
         { label: 'Import…', sc: 'Ctrl+I', action: () => a.importDialog() },
         { label: 'Export (triangulated + optimised)…', sc: 'Ctrl+E', action: () => this.showExportDialog() },
@@ -232,6 +235,7 @@ export class UI {
       bar.append(node);
     }
     bar.append(el('div', { class: 'spacer' }));
+    if (this.app.collab) bar.append(collabChip(this.app));
     this.actionBar?.mountQuickBar(bar);
     const up = this.app.updates?.button();
     if (up) bar.append(up);
@@ -577,6 +581,7 @@ export class UI {
         const badge = ext.decorateOutliner?.(a, o);
         if (badge) r.append(el('span', { class: 'vf-badge' }, badge));
       }
+      for (const x of a.collab?.presence.selecting(o.userData.vf.id) || []) r.append(el('span', { class: 'collab-mark', style: `background:${x.color}`, 'data-tip': x.editing === o.userData.vf.id ? `${x.name} is editing this: it is locked for you` : `${x.name} has this selected` }, x.editing === o.userData.vf.id ? '✎' : x.name.slice(0, 1).toUpperCase()));
       const follows = a.links.owner(o);
       if (follows) { const b = el('span', { class: 'vf-badge' }, '🔗'); b.dataset.tip = `Linked to ${follows.name}: moves with it.`; r.append(b); }
       const self = o.userData.vf.selfVisible !== false;
@@ -754,6 +759,13 @@ export class UI {
       console.error(e);
       body.append(el('div', { class: 'vf-hint' }, 'Panel error: ' + e.message));
     }
+  }
+
+  async newSceneAsk() {
+    const a = this.app;
+    if (!(await this.confirm(a.collab?.active ? 'A new scene stops working together (the others keep their copy). Unsaved changes are lost.' : 'Start a new scene? Unsaved changes are lost.'))) return;
+    if (a.collab?.active) await a.collab.leave();
+    a.newScene();
   }
 
   showModifiers() { this.propTab = 'modifiers'; this.renderProperties(); }
@@ -1249,6 +1261,7 @@ export class UI {
     K('+ Add → Line', 'A path for the Curve and Skin modifiers. Edit mode: E adds a point, Shift+F joins two');
     K('Link', 'Selected objects follow the last one selected (Object tab, right-click or the Object bar)');
     K('H | Alt+H', 'Hide / show all');
+    K('File → Work Together', 'Work on one scene with a friend at the same time');
     K('Shift+H | Shift+click 👁', 'Hide everything else. Again: show what was shown before');
     K('Tab', 'Toggle Edit mode');
     K('M', 'Move selected objects to a collection (Object mode)');

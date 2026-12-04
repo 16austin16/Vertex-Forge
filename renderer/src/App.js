@@ -29,6 +29,8 @@ import { startRpc } from './api/rpc.js';
 import { UI } from './ui/UI.js';
 import { Links, registerLinkCommands } from './core/links.js';
 import { Updates } from './ui/updates.js';
+import { Collab } from './collab/Collab.js';
+import { registerCollabCommands } from './collab/CollabUI.js';
 import { Extensions } from './core/Extensions.js';
 import { registerAnalysisCommands } from './core/analysis.js';
 import { AssetLibrary, registerLibraryCommands } from './library/AssetLibrary.js';
@@ -63,6 +65,8 @@ export class App {
     this.links = new Links(this);
     registerCoreCommands(this);
     registerLinkCommands(this);
+    this.collab = new Collab(this);
+    registerCollabCommands(this);
     this.modifiers = new Modifiers(this);
     registerModifierCommands(this);
     registerAnalysisCommands(this);
@@ -316,6 +320,7 @@ export class App {
     if (mode === 'edit') {
       const obj = this.sm.active;
       if (!obj) { if (!quiet) this.toast('Select an object to edit', 'warn'); return; }
+      if (obj.userData.vf.peerLock) { if (!quiet) this.toast(`${obj.userData.vf.peerLock} is editing ${obj.name}. Wait until they leave Edit mode`, 'warn'); return; }
       this.sm.select([obj]);
       this.mode = 'edit';
       this.viewport.gizmo.detach();
@@ -362,7 +367,7 @@ export class App {
     if (this.tool === 'select') { g.detach(); this.viewport.requestRender(); return; }
     if (this.mode === 'edit') { this.edit.updatePivot(); return; }
     const a = this.sm.active;
-    if (a && !a.userData.vf.locked) g.attach(a); else g.detach();
+    if (a && !a.userData.vf.locked && !a.userData.vf.peerLock) g.attach(a); else g.detach();
     this.viewport.requestRender();
   }
 
@@ -457,7 +462,7 @@ export class App {
     if (this.mode === 'edit') return this.edit.boxSelect(rect, mode);
     const vp = this.viewport;
     const hits = this.sm.objects.filter((o) => {
-      if (!o.visible || o.userData.vf.locked) return false;
+      if (!o.visible || o.userData.vf.locked || o.userData.vf.peerLock) return false;
       const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
       const s = vp.toScreen(c);
       return s.x >= rect.x0 && s.x <= rect.x1 && s.y >= rect.y0 && s.y <= rect.y1;
@@ -512,7 +517,7 @@ export class App {
         if (k === 'KeyY') return run(() => this.redo());
         if (k === 'KeyS') return run(() => this.saveProject(e.shiftKey));
         if (k === 'KeyO') return run(() => this.openProject());
-        if (k === 'KeyN') return run(() => this.ui.confirm('Start a new scene? Unsaved changes are lost.').then((ok) => ok && this.newScene()));
+        if (k === 'KeyN') return run(() => this.ui.newSceneAsk());
         if (k === 'KeyE') return run(() => this.ui.showExportDialog());
         if (k === 'KeyI') return run(() => this.importDialog());
         if (k === 'KeyD') return run(() => this.duplicateSelected());
@@ -690,6 +695,8 @@ export class App {
   }
 
   async openProject(path = null) {
+    if (this.collab?.active && !(await this.ui.confirm('Opening a project stops working together. The others keep their copy. Go on?'))) return null;
+    if (this.collab?.active) await this.collab.leave();
     const p = path || (await this.native.openDialog({ title: 'Open project', filters: [{ name: 'Vertex Forge project', extensions: ['vforge'] }] }))?.[0];
     if (!p) return null;
     this._loadProject(JSON.parse(await this.native.readFile(p, 'utf8')));
@@ -990,7 +997,8 @@ export class App {
   status(msg) { this.ui?.setStatus(msg); }
   updateTitle() {
     const name = this.filePath ? this.filePath.replace(/^.*[\\/]/, '') : 'Untitled';
-    this.native?.setTitle(`${this.sm.history.dirty ? '• ' : ''}${name} — Vertex Forge`);
+    const together = this.collab?.active ? ` (together with ${[...this.collab.people.values()].map((x) => x.name).join(', ') || '…'})` : '';
+    this.native?.setTitle(`${this.sm.history.dirty ? '• ' : ''}${name}${together} — Vertex Forge`);
   }
 }
 

@@ -110,7 +110,7 @@ export function startGrab(app, o) {
 
 /** G in Object mode: move the selected objects. */
 export function grabObjects(app) {
-  const objs = app.sm.selection.filter((x) => !x.userData.vf.locked);
+  const objs = app.sm.selection.filter((x) => !x.userData.vf.locked && !x.userData.vf.peerLock);
   if (!objs.length) { app.toast(app.sm.selection.length ? 'The selection is locked' : 'Select something to move', 'warn'); return; }
   const start = objs.map((x) => { x.updateMatrixWorld(); return x.position.clone(); });
   const src = objs.flatMap((x) => finalMesh(x).positions.map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(x.matrixWorld)));
