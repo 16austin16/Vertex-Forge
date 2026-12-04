@@ -166,6 +166,7 @@ export function setSceneData(app, patch) {
   if (patch.mloName != null) d.mloName = String(patch.mloName);
   if (patch.ymapName != null) d.ymapName = String(patch.ymapName);
   if (patch.originGta != null) d.originGta = patch.originGta.slice(0, 3).map(Number);
+  if (patch.roomTimecycle !== undefined) { if (patch.roomTimecycle) d.roomTimecycle = String(patch.roomTimecycle).trim(); else delete d.roomTimecycle; }
   if (patch.itypDeps != null) d.itypDeps = [...patch.itypDeps].map(String);
   if (patch.mloRotation != null) d.mloRotation = patch.mloRotation.slice(0, 4).map(Number); // [w,x,y,z] GTA, raw in CMloInstanceDef
   return d;

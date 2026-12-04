@@ -127,6 +127,8 @@ Each room is a box that encloses part of the interior.
 
 **One shell for the whole interior:** if your walls, floor and ceiling are a single mesh covering several rooms, leave its **Room empty**. It's exported in *limbo* (room 0), so it isn't tied to one room. Put `shell` in its name (e.g. `bpd_shell`); Assign Objects to Rooms skips anything named that way, or reaching into two or more rooms. The export note that it "has no room → attached to limbo" is expected. Windows and doors can stay in limbo too; give props a room.
 
+**Lighting:** each room gets a GTA *timecycle* that decides how bright players, peds and cars are inside. Rooms without one use the **Room timecycle** of the MLO (FiveM tab → MLO / Scene), `int_extlight_none` unless you change it. Pick another for a room in its FiveM tab: click the **Timecycle** box for the ones Rockstar uses, e.g. `mp_exec_office_01` (warm office), `int_extlight_small` (some daylight) or `int_hospital_blue`.
+
 Rooms show as translucent blue boxes. **FiveM → Show/Hide Rooms & Portals** hides them while you work.
 
 ---
@@ -268,6 +270,7 @@ For big interiors and shells, select an object and click **Generate LODs** to ma
 | You can see through the floor at the edges | Gaps between floor and walls | Overlap the slabs; run **Check mesh** for open edges. |
 | Flickering stripes on trims, decals or frames | Z-fighting (coplanar faces) | **Nudge z-fighting**, or keep decals 1–2 cm off the wall. |
 | Fall through the floor | No collision, or collision missing parts | Step 6. |
+| Players and peds look too bright inside | Rooms exported without a timecycle (older exports) | Export again. To change the look, set **Room timecycle** (section 3). |
 | Interior looks flat or full-bright | Vertex colour Color0 is white | Leave the default (0,140,0) or paint it in the Mesh tab. |
 | Doors won't open | Door entity flags not 0 | Select the door → FiveM tab → **Door (0)**. |
 | A prop or door is invisible | Its ytyp isn't loaded, or your server's game build is too old for its DLC | Export again (needed ytyps are added). Check the export window for a required `sv_enforceGameBuild`. For props from another resource, add its ytyp to **ityp deps**. |

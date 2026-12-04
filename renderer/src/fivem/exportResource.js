@@ -34,6 +34,7 @@ import { assignCollisionRooms } from './collisionRooms.js';
 import * as THREE from 'three';
 import { buildExportMesh } from '../io/optimize.js';
 import * as model from './model.js';
+import { DEFAULT_ROOM_TIMECYCLE } from './timecycles.js';
 import { toGta, quatToGta } from './coords.js';
 import { sanitizeName, aabb } from './xml/xmlUtil.js';
 import { buildYdr, INTERIOR_COLOUR0, EXTERIOR_COLOUR0, SHADER_DEFS, SHADER_NAMES } from './xml/ydr.js';
@@ -189,7 +190,7 @@ export async function collectFiveMResource(app, opts = {}) {
     const box = aabb(positions) || { min: [0, 0, 0], max: [0, 0, 0] };
     const idx = roomDefs.length;
     const rf = getF(r);
-    roomDefs.push({ name: sanitizeName(r.name), bbMin: box.min, bbMax: box.max, timecycleName: rf.timecycle || o.roomTimecycle || '', flags: rf.roomFlags ?? 0, floorId: rf.floorId ?? 0, obj: r });
+    roomDefs.push({ name: sanitizeName(r.name), bbMin: box.min, bbMax: box.max, timecycleName: rf.timecycle || o.roomTimecycle || sd.roomTimecycle || DEFAULT_ROOM_TIMECYCLE /* empty: peds and cars get daylight */, flags: rf.roomFlags ?? 0, floorId: rf.floorId ?? 0, obj: r });
     roomIndex.set(r.name, idx);
     roomIndex.set(sanitizeName(r.name), idx);
   }

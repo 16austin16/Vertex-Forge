@@ -10,6 +10,7 @@
 - Isolate: Shift+click an eye in the outliner (or Shift+H, the Isolate button, right-click) hides everything else. Do it again to show what was shown before. It is saved with the project.
 
 ### Fixed
+- Players and peds looked too bright inside MLOs: rooms were exported without a timecycle, so they got daylight. Rooms now use `int_extlight_none` unless you choose another. New **Timecycle** setting on rooms and **Room timecycle** for the whole MLO (FiveM tab), with the timecycles Rockstar's own interiors use to pick from.
 - Collision of MLOs is exported with its rooms. Without them, interiors could disappear when drawing a weapon or playing an emote. The limbo room gets a proper size.
 
 ### Changed

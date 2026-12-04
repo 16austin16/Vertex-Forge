@@ -3,6 +3,7 @@ import { finalMesh } from '../core/modifiers.js';
 import { lightSection, isLight } from './lights.js';
 import { portalCorners, polygonNormal } from './geometry.js';
 import { canShowModels } from './realModels.js';
+import { DEFAULT_ROOM_TIMECYCLE, RECOMMENDED_TIMECYCLES, ROOM_TIMECYCLES } from './timecycles.js';
 import { getFivem, setFivem, sceneData, FIVEM_TYPES, SHADER_PRESETS, COLLISION_MATERIALS, ENTITY_FLAGS, LOD_LEVELS, BUDGETS, fivemType, isExteriorRoom } from './model.js';
 import { objectPosGta, objectQuatGta, quatToHeading, toGta } from './coords.js';
 import { rooms, portalInfo, worldBoxGta, roomAt } from './mlo.js';
@@ -40,6 +41,18 @@ function input(value, onChange, type = 'text', attrs = {}) {
   const i = h('input', { class: 'vf-input', type, value: value ?? '', ...attrs });
   i.addEventListener('change', () => onChange(type === 'number' ? (i.value === '' ? null : +i.value) : i.value));
   i.addEventListener('keydown', (e) => e.stopPropagation());
+  return i;
+}
+/** Text box with the game's interior timecycles to pick from (any name can be typed). */
+function timecycleInput(value, placeholder, onChange) {
+  if (!document.getElementById('vf-timecycles')) {
+    const known = new Set(RECOMMENDED_TIMECYCLES.map(([n]) => n));
+    document.body.append(h('datalist', { id: 'vf-timecycles' },
+      ...RECOMMENDED_TIMECYCLES.map(([n, d]) => h('option', { value: n, label: d })),
+      ...ROOM_TIMECYCLES.filter(([n]) => !known.has(n)).map(([n, c]) => h('option', { value: n, label: `used by ${c} GTA room${c > 1 ? 's' : ''}` }))));
+  }
+  const i = input(value, (v) => onChange(String(v).trim()), 'text', { list: 'vf-timecycles', placeholder, spellcheck: 'false' });
+  i.addEventListener('focus', () => i.select());
   return i;
 }
 function vecInput(v, onChange, step = 0.1) {
@@ -141,6 +154,9 @@ function objectSection(app, o, sel) {
     const b = worldBoxGta(o);
     s.append(row('Min (GTA)', h('span', { class: 'grow' }, fmt(b.min))), row('Max (GTA)', h('span', { class: 'grow' }, fmt(b.max))));
     const members = app.sm.objects.filter((x) => getFivem(x)?.room === o.name);
+    const def = sceneData(app).roomTimecycle || DEFAULT_ROOM_TIMECYCLE;
+    s.append(tippedRow('Lighting of the room in game (a GTA timecycle modifier): how bright peds and vehicles are, the ambient light and its colour. Without one they get daylight and look too bright. Click to choose from the ones Rockstar uses, or type a name. Empty: the MLO default.', 'Timecycle',
+      timecycleInput(f.timecycle || '', `MLO default: ${def}`, (v) => setType({ timecycle: v || null }))));
     s.append(hint(`${members.length} objects assigned.`));
     s.append(btns(btn('Select contents', () => app.sm.select(members.length ? members : [o]))));
   } else if (type === 'portal') {
@@ -226,6 +242,7 @@ function sceneSection(app) {
   s.append(btns(tipped("Sets the MLO origin to the centre-bottom of all rooms. Use this once the rooms are built, before exporting.", btn('Origin from rooms', () => set({ origin_from: 'rooms' })))));
   const qh = Array.isArray(d.mloRotation) ? quatToHeadingLocal(d.mloRotation) : 0;
   s.append(tippedRow('Heading (°)', 'Rotation of the whole interior in the world (MLO instance heading, degrees about Z). The interior is exported as modelled and turned by this amount in game; entities and collision rotate with it.', input(+qh.toFixed(2), (v) => set({ heading: +v || 0 }), 'number', { step: 15 })));
+  s.append(tippedRow(`Lighting (GTA timecycle) of every room that has no timecycle of its own. Decides how bright peds and vehicles are inside. Empty: ${DEFAULT_ROOM_TIMECYCLE}, an interior without daylight.`, 'Room timecycle', timecycleInput(d.roomTimecycle || '', DEFAULT_ROOM_TIMECYCLE, (v) => { set({ room_timecycle: v || null }); app.commit('Room timecycle'); })));
   s.append(tippedRow("Extra .ytyp names to load with the interior, separated by commas. The ones your placed GTA props need are added for you on export; use this for props from other resources.", 'ityp deps', input(d.itypDeps.join(', '), (v) => set({ ityp_deps: v.split(',').map((x) => x.trim()).filter(Boolean) }))));
   return s;
 }

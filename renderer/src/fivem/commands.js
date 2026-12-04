@@ -14,6 +14,7 @@ import { registerInteriorProxyCommands } from './interiorProxies.js';
 import { isShell, listMlo, worldBoxGta, roomByName, roomAt, portalInfo, entityInfo, portals, rv } from './mlo.js';
 import { validate, fixName } from './validate.js';
 import { applyStyle, refreshStyles } from './style.js';
+import { DEFAULT_ROOM_TIMECYCLE } from './timecycles.js';
 import { simplifyEditMesh, LOD_DEFAULT_DIST } from './lod.js';
 
 const NON_GROUND = new Set(['room', 'portal', 'entity', 'lod', 'light']);
@@ -89,7 +90,7 @@ export function registerFivemCommands(app) {
   R({
     name: 'fivem_set_type',
     description: `Tag objects for FiveM export. type: ${FIVEM_TYPES.join('|')}. Optional: shader (${Object.keys(SHADER_PRESETS).join('|')}), emissive_multiplier, room (room object name; auto_room:true assigns by containment), collision_material, archetype, flags, lod_dist, lod_level, lod_of. Pass null to clear a field.`,
-    params: { objects: 'string[] (or object: string)', type: 'string?', shader: 'string?', emissive_multiplier: 'number?', room: 'string?', auto_room: 'bool?', collision_material: 'string?', archetype: 'string?', flags: 'number?', lod_dist: 'number?', lod_level: 'string?', lod_of: 'string?' },
+    params: { objects: 'string[] (or object: string)', type: 'string?', timecycle: 'string? (rooms: timecycle modifier, empty = the MLO default)', shader: 'string?', emissive_multiplier: 'number?', room: 'string?', auto_room: 'bool?', collision_material: 'string?', archetype: 'string?', flags: 'number?', lod_dist: 'number?', lod_level: 'string?', lod_of: 'string?' },
     run: (a, p) => {
       const objs = [...list(p.objects), ...list(p.object)].map((r) => need(a, r));
       if (!objs.length) throw new Error('objects required');
@@ -98,7 +99,7 @@ export function registerFivemCommands(app) {
       if (p.lod_level != null && !LOD_LEVELS.includes(p.lod_level)) throw new Error(`lod_level must be one of ${LOD_LEVELS.join(', ')}`);
       if (p.room && !roomByName(a, p.room)) throw new Error(`room "${p.room}" not found`);
       const patch = {};
-      const map = { type: 'type', shader: 'shader', emissive_multiplier: 'emissiveMultiplier', room: 'room', archetype: 'archetype', flags: 'flags', lod_dist: 'lodDist', lod_level: 'lodLevel', lod_of: 'lodOf' };
+      const map = { timecycle: 'timecycle', type: 'type', shader: 'shader', emissive_multiplier: 'emissiveMultiplier', room: 'room', archetype: 'archetype', flags: 'flags', lod_dist: 'lodDist', lod_level: 'lodLevel', lod_of: 'lodOf' };
       for (const [k, f] of Object.entries(map)) if (k in p) patch[f] = p[k];
       if ('collision_material' in p) patch.collisionMaterial = normMaterial(p.collision_material);
       for (const o of objs) {
@@ -430,12 +431,13 @@ export function registerFivemCommands(app) {
   R({
     name: 'fivem_set_scene',
     description: 'Scene settings: prefix (resource prefix, lowercase), mlo_name, origin [x,y,z] GTA (MLO origin; drawables export relative to it), origin_from: "rooms" (centre-bottom of all rooms), ymap_name, ityp_deps (vanilla prop ytyps), heading (deg) or quaternion_wxyz for the MLO instance rotation (the interior is exported as modelled and rotated in game).',
-    params: { prefix: 'string?', mlo_name: 'string?', origin: '[x,y,z]?', origin_from: "'rooms'?", ymap_name: 'string?', ityp_deps: 'string[]?', heading: 'number? deg', quaternion_wxyz: '[w,x,y,z]?' },
+    params: { prefix: 'string?', room_timecycle: `string? (timecycle of rooms without their own; empty = ${DEFAULT_ROOM_TIMECYCLE})`, mlo_name: 'string?', origin: '[x,y,z]?', origin_from: "'rooms'?", ymap_name: 'string?', ityp_deps: 'string[]?', heading: 'number? deg', quaternion_wxyz: '[w,x,y,z]?' },
     run: (a, p) => {
       const patch = {};
       if (p.prefix != null) patch.prefix = p.prefix;
       if (p.mlo_name != null) patch.mloName = p.mlo_name;
       if (p.ymap_name != null) patch.ymapName = p.ymap_name;
+      if (p.room_timecycle !== undefined) patch.roomTimecycle = p.room_timecycle;
       if (p.ityp_deps != null) patch.itypDeps = (typeof p.ityp_deps === 'string' ? p.ityp_deps.split(',') : list(p.ityp_deps)).map((x) => String(x).trim()).filter(Boolean);
       if (p.quaternion_wxyz) patch.mloRotation = p.quaternion_wxyz.map(Number);
       else if (p.heading != null) patch.mloRotation = headingToQuat(+p.heading);
