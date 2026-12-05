@@ -17,6 +17,8 @@ export function el(tag, attrs = {}, ...children) {
 
 export const section = (title, ...children) => el('div', { class: 'vf-section' }, el('h4', {}, title), ...children);
 export const row = (label, ...controls) => el('div', { class: 'vf-row' }, el('label', {}, label), ...controls);
+/** A dialog button value that keeps the dialog open (e.g. nothing picked yet). */
+export const KEEP_OPEN = Symbol('keep open');
 export const btn = (label, onClick, kind = '') => el('button', { class: 'vf-btn ' + kind, onclick: onClick }, label);
 
 /** Numeric input with drag-to-scrub on the field. */

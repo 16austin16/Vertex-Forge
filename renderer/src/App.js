@@ -728,6 +728,8 @@ export class App {
   }
 
   async openProject(path = null) {
+    // picked here (Ctrl+O, File → Open): unsaved work would be lost, and so would its auto-save
+    if (!path && this.sm.history.dirty && !(await this.ui.confirm('Open another project? Unsaved changes are lost.'))) return null;
     if (this.collab?.active && !(await this.ui.confirm('Opening a project stops working together. The others keep their copy. Go on?'))) return null;
     if (this.collab?.active) await this.collab.leave();
     const p = path || (await this.native.openDialog({ title: 'Open project', filters: [{ name: 'Vertex Forge project', extensions: ['vforge'] }] }))?.[0];

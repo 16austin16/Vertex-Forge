@@ -353,6 +353,12 @@ export function patchYbnXml(xml, objs, base) {
  * @returns {Promise<Array<{ kind:'ydr'|'ybn', base, path, objects:Map<number,object> }>>}
  * Objects with props.gtaReplace === false export as their own assets.
  */
+/** A source path stored in a project is only followed when it is a plain local file: a network (\\host\share) or
+ *  ssh:// path from someone else's project would make Windows / SSH sign in to that computer. */
+const localPath = (p) => typeof p === 'string' && /^[a-z]:[\\/]/i.test(p) && !/[\x00-\x1f]/.test(p);
+/** A texture file name from the XML: one name, nothing that leaves its folder. */
+const plainName = (t) => typeof t === 'string' && t && !/[\\/:\x00-\x1f]/.test(t) && t !== '.' && t !== '..';
+
 export async function findReplacements(app, objs) {
   const out = new Map();
   const add = (kind, base, path, index, o) => { const k = kind + '|' + base.toLowerCase(); if (!out.has(k)) out.set(k, { kind, base, path, objects: new Map() }); const r = out.get(k); if (!r.objects.has(index)) r.objects.set(index, o); };
@@ -361,8 +367,8 @@ export async function findReplacements(app, objs) {
     const p = o.userData.vf.props, type = getFivem(o)?.type || 'drawable';
     if (p.gtaReplace === false) continue;
     const name = stem(o.name);
-    if (type === 'drawable' && p.gtaXml?.path && /\.ydr\.xml$/i.test(p.gtaXml.path) && baseOf(p.gtaXml.path).toLowerCase() === name.toLowerCase()) add('ydr', baseOf(p.gtaXml.path), p.gtaXml.path, 0, o);
-    else if (type === 'collision' && p.gtaYbn?.path) add('ybn', baseOf(p.gtaYbn.path), p.gtaYbn.path, p.gtaYbn.index, o);
+    if (type === 'drawable' && localPath(p.gtaXml?.path) && /\.ydr\.xml$/i.test(p.gtaXml.path) && baseOf(p.gtaXml.path).toLowerCase() === name.toLowerCase()) add('ydr', baseOf(p.gtaXml.path), p.gtaXml.path, 0, o);
+    else if (type === 'collision' && localPath(p.gtaYbn?.path)) add('ybn', baseOf(p.gtaYbn.path), p.gtaYbn.path, p.gtaYbn.index, o);
     else if (type === 'collision') { // imported before the source was recorded: the file beside the project or last import
       for (const [b, i] of [[name, 0], [name.replace(/_\d+$/, ''), +(name.match(/_(\d+)$/)?.[1] ?? 0)]]) for (const d of dirs) {
         const path = `${d}${sepOf(d)}${b}.ybn.xml`;
@@ -390,6 +396,7 @@ export async function buildReplacements(app, objs, { only = null } = {}) {
       files.push({ path: `stream/${r.base}.${r.kind}.xml`, data: res.xml });
       const dir = dirOf(r.path) + sepOf(r.path) + r.base;
       for (const t of res.textures || []) {
+        if (!plainName(t)) { warnings.push(`${what}: texture file name "${t}" is not a plain file name; left out`); continue; }
         const src = dir + sepOf(dir) + t;
         if (await app.native.exists(src)) files.push({ path: `stream/${r.base}/${t}`, data: await app.native.readFile(src, 'base64'), encoding: 'base64' });
         else warnings.push(`${what}: its texture ${t} was not found beside the original XML`);

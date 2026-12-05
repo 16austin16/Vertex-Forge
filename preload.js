@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('vfNative', {
   info: () => ipcRenderer.invoke('app:info'),
   ssh: {
     hosts: () => ipcRenderer.invoke('ssh:hosts'),
+    allow: (url) => ipcRenderer.invoke('ssh:allow', url),
     list: (host, dir) => ipcRenderer.invoke('ssh:list', host, dir),
   },
   setTitle: (t) => ipcRenderer.invoke('win:title', t),

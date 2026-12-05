@@ -6,10 +6,16 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 const PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
 const BRIDGE = `http://127.0.0.1:${PORT}`;
 const TIMEOUT_MS = 130_000;
+// the app writes a new token at every start; only this Windows user can read it
+const TOKEN_FILE = join(homedir(), '.vertex-forge', `bridge-${PORT}.token`);
+const token = () => { try { return readFileSync(TOKEN_FILE, 'utf8').trim(); } catch { return ''; } };
 const APP_DIR = 'F:\\3D Model Software';
 
 const log = (...a) => console.error('[vertex-forge-mcp]', ...a);
@@ -23,7 +29,7 @@ async function rpc(method, params = {}) {
     // No Origin header is sent by Node's fetch; the bridge rejects requests that carry one.
     res = await fetch(`${BRIDGE}/rpc`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-VF-Token': token() },
       body: JSON.stringify({ method, params }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

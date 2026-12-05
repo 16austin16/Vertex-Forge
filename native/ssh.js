@@ -10,10 +10,15 @@ const crypto = require('crypto');
 
 const isRemote = (p) => typeof p === 'string' && p.startsWith('ssh://');
 
+// Line breaks or other control characters would start new sftp batch commands (! runs a local program).
+const clean = (s, what) => { if (/[\x00-\x1f\x7f]/.test(String(s))) throw new Error(`The ${what} contains a control character`); return s; };
+
 function parseUrl(u) {
   const m = /^ssh:\/\/([^/]+)(\/.*)?$/.exec(u);
   if (!m) throw new Error('Not a remote path: ' + u);
-  return { host: decodeURIComponent(m[1]), path: m[2] || '' };
+  const host = clean(decodeURIComponent(m[1]), 'computer name');
+  if (!hosts().some((h) => h.name === host)) throw new Error(`${host} is not a Host in ~/.ssh/config`);
+  return { host, path: clean(m[2] || '', 'path') };
 }
 const makeUrl = (host, p) => `ssh://${encodeURIComponent(host)}${p.startsWith('/') ? '' : '/'}${p}`;
 
@@ -59,7 +64,7 @@ function hosts() {
   return [...seen.values()].map((h) => ({ name: h.name, hostName: h.hostname || h.name, user: h.user || '', port: h.port || '' }));
 }
 
-const q = (s) => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+const q = (s) => '"' + String(clean(s, 'path')).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 const localArg = (p) => q(p.replace(/\\/g, '/'));
 
 /** Run sftp commands on a host; resolves with stdout. */
@@ -94,6 +99,8 @@ function friendly(text, host) {
 
 /** One folder: { dir, entries: [{ name, dir, size, time }] }. Empty dir = the sign-in folder. */
 async function list(host, dir = '') {
+  clean(host, 'computer name');
+  if (!hosts().some((h) => h.name === host)) throw new Error(`${host} is not a Host in ~/.ssh/config`);
   const out = await sftp(host, [...(dir ? ['cd ' + q(dir)] : []), 'pwd', 'ls -la']);
   let cwd = '';
   const entries = [];
@@ -119,12 +126,13 @@ async function readUrl(u) {
   } finally { fs.promises.rm(local, { force: true }).catch(() => {}); }
 }
 
-/** Upload next to the file first, then swap it in, so a broken connection never leaves half a project. */
+/** Upload next to the file first, then swap it in: the old file is kept as .bak until the new one has its name,
+ *  so a broken connection leaves either the old or the new project under its name (or the old one as .bak). */
 async function writeUrl(u, buf) {
-  const { host, path: p } = parseUrl(u), local = tmpFile(), part = p + '.part';
+  const { host, path: p } = parseUrl(u), local = tmpFile(), part = p + '.part', bak = p + '.bak';
   await fs.promises.writeFile(local, buf);
   try {
-    await sftp(host, ['put ' + localArg(local) + ' ' + q(part), '-rm ' + q(p), 'rename ' + q(part) + ' ' + q(p)], 10 * 60000);
+    await sftp(host, ['put ' + localArg(local) + ' ' + q(part), '-rm ' + q(bak), '-rename ' + q(p) + ' ' + q(bak), 'rename ' + q(part) + ' ' + q(p), '-rm ' + q(bak)], 10 * 60000);
   } finally { fs.promises.rm(local, { force: true }).catch(() => {}); }
 }
 

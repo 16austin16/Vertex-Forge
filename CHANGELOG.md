@@ -3,7 +3,20 @@
 ## Unreleased
 
 ### Added
-- File → Open from Another Computer (SSH) and Save to Another Computer (SSH): open and save projects on another computer, e.g. a server. The computers are the Host entries of your SSH config (`~/.ssh/config`), and Windows' own OpenSSH does the transfer, so keys and settings work as in a terminal. Browse its folders and drives, pick a `.vforge` file, and Ctrl+S saves back to it. Sign-in must work without typing a password (a key or ssh-agent). Saving uploads to a temporary file first, so a broken connection never leaves half a project.
+- File → Open from Another Computer (SSH) and Save to Another Computer (SSH): open and save projects on another computer, e.g. a server. The computers are the Host entries of your SSH config (`~/.ssh/config`), and Windows' own OpenSSH does the transfer, so keys and settings work as in a terminal. Browse its folders and drives, pick a `.vforge` file, and Ctrl+S saves back to it. Sign-in must work without typing a password (a key or ssh-agent). Saving uploads to a temporary file first and keeps the old file as .bak until the new one is in place, so a broken connection never loses the project.
+
+### Security
+- Dragging a file or a link onto the window (or a link opening) can no longer replace the app with another page. Such a page would have had full access to your files.
+- The local control port (used by Claude through the MCP server) now needs a secret token that only your Windows account can read (`~/.vertex-forge/bridge-<port>.token`), so other programs or other users on the PC cannot drive Vertex Forge. Restart the MCP server (or Claude) after updating.
+- FiveM export no longer follows network (`\\computer\share`) or ssh:// source paths stored in a project, which could make Windows sign in to someone else's computer. Texture file names in a game XML can no longer point outside its folder.
+- SSH: only computers in your SSH config, and only files you pick in the Open / Save to Another Computer window, are used. Paths with line breaks are refused.
+- Work Together: broken or hostile message parts are ignored instead of breaking a message.
+
+### Fixed
+- Ctrl+O / File → Open asks before throwing away unsaved changes (it also deleted their auto-save).
+- Properties panel: after picking from a dropdown the focus stays on it, so the next keys no longer start tools (G, R, S, X), and dropdowns no longer close when someone else changes the scene.
+- Work Together: joining with a code works with many people in the session (the reply goes straight to the host), and clicking Host twice no longer leaves a second connection running.
+- Open from Another Computer: Open without a file picked keeps the window open and says so.
 
 ## 0.9.0-beta.5
 

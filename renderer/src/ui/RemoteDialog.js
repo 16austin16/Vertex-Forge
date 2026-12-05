@@ -1,6 +1,6 @@
 // File → Open / Save on another computer over SSH. The computers are the Host entries of ~/.ssh/config;
 // files are read and written with the system's OpenSSH (native/ssh.js), as ssh://Host/path.
-import { el, btn } from './dom.js';
+import { el, btn, KEEP_OPEN } from './dom.js';
 
 const EXT = '.vforge';
 const join = (dir, name) => (dir.endsWith('/') ? dir : dir + '/') + name;
@@ -77,10 +77,16 @@ export async function pickRemote(app, { save = false, name = 'scene.vforge' } = 
     status,
     el('div', { class: 'vf-hint' }, 'Computers come from your SSH config (~/.ssh/config). Sign-in must work without typing a password: a key (IdentityFile) or ssh-agent.'));
 
-  const v = await app.ui.dialog({
+  const v0 = await app.ui.dialog({
     title: save ? 'Save to another computer (SSH)' : 'Open from another computer (SSH)', body,
-    buttons: [{ label: 'Cancel', value: null }, { label: save ? 'Save' : 'Open', primary: true, value: () => { pick(save ? nameInp.value : list.querySelector('.sel')?.dataset.name); return chosen; } }],
+    buttons: [{ label: 'Cancel', value: null }, { label: save ? 'Save' : 'Open', primary: true, value: () => {
+      pick(save ? nameInp.value : list.querySelector('.sel')?.dataset.name);
+      if (!chosen) { status.textContent = save ? 'Type a file name' : 'Pick a .vforge file first'; return KEEP_OPEN; }
+      return chosen;
+    } }],
     onOpen: (m) => { closeModal = () => m.closest('.modal-bg')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); load(dir); },
   });
-  return v || chosen;
+  const v = v0 || chosen;
+  if (v) await ssh.allow(v); // only files picked here may be read or written over SSH
+  return v;
 }

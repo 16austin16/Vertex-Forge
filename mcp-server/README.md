@@ -5,7 +5,8 @@ running **Vertex Forge** app: inspect the scene, build and edit meshes, render t
 import/export and run extension (FiveM) commands.
 
 It talks to the app's local HTTP bridge (`main.js`): `POST http://127.0.0.1:<port>/rpc` with
-`{method, params}`. The app must be running (`npm start` in `F:\3D Model Software`); if it is not,
+`{method, params}` and the header `X-VF-Token`, read from `~/.vertex-forge/bridge-<port>.token` (the app writes a new one at every
+start; only your Windows account can read it). The app must be running (`npm start` in `F:\3D Model Software`); if it is not,
 every tool returns an error saying so.
 
 Coordinates are Y-up metres; rotations are degrees (XYZ Euler).

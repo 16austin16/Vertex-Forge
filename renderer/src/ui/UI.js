@@ -5,7 +5,7 @@ import { linkSection } from '../core/links.js';
 import { tipTarget, tipFor } from './tips.js';
 import { SNAP_MODES } from '../viewport/Snapper.js';
 import * as THREE from 'three';
-import { el, vec3Input, numInput, row, section, btn } from './dom.js';
+import { el, vec3Input, numInput, row, section, btn, KEEP_OPEN } from './dom.js';
 import { EXPORT_FORMATS } from '../io/exporters.js';
 import { ActionBar } from './ActionBar.js';
 import { showCollabDialog, collabChip } from '../collab/CollabUI.js';
@@ -736,8 +736,14 @@ export class UI {
     const a = this.app;
     const tabs = document.getElementById('prop-tabs');
     const body = document.getElementById('prop-body');
-    // don't clobber typing (a dropdown keeps focus after a pick but has nothing typed: redraw, e.g. to show what the pick adds)
-    if (body.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return;
+    // don't clobber typing, nor a dropdown being looked through (redrawing would close it). Right after a pick from a
+    // dropdown, do redraw (to show what the pick adds) and put the focus back on it, so keys don't reach the tools.
+    if (!this._selWatch) { this._selWatch = true; body.addEventListener('change', (e) => { if (e.target.matches?.('select')) this._selPicked = e.target; }, true); }
+    const act = document.activeElement, inBody = body.contains(act);
+    if (inBody && act.matches('input,textarea')) return;
+    if (inBody && act.matches('select') && this._selPicked !== act) return;
+    const refocus = inBody && act.matches('select') ? [...body.querySelectorAll('select')].indexOf(act) : -1;
+    this._selPicked = null;
     const list = [['object', 'Object'], ['mesh', 'Mesh'], ['modifiers', 'Modifiers'], ['material', 'Material'], ['scene', 'Scene']];
     for (const ext of a.extensions.enabled()) if (ext.panel) list.push(['ext:' + ext.id, ext.panel.title || ext.name, true]);
     if (!list.some(([id]) => id === this.propTab)) this.propTab = 'object';
@@ -763,6 +769,7 @@ export class UI {
       console.error(e);
       body.append(el('div', { class: 'vf-hint' }, 'Panel error: ' + e.message));
     }
+    if (refocus >= 0) body.querySelectorAll('select')[refocus]?.focus({ preventScroll: true });
   }
 
   async newSceneAsk() {
@@ -1096,13 +1103,14 @@ export class UI {
       const bg = el('div', { class: 'modal-bg' });
       const mf = el('div', { class: 'mf' });
       const close = (v) => { bg.remove(); this.modalOpen = false; window.removeEventListener('keydown', key, true); resolve(v); this.app.viewport.dom.focus(); };
-      for (const b of buttons) mf.append(btn(b.label, () => close(typeof b.value === 'function' ? b.value() : b.value), b.primary ? 'primary' : b.danger ? 'danger' : ''));
+      const fire = (b) => { const v = typeof b.value === 'function' ? b.value() : b.value; if (v !== KEEP_OPEN) close(v); };
+      for (const b of buttons) mf.append(btn(b.label, () => fire(b), b.primary ? 'primary' : b.danger ? 'danger' : ''));
       const m = el('div', { class: 'modal' }, el('div', { class: 'mh' }, title), el('div', { class: 'mb' }, body), mf);
       bg.append(m);
       bg.addEventListener('pointerdown', (e) => { if (e.target === bg) close(null); });
       const key = (e) => {
         if (e.key === 'Escape') { e.stopPropagation(); close(null); }
-        if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !e.target.closest?.('[data-own-enter]')) { /* a box with its own Enter, e.g. a folder path */ const p = buttons.find((b) => b.primary); if (p) { e.preventDefault(); close(typeof p.value === 'function' ? p.value() : p.value); } }
+        if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !e.target.closest?.('[data-own-enter]')) { /* a box with its own Enter, e.g. a folder path */ const p = buttons.find((b) => b.primary); if (p) { e.preventDefault(); fire(p); } }
       };
       window.addEventListener('keydown', key, true);
       document.body.append(bg);

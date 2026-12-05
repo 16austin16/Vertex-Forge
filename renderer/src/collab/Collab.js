@@ -95,15 +95,21 @@ export class Collab {
 
   /** Host: the one code friends join with (made once, valid until you stop). The host does nothing more:
    *  a friend's copy knocks, gets an invite, sends its reply, all through the meeting servers. */
-  async host() {
-    if (this.role === 'guest') throw new Error('Only the host can invite');
-    if (this.room) return this.room.code;
+  host() {
+    if (this.role === 'guest') return Promise.reject(new Error('Only the host can invite'));
+    if (this.room) return Promise.resolve(this.room.code);
+    // asked again while the room is starting (double click): the same room, not a second one left running
+    return (this._hosting ||= this._openRoom().finally(() => { this._hosting = null; }));
+  }
+  async _openRoom() {
     const pending = new Map(); // friend's room id -> invite waiting for their reply
     const room = new Room(newRoomCode(), async (m, from, offerId) => {
       if (this.room !== room) return;
       if (m.t === 'knock') {
         if (pending.has(from)) return; // knocked again before our answer arrived
-        const inv = await this.invite();
+        pending.set(from, null); // making the invite takes seconds: later knocks must not make a second one
+        let inv;
+        try { inv = await this.invite(); } catch (e) { pending.delete(from); console.error('[collab] invite', e); return; }
         pending.set(from, inv);
         setTimeout(() => { if (pending.get(from) === inv) { pending.delete(from); inv.cancel(); } }, 90000);
         room.answer(from, offerId, { t: 'invite', code: inv.code });
@@ -135,7 +141,7 @@ export class Collab {
         j = await this.join(m.code);
         j.joined.catch(fail);
         onStatus(`Connecting to ${j.hostName}…`);
-        for (let i = 0; i < 6 && !this.role; i++) { room.broadcast({ t: 'reply', code: j.reply }, hostPeer); await new Promise((r) => setTimeout(r, 4000)); }
+        for (let i = 0; i < 6 && !this.role; i++) { room.send(hostPeer, { t: 'reply', code: j.reply }); /* straight to the host, however many are in the room */ await new Promise((r) => setTimeout(r, 4000)); }
       } catch (e) { fail(e); }
     });
     try {

@@ -5,6 +5,7 @@ import { encode, decode, toCode, fromCode } from './codec.js';
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const CHUNK = 60000;
 const HEAD = 12; // message id, chunk index, chunk count (uint32 each)
+const MAX_CHUNKS = 40000; // 2.4 GB: more is a broken or hostile message
 
 function gathered(pc, ms = 6000) {
   return new Promise((res) => {
@@ -87,9 +88,12 @@ export class Peer {
     }
   }
   _chunk(f) {
+    if (f.length < HEAD) return;
     const dv = new DataView(f.buffer, f.byteOffset), id = dv.getUint32(0), i = dv.getUint32(4), n = dv.getUint32(8);
+    if (!n || n > MAX_CHUNKS || i >= n) return console.warn('[collab] bad chunk', { id, i, n });
     let p = this._parts.get(id);
     if (!p) { p = { list: new Array(n), got: 0 }; this._parts.set(id, p); }
+    if (p.list.length !== n || p.list[i]) return console.warn('[collab] repeated or mismatched chunk', { id, i, n }); // each part counts once
     p.list[i] = f.slice(HEAD);
     p.got++;
     if (n > 20) this.onReceiving?.(p.got, n);

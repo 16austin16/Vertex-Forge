@@ -99,6 +99,9 @@ export class Room {
     for (const s of this.sockets) this._send(s, { action: 'announce', to_peer_id: peerId, offer_id: offerId, answer: { type: 'answer', sdp } });
   }
 
+  /** To one peer of the room (trackers pass an answer to the peer it names, whatever the offer id). */
+  send(peerId, msg) { return this.answer(peerId, rnd(20), msg); }
+
   stop() {
     this.stopped = true;
     clearInterval(this._timer);

@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
+const os = require('os');
 const gtaTextures = require('./native/gtaTextures.js');
 const updater = require('./native/updater.js');
 const ssh = require('./native/ssh.js');
@@ -31,6 +32,10 @@ function createWindow() {
   });
   Menu.setApplicationMenu(null); // the renderer draws its own menubar
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // The window only ever shows the app: a dropped file or link, or a link in a page, must not replace it
+  // (any page loaded here would get the file and program access of the preload).
+  win.webContents.on('will-navigate', (e, url) => { if (url !== win.webContents.getURL()) e.preventDefault(); });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   if (process.env.VF_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
   win.webContents.on('render-process-gone', async (_e, d) => {
     if (d.reason === 'clean-exit' || !win) return;
@@ -53,8 +58,13 @@ ipcMain.handle('dialog:open', async (_e, opts) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], ...(opts || {}) });
   return r.canceled ? null : r.filePaths;
 });
+// Remote files (ssh://Host/path) only when the user picked them in the SSH dialog: paths stored in
+// projects or sent by others must never start an SSH connection.
+const allowedRemote = new Set();
+const remoteOk = (p) => { if (!allowedRemote.has(p)) throw new Error('This remote file was not chosen in File → Open / Save to Another Computer'); return p; };
+ipcMain.handle('ssh:allow', async (_e, url) => { ssh.parseUrl(url); allowedRemote.add(url); return true; });
 ipcMain.handle('fs:write', async (_e, filePath, data, encoding) => {
-  if (ssh.isRemote(filePath)) { // a project on another computer (ssh://Host/path)
+  if (ssh.isRemote(filePath)) { remoteOk(filePath); // a project on another computer (ssh://Host/path)
     await ssh.writeUrl(filePath, encoding === 'base64' ? Buffer.from(data, 'base64') : typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data));
     return true;
   }
@@ -70,10 +80,10 @@ ipcMain.handle('fs:write', async (_e, filePath, data, encoding) => {
   return true;
 });
 ipcMain.handle('fs:read', async (_e, filePath, encoding) => {
-  const buf = ssh.isRemote(filePath) ? await ssh.readUrl(filePath) : await fs.promises.readFile(filePath);
+  const buf = ssh.isRemote(filePath) ? await ssh.readUrl(remoteOk(filePath)) : await fs.promises.readFile(filePath);
   return encoding === 'utf8' ? buf.toString('utf8') : buf.toString('base64');
 });
-ipcMain.handle('fs:exists', async (_e, filePath) => (ssh.isRemote(filePath) ? ssh.existsUrl(filePath) : fs.existsSync(filePath)));
+ipcMain.handle('fs:exists', async (_e, filePath) => (ssh.isRemote(filePath) ? allowedRemote.has(filePath) && ssh.existsUrl(filePath) : fs.existsSync(filePath)));
 ipcMain.handle('ssh:hosts', async () => ssh.hosts());
 ipcMain.handle('ssh:list', async (_e, host, dir) => ssh.list(host, dir));
 ipcMain.handle('fs:list', async (_e, dir, suffix) => {
@@ -126,7 +136,21 @@ function callRenderer(method, params, timeoutMs = 120000) {
 }
 
 // ---------- HTTP bridge (localhost only) ----------
+// Only callers that can read this user's token file may drive the app (other programs or other
+// Windows users on the PC cannot). The MCP server reads it from the same place.
+const BRIDGE_TOKEN = crypto.randomBytes(32).toString('hex');
+const tokenFile = path.join(os.homedir(), '.vertex-forge', `bridge-${BRIDGE_PORT}.token`);
+function writeToken() {
+  try {
+    fs.mkdirSync(path.dirname(tokenFile), { recursive: true });
+    fs.writeFileSync(tokenFile, BRIDGE_TOKEN, { mode: 0o600 });
+  } catch (e) { console.error('[bridge] could not write the token file:', e.message); }
+}
+const tokenOk = (t) => typeof t === 'string' && t.length === BRIDGE_TOKEN.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(BRIDGE_TOKEN));
+
 function startBridge() {
+  writeToken();
+  app.on('will-quit', () => { try { if (fs.readFileSync(tokenFile, 'utf8') === BRIDGE_TOKEN) fs.rmSync(tokenFile); } catch {} });
   const server = http.createServer((req, res) => {
     const send = (code, obj) => {
       res.writeHead(code, { 'Content-Type': 'application/json' });
@@ -136,6 +160,7 @@ function startBridge() {
     if (req.method !== 'POST' || req.url !== '/rpc') return send(404, { error: 'not found' });
     // Reject browser-originated requests (simple CSRF guard): MCP server sends no Origin.
     if (req.headers.origin) return send(403, { error: 'forbidden origin' });
+    if (!tokenOk(req.headers['x-vf-token'])) return send(401, { error: `missing or wrong token (read it from ${tokenFile})` });
     let body = '';
     req.on('data', (c) => {
       body += c;
