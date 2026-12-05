@@ -129,6 +129,9 @@ export class UI {
         { label: 'Recover Last Session', action: () => a.recoverLastSession() },
         { label: 'Save As…', sc: 'Ctrl+Shift+S', action: () => a.saveProject(true) },
         { separator: true },
+        { label: 'Open from Another Computer (SSH)…', action: () => a.openRemote() },
+        { label: 'Save to Another Computer (SSH)…', action: () => a.saveRemote() },
+        { separator: true },
         { label: a.collab?.active ? 'Working Together…' : 'Work Together…', action: () => showCollabDialog(a) },
         { separator: true },
         { label: 'Import…', sc: 'Ctrl+I', action: () => a.importDialog() },
@@ -1099,7 +1102,7 @@ export class UI {
       bg.addEventListener('pointerdown', (e) => { if (e.target === bg) close(null); });
       const key = (e) => {
         if (e.key === 'Escape') { e.stopPropagation(); close(null); }
-        if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { const p = buttons.find((b) => b.primary); if (p) { e.preventDefault(); close(typeof p.value === 'function' ? p.value() : p.value); } }
+        if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !e.target.closest?.('[data-own-enter]')) { /* a box with its own Enter, e.g. a folder path */ const p = buttons.find((b) => b.primary); if (p) { e.preventDefault(); close(typeof p.value === 'function' ? p.value() : p.value); } }
       };
       window.addEventListener('keydown', key, true);
       document.body.append(bg);

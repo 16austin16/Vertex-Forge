@@ -88,6 +88,7 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 | Modifiers button / tab | Editable effects: mirror, array, circular array, bevel, solidify, subdivision, lathe, boolean, wireframe, twist / bend / taper, noise, curve, skin, decimate, scatter, shrinkwrap, lattice, wave, weighted normal and more. Apply makes them part of the mesh |
 | `U` / Place Texture (Edit mode) | Texture placement: move, scale, rotate or flip the texture on the selected faces, or put them on one part of a texture atlas |
 | FiveM tab → Door | Make your own model a door that opens in game (hinged, sliding, roll-up or garage); Preview shows how it opens |
+| File → Open from / Save to Another Computer (SSH) | Open and save projects on a server or another PC, using the computers of your `~/.ssh/config` (key sign-in) |
 | File → Work Together | Work on the same scene with a friend at the same time (the host sends one code, the friend types it in; changes, cameras and selections show up for both; what you hide stays hidden only for you) |
 | `Ctrl+Shift+Click` in the outliner | Select everything between the last clicked object and this one |
 | Union / Subtract / Intersect buttons | Combine 2+ selected solids; Subtract cuts the others out of the last one selected |

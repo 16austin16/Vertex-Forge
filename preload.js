@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('vfNative', {
   openPath: (p) => ipcRenderer.invoke('shell:open', p),
   folderDialog: (opts) => ipcRenderer.invoke('dialog:folder', opts),
   info: () => ipcRenderer.invoke('app:info'),
+  ssh: {
+    hosts: () => ipcRenderer.invoke('ssh:hosts'),
+    list: (host, dir) => ipcRenderer.invoke('ssh:list', host, dir),
+  },
   setTitle: (t) => ipcRenderer.invoke('win:title', t),
   startupFile: () => ipcRenderer.invoke('file:startup'),
   onOpenFile: (handler) => ipcRenderer.on('file:open', (_e, p) => handler(p)),

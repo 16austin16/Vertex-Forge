@@ -8,6 +8,7 @@ const http = require('http');
 const crypto = require('crypto');
 const gtaTextures = require('./native/gtaTextures.js');
 const updater = require('./native/updater.js');
+const ssh = require('./native/ssh.js');
 
 const BRIDGE_PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
 let win = null;
@@ -53,6 +54,10 @@ ipcMain.handle('dialog:open', async (_e, opts) => {
   return r.canceled ? null : r.filePaths;
 });
 ipcMain.handle('fs:write', async (_e, filePath, data, encoding) => {
+  if (ssh.isRemote(filePath)) { // a project on another computer (ssh://Host/path)
+    await ssh.writeUrl(filePath, encoding === 'base64' ? Buffer.from(data, 'base64') : typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data));
+    return true;
+  }
   await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
   if (/\.vforge$/i.test(filePath) && typeof data === 'string') { // never leave a half-written project behind
     await fs.promises.writeFile(filePath + '.tmp', data, 'utf8');
@@ -65,10 +70,12 @@ ipcMain.handle('fs:write', async (_e, filePath, data, encoding) => {
   return true;
 });
 ipcMain.handle('fs:read', async (_e, filePath, encoding) => {
-  const buf = await fs.promises.readFile(filePath);
+  const buf = ssh.isRemote(filePath) ? await ssh.readUrl(filePath) : await fs.promises.readFile(filePath);
   return encoding === 'utf8' ? buf.toString('utf8') : buf.toString('base64');
 });
-ipcMain.handle('fs:exists', async (_e, filePath) => fs.existsSync(filePath));
+ipcMain.handle('fs:exists', async (_e, filePath) => (ssh.isRemote(filePath) ? ssh.existsUrl(filePath) : fs.existsSync(filePath)));
+ipcMain.handle('ssh:hosts', async () => ssh.hosts());
+ipcMain.handle('ssh:list', async (_e, host, dir) => ssh.list(host, dir));
 ipcMain.handle('fs:list', async (_e, dir, suffix) => {
   try {
     const names = await fs.promises.readdir(dir);

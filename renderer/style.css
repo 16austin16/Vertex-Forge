@@ -303,3 +303,12 @@ button[data-tip], .vf-btn[data-tip] { cursor: pointer; }
 .vf-tc-item:hover .d, .vf-tc-item.active .d { color: #e8f0ff; }
 .vf-tc-item.current .n { color: var(--accent); }
 .vf-tc-item.current:hover .n, .vf-tc-item.current.active .n { color: #fff; }
+.remote { display: flex; flex-direction: column; gap: 6px; min-width: 560px; max-width: 680px; }
+.remote .vf-row > .vf-input { flex: 1; }
+.remote-list { height: 300px; overflow: auto; border: 1px solid var(--border, #333); border-radius: 4px; background: rgba(0,0,0,.15); }
+.remote-list.loading { opacity: .5; pointer-events: none; }
+.remote-item { display: flex; gap: 8px; align-items: center; padding: 3px 8px; cursor: default; user-select: none; }
+.remote-item:hover { background: rgba(255,255,255,.06); }
+.remote-item.sel { background: rgba(80,140,255,.3); }
+.remote-item .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-item .sz { opacity: .6; font-size: 11px; }

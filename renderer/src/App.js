@@ -611,6 +611,23 @@ export class App {
     return p;
   }
 
+  /** File → Open / Save on another computer over SSH (a Host of ~/.ssh/config). */
+  async openRemote() {
+    if (this.sm.history.dirty && !(await this.ui.confirm('Open another project? Unsaved changes are lost.'))) return null;
+    const { pickRemote } = await import('./ui/RemoteDialog.js');
+    const u = await pickRemote(this);
+    if (!u) return null;
+    this.status(`Downloading ${u}…`);
+    try { return await this.openProject(u); } catch (e) { console.error(e); this.toast(`Could not open ${u}: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error', 9000); return null; } finally { this.status(''); }
+  }
+  async saveRemote() {
+    const { pickRemote } = await import('./ui/RemoteDialog.js');
+    const u = await pickRemote(this, { save: true, name: (this.filePath || 'scene.vforge').replace(/^.*[\\/]/, '') });
+    if (!u) return null;
+    this.status(`Uploading ${u}…`);
+    try { return await this.saveProject(false, u); } catch (e) { console.error(e); this.toast(`Could not save ${u}: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error', 9000); return null; } finally { this.status(''); }
+  }
+
   _projectJSON(extra = null) {
     const data = packTextures(this.sm.serialize());
     data.camera = this.viewport.fly.getPose();
