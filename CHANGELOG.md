@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0-beta.6
 
 ### Added
 - File → Open from Another Computer (SSH) and Save to Another Computer (SSH): open and save projects on another computer, e.g. a server. The computers are the Host entries of your SSH config (`~/.ssh/config`), and Windows' own OpenSSH does the transfer, so keys and settings work as in a terminal. Browse its folders and drives, pick a `.vforge` file, and Ctrl+S saves back to it. Sign-in must work without typing a password (a key or ssh-agent). Saving uploads to a temporary file first and keeps the old file as .bak until the new one is in place, so a broken connection never loses the project.
