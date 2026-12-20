@@ -5,6 +5,7 @@
 ### Added
 - Roblox live link: **Roblox → Live Link to Studio** with the Vertex Forge Link plugin (**Roblox → Install Studio Plugin…**) shows the scene live in Studio (Workspace → VertexForge), updating about twice a second. Roblox parts come in as real, saved Parts with size, colour and Roblox material; other meshes as live-preview MeshParts with SurfaceAppearance maps and the object's collision setting. Read-only, this computer only, and only while on. MCP: `roblox_live_link`, `roblox_install_plugin`.
 - Roblox materials: a **Roblox material** choice per material slot (39 of Roblox's materials), previewed in the viewport with a generated texture tinted by the slot colour, and sent to Studio by the live link. MCP: `roblox_set_material`.
+- Studio plugin toolbar icons for Live Link and Flip Faces. They are copied into Studio's content folder when the plugin is installed and each time the live link turns on (Studio updates replace that folder).
 - Roblox collision preview: a **Collision** choice per object (Default, Hull, Box, Precise) and **Roblox → Show Collision**, which draws roughly the convex shapes Studio builds. MCP: `roblox_set_collision`, `roblox_show_collision`.
 - MCP: every app command is now its own tool (128 tools, was 52), with typed parameters: modifiers, materials, lights, links, collections, online and GTA textures, UV and vertex colour tools, working together, all FiveM commands and `roblox_check`. They come from `mcp-server/commands.json`, the app's command list; `node mcp-server/sync-commands.mjs` refreshes it after a change. `create_primitive` takes `line` and the Roblox parts, `mesh_edit` takes `loop_cut`, `extrude_edges` and `slice`.
 - Roblox `.glb` export carries the roughness and metalness maps too (and a flipped normal map when **Flip normal map green** is ticked), so Studio's importer can fill all four SurfaceAppearance maps by itself. The PNGs are still written for setting them up by hand.
@@ -17,6 +18,7 @@
 - View → Grid in Studs (also Settings → Grid squares): the floor grid is drawn in Roblox studs and grid snapping moves in studs.
 
 ### Fixed
+- Studio live link: the plugin could not connect ("Request to private/reserved IP addresses is not allowed"). It now asks for `localhost`, and Vertex Forge answers on both local addresses (IPv4 and IPv6), still only on this computer.
 - `.glb` / `.gltf` export: textures were upside down (mirrored top to bottom) compared with Vertex Forge. Normal-map bumps were already the right way. The Roblox SurfaceAppearance PNGs of a `.glb` export are now turned the same way as the images inside it, so maps you set by hand match the ones Studio fills in.
 - Export with Scale and Apply transforms off (e.g. .glb) scaled the objects but not their positions.
 

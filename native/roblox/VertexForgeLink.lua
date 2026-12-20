@@ -5,18 +5,20 @@
 --     Ball) with their size, colour and Roblox material. They are saved with the place like any part.
 --   * Other meshes come in as MeshParts built here from the mesh (EditableMesh). They are a live preview:
 --     for the final model use File → Export with the Roblox Studio preset and Studio's 3D Importer.
--- Vertex Forge only answers on this computer (127.0.0.1) and only while its live link is on.
+-- Vertex Forge only answers on this computer (localhost) and only while its live link is on.
 
 local HttpService = game:GetService("HttpService")
 local AssetService = game:GetService("AssetService")
 
 local PORT = {{PORT}}
-local BASE = "http://127.0.0.1:" .. PORT
+-- "localhost", not 127.0.0.1: Studio refuses requests to private IP addresses written as numbers
+local BASE = "http://localhost:" .. PORT
 local POLL = 0.5
 
 local toolbar = plugin:CreateToolbar("Vertex Forge")
-local linkButton = toolbar:CreateButton("VFLiveLink", "Show the Vertex Forge scene live in this place (turn on Roblox → Live Link to Studio in Vertex Forge first)", "", "Live Link")
-local flipButton = toolbar:CreateButton("VFFlipFaces", "Turn the live meshes inside out (only if they show their inside)", "", "Flip Faces")
+-- icons are copied into Studio's content folder by Vertex Forge (Install Studio Plugin, and each time the link turns on)
+local linkButton = toolbar:CreateButton("VFLiveLink", "Show the Vertex Forge scene live in this place (turn on Roblox → Live Link to Studio in Vertex Forge first)", "rbxasset://textures/VertexForge/LiveLink.png", "Live Link")
+local flipButton = toolbar:CreateButton("VFFlipFaces", "Turn the live meshes inside out (only if they show their inside)", "rbxasset://textures/VertexForge/FlipFaces.png", "Flip Faces")
 linkButton.ClickableWhenViewportHidden = true
 flipButton.ClickableWhenViewportHidden = true
 

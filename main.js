@@ -113,33 +113,59 @@ require('./native/onlineTextures.js').register(ipcMain, app); // Poly Haven + am
 
 // ---------- Roblox Studio live link (read-only, only while the user has it on) ----------
 const STUDIO_PORT = BRIDGE_PORT + 1;
-let studioServer = null;
+let studioServers = null;
 ipcMain.handle('roblox:link', async (_e, on) => {
-  if (!on) { if (studioServer) { studioServer.close(); studioServer = null; } return { on: false, port: STUDIO_PORT }; }
-  if (studioServer) return { on: true, port: STUDIO_PORT };
-  const server = http.createServer((req, res) => {
+  if (!on) { if (studioServers) { for (const s of studioServers) s.close(); studioServers = null; } return { on: false, port: STUDIO_PORT }; }
+  if (studioServers) return { on: true, port: STUDIO_PORT };
+  const handler = (req, res) => {
     const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
     // Studio sends no Origin; web pages do, so they cannot read the scene.
     if (req.headers.origin || req.method !== 'GET') return send(403, { error: 'forbidden' });
+    // and only under a local name (a web page using DNS tricks would send its own host name)
+    if (!/^(localhost|127\.0\.0\.1|\[::1\]):\d+$/i.test(req.headers.host || '')) return send(403, { error: 'forbidden host' });
     const u = new URL(req.url, 'http://127.0.0.1');
     if (!['/vf/hello', '/vf/state', '/vf/mesh', '/vf/image'].includes(u.pathname)) return send(404, { error: 'not found' });
     const query = {};
     for (const k of ['rev', 'key']) { const v = u.searchParams.get(k); if (v != null) query[k] = String(v).slice(0, 200); }
     callRenderer('roblox_link', { path: u.pathname, query }, 60000)
       .then((result) => send(200, result), (err) => send(200, { error: String(err?.message || err).split('\n')[0].replace(/^Error: (Error: )?/, '') }));
-  });
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(STUDIO_PORT, '127.0.0.1', resolve); });
-  studioServer = server;
+  };
+  // the plugin asks for "localhost", which may be the IPv4 or the IPv6 loopback: answer on both (never on the network)
+  const listen = (host) => new Promise((resolve, reject) => { const s = http.createServer(handler); s.once('error', reject); s.listen(STUDIO_PORT, host, () => resolve(s)); });
+  const servers = [await listen('127.0.0.1')];
+  try { servers.push(await listen('::1')); } catch (e) { console.warn('[studio link] no IPv6 loopback:', e.message); }
+  studioServers = servers;
+  installStudioIcons().catch(() => {});
   return { on: true, port: STUDIO_PORT };
 });
 // Put the Studio plugin into Roblox's local Plugins folder (Studio loads it at its next start).
+// Toolbar icons: a plugin saved as a local file can't carry images, so they go into each installed
+// Studio's content folder (rbxasset://textures/VertexForge/…). A Studio update makes a new version
+// folder, so turning the live link on copies them again.
+async function installStudioIcons() {
+  const versions = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Roblox', 'Versions');
+  const src = path.join(__dirname, 'native', 'roblox', 'icons');
+  let n = 0;
+  for (const v of await fs.promises.readdir(versions).catch(() => [])) {
+    const root = path.join(versions, v);
+    if (!fs.existsSync(path.join(root, 'RobloxStudioBeta.exe'))) continue;
+    try {
+      const dst = path.join(root, 'content', 'textures', 'VertexForge');
+      await fs.promises.mkdir(dst, { recursive: true });
+      for (const f of ['LiveLink.png', 'FlipFaces.png']) await fs.promises.copyFile(path.join(src, f), path.join(dst, f));
+      n++;
+    } catch (e) { console.warn('[studio icons]', v, e.message); }
+  }
+  return n;
+}
 ipcMain.handle('roblox:installPlugin', async () => {
   const dir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Roblox', 'Plugins');
   const src = fs.readFileSync(path.join(__dirname, 'native', 'roblox', 'VertexForgeLink.lua'), 'utf8').replace(/\{\{PORT\}\}/g, String(STUDIO_PORT));
   await fs.promises.mkdir(dir, { recursive: true });
   const file = path.join(dir, 'VertexForgeLink.lua');
   await fs.promises.writeFile(file, src, 'utf8');
-  return { file, port: STUDIO_PORT };
+  const icons = await installStudioIcons();
+  return { file, port: STUDIO_PORT, icons };
 });
 updater.register(ipcMain, app, () => win);
 ipcMain.handle('win:title', async (_e, t) => { if (win) win.setTitle(t); });
