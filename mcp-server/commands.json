@@ -1,0 +1,1289 @@
+[
+ {
+  "name": "add_modifier",
+  "description": "Add a non-destructive modifier. Types and settings: mirror(x,y,z,bisect,flip,merge,mergeDistance) array(count,relative,offset,rotate,scale,merge,mergeDistance) radial(count,axis,angle,radius,rise,merge,mergeDistance) scatter(object,density,max,spacing,minScale,maxScale,turn,tilt,align,slope,sink,seed,keep) bevel(width,segments,angle,clamp,clean) solidify(thickness,offset,even,rim) subsurf(levels,simple,keepSharp,sharpAngle) screw(axis,angle,steps,rise,caps) deform(mode,axis,toward,angle,factor,cuts) curve(object,axis,fit,gap,merge,start,upright,roll,reverse) lattice(object,points,smooth,factor) shrinkwrap(object,mode,axis,direction,offset,limit,factor) wave(height,length,up,ring,along,phase,fade,cuts) corrective(factor,repeat,detail,pin) cast(shape,factor,radius) smooth(factor,repeat) displace(strength,size,seed) boolean(op,object,slot) skin(radius,sides,tip,caps,smooth) wireframe(thickness) decimate(mode,ratio,border) weighted(strength,angle) weld(distance) triangulate(). Lengths in metres, angles in degrees, axes x|y|z (Y up).",
+  "params": {
+   "object": "string",
+   "type": "string",
+   "settings": "object?"
+  },
+  "extension": null
+ },
+ {
+  "name": "apply_modifiers",
+  "description": "Make modifiers part of the mesh (all, or down to the given one).",
+  "params": {
+   "object": "string",
+   "up_to": "string|number?"
+  },
+  "extension": null
+ },
+ {
+  "name": "apply_transforms",
+  "description": "Bake position/rotation/scale into the mesh vertices.",
+  "params": {
+   "objects": "string[]"
+  },
+  "extension": null
+ },
+ {
+  "name": "boolean",
+  "description": "Solid modelling on closed meshes. op: union (one solid, insides removed) | subtract (cut objects out of target) | intersect (keep the overlap). The other objects are removed.",
+  "params": {
+   "op": "string",
+   "target": "string",
+   "objects": "string[]",
+   "lining": "bool? subtract: add the inside faces of the cut (default: only when target is closed)"
+  },
+  "extension": null
+ },
+ {
+  "name": "check_mesh",
+  "description": "Mesh problems with WORLD coordinates (Y-up): open/boundary edges, non-manifold edges, T-junctions, flipped neighbours (inconsistent winding), degenerate faces, duplicate vertices and coplanar overlapping faces (z-fighting). against_scene also tests coplanar overlaps / T-junctions against other visible objects.",
+  "params": {
+   "object": "string",
+   "coplanar_tolerance": "number? (m, default 0.002)",
+   "max_results": "number? per category (default 200)",
+   "against_scene": "bool?",
+   "weld_distance": "number? (default 0.0001)",
+   "tjunction_tolerance": "number? (default 0.001)",
+   "include_opposite": "bool? report back-to-back coplanar faces",
+   "checks": "string[]? subset of open_edges|non_manifold|t_junctions|flipped|degenerate|duplicates|coplanar"
+  },
+  "extension": null
+ },
+ {
+  "name": "collab_accept",
+  "description": "Host: connect with the reply code the friend sent back.",
+  "params": {
+   "reply": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "collab_host",
+  "description": "Work together: host the scene and get the one code friends join with (VF-XXXX-XXXX-XXXX). Nothing more is needed on the host side.",
+  "params": {
+   "name": "string? your name"
+  },
+  "extension": null
+ },
+ {
+  "name": "collab_invite",
+  "description": "Work together, the two-code way: host the scene and make an invite code for one friend. Then collab_accept with their reply code.",
+  "params": {
+   "name": "string? your name"
+  },
+  "extension": null
+ },
+ {
+  "name": "collab_join",
+  "description": "Join a friend: with their VF-XXXX-XXXX-XXXX code, waits until the scene has arrived. With a VF1- invite code (two-code way), returns the reply code to send back; the scene arrives once they accept it (collab_status).",
+  "params": {
+   "code": "string",
+   "name": "string? your name"
+  },
+  "extension": null
+ },
+ {
+  "name": "collab_leave",
+  "description": "Stop working together (the scene stays).",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "collab_status",
+  "description": "Working together: role, people, what they select and edit.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "collection_create",
+  "description": "Create a collection (optionally inside parent) and optionally move objects into it.",
+  "params": {
+   "name": "string",
+   "parent": "string?",
+   "objects": "string[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "collection_delete",
+  "description": "Delete a collection. Objects move to the parent unless delete_objects=true.",
+  "params": {
+   "collection": "string",
+   "delete_objects": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "collection_list",
+  "description": "List collections (folders in the outliner) with parent, visibility and object names.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "collection_move",
+  "description": "Move objects into a collection (name or id); null/empty = scene root.",
+  "params": {
+   "objects": "string[]",
+   "collection": "string|null"
+  },
+  "extension": null
+ },
+ {
+  "name": "collection_set",
+  "description": "Rename, show/hide, or re-parent a collection.",
+  "params": {
+   "collection": "string",
+   "name": "string?",
+   "visible": "bool?",
+   "parent": "string|null?"
+  },
+  "extension": null
+ },
+ {
+  "name": "copy_objects",
+  "description": "Copy objects (and what is linked to them) for paste_objects, also into another project.",
+  "params": {
+   "objects": "string[]"
+  },
+  "extension": null
+ },
+ {
+  "name": "create_box",
+  "description": "Add an axis-aligned box from world min/max corners (Y-up). Origin at the box centre.",
+  "params": {
+   "min": "[x,y,z]",
+   "max": "[x,y,z]",
+   "name": "string?",
+   "color": "#hex?"
+  },
+  "extension": null
+ },
+ {
+  "name": "create_light",
+  "description": "Add a light object (bulb, spot or tube). Spots shine along local -Y (down when unrotated), tubes lie along local X. Exported into the MLO as GTA lights. position = app space (Y-up); default = where the camera aims.",
+  "params": {
+   "kind": "string? bulb|spot|tube",
+   "color": "string? #rrggbb",
+   "brightness": "number? percent, 100 = a normal room light",
+   "range": "number? m",
+   "angle": "number? spot beam, full degrees",
+   "length": "number? tube, m",
+   "night": "bool? on at night only",
+   "shadows": "bool? walls block it",
+   "name": "string?",
+   "position": "[x,y,z]?",
+   "rotation_deg": "[x,y,z]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "create_mesh",
+  "description": "Create a mesh from vertices [[x,y,z],...] and faces [[i,j,k(,l...)],...] (CCW = front).",
+  "params": {
+   "name": "string",
+   "vertices": "array",
+   "faces": "array",
+   "uvs": "array? per-face corner uvs",
+   "position": "[x,y,z]?",
+   "rotation": "[deg x,y,z]?",
+   "scale": "number|[x,y,z]?",
+   "smooth": "bool?",
+   "color": "#hex?",
+   "props": "object?"
+  },
+  "extension": null
+ },
+ {
+  "name": "create_primitive",
+  "description": "Add a primitive (cube, plane, grid, cylinder, cone, sphere, line, torus). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions; line: points [[x,y,z],...] (not exported; use the skin modifier for a pipe, or as the object of a curve modifier).",
+  "params": {
+   "type": "string",
+   "name": "string?",
+   "position": "[x,y,z]?",
+   "rotation": "[deg x,y,z]?",
+   "scale": "number|[x,y,z]?",
+   "color": "#hex?"
+  },
+  "extension": null
+ },
+ {
+  "name": "delete_objects",
+  "description": "Delete objects by name/id.",
+  "params": {
+   "objects": "string[]"
+  },
+  "extension": null
+ },
+ {
+  "name": "duplicate_object",
+  "description": "Duplicate an object, optionally with a new transform.",
+  "params": {
+   "object": "string",
+   "name": "string?",
+   "position": "[x,y,z]?",
+   "rotation": "[deg]?",
+   "quaternion_wxyz": "[w,x,y,z]?",
+   "scale": "number|[x,y,z]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "export",
+  "description": "Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj|glb|gltf|stl|ply. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: roblox (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps.",
+  "params": {
+   "path": "string",
+   "format": "string?",
+   "objects": "string[]?",
+   "selected_only": "bool?",
+   "up_axis": "string?",
+   "apply_transforms": "bool?",
+   "origin": "[x,y,z]?",
+   "weld_distance": "number?",
+   "scale": "number?",
+   "preset": "string?",
+   "split_tris": "number?",
+   "surface_maps": "bool?",
+   "flip_normal_green": "bool?",
+   "own_folder": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "external_libraries_list",
+  "description": "List external libraries (Library drawer tabs): imported/shipped JSON catalogs of game textures or props.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "external_library_search",
+  "description": "Search an external library (id or name) by text/category. Returns entries (textures: no pixels; props: name, category, size).",
+  "params": {
+   "library": "string",
+   "text": "string?",
+   "category": "string?",
+   "limit": "number? (default 50)",
+   "offset": "number?",
+   "includeMaps": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "find_faces",
+  "description": "Find faces of an object by facing direction (world normal) and/or position. Returns face indices with centers & normals. e.g. normal:[0,1,0] for top faces.",
+  "params": {
+   "object": "string",
+   "normal": "[x,y,z]?",
+   "tolerance_deg": "number? (default 10)",
+   "above_y": "number?",
+   "below_y": "number?"
+  },
+  "extension": null
+ },
+ {
+  "name": "fivem_assign_rooms",
+  "description": "Assign drawables/entities/collisions (default: all) to the room containing their centre. Shells (named \"shell\", or reaching into several rooms) and Skip-export objects are left alone: a shell belongs in limbo.",
+  "params": {
+   "objects": "string[]?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_check_mesh",
+  "description": "check_mesh with GTA coordinates in the results (open edges, T-junctions, flipped normals, degenerate, duplicate verts, coplanar/z-fighting faces). against_scene compares with other objects of the same kind (render vs collision).",
+  "params": {
+   "object": "string",
+   "coplanar_tolerance": "number?",
+   "max_results": "number?",
+   "against_scene": "bool?",
+   "weld_distance": "number?",
+   "tjunction_tolerance": "number?",
+   "checks": "string[]?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_clear",
+  "description": "Remove FiveM data from objects (restores their normal look).",
+  "params": {
+   "objects": "string[]"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_create_portal",
+  "description": "Create a portal quad from 4 GTA corners between from_room and to_room (room name, or \"exterior\"/\"\" for outside). The winding is checked so the normal points from → to (exit portals: away from the interior) and auto-fixed with a warning. from_room \"exterior\" is accepted and stored as room → exterior.",
+  "params": {
+   "corners": "[[x,y,z] x4] GTA",
+   "from_room": "string",
+   "to_room": "string? (default exterior)",
+   "name": "string?",
+   "flags": "number?",
+   "opacity": "number?",
+   "select": "bool? (default true; false keeps the selection and Edit mode)"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_create_room",
+  "description": "Create an MLO room box from GTA min/max, or fit_to objects (bbox of their world geometry, + padding). assign (default true) sets the fitted objects' room.",
+  "params": {
+   "name": "string",
+   "min": "[x,y,z]? GTA",
+   "max": "[x,y,z]? GTA",
+   "fit_to": "string[]?",
+   "padding": "number? (m, default 0)",
+   "assign": "bool?",
+   "select": "bool? (default true; false keeps the selection and Edit mode)"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_door",
+  "description": "Make objects custom doors that open in game (or kind \"none\" to make them normal again). kind: hinged | sliding | rollup | garage. hinge: left | right (seen from the front, the object's local +Z side in the app; for sliding doors, the edge on the side it slides toward is the other one). material: collision material (WOOD_SOLID_MEDIUM default). Exported as their own model with a box collision inside, archetype flags 604110848, entity flags 0.",
+  "params": {
+   "objects": "string[] (or object: string)",
+   "kind": "string",
+   "hinge": "string?",
+   "material": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "fivem_export_resource",
+  "description": "Export the MLO as a FiveM resource folder (CodeWalker XML: ydr/ybn/ytyp/ymap .xml, _manifest.ymf, fxmanifest.lua) into dir.",
+  "params": {
+   "dir": "string",
+   "folder": "string? make/update this folder inside dir",
+   "replaceOnly": "string[]? GTA files to replace, e.g. [\"cs4_03_hardware.ydr\"] (default: all edited)",
+   "replaceGtaFiles": "bool? default true",
+   "...": "extra options passed to the exporter"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_fix_names",
+  "description": "Rename drawables/collisions/LODs to lowercase, prefixed, no spaces/dots (updates lodOf references).",
+  "params": {
+   "objects": "string[]?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_fix_portals",
+  "description": "Re-check every portal's winding against its rooms and reverse the ones pointing into their from-room.",
+  "params": {},
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_generate_lod",
+  "description": "Decimate an object into LOD objects (type lod, lodOf = source, hidden by default). ratio = fraction of triangles kept (default 0.5) or levels: [0.5, 0.25, 0.1] → MED, LOW, VLOW.",
+  "params": {
+   "object": "string",
+   "ratio": "number?",
+   "levels": "number[]?",
+   "lod_dist": "number|number[]?",
+   "visible": "bool?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_get_object",
+  "description": "One object in GTA coords: position, quaternion wxyz, bbox, tris, FiveM data.",
+  "params": {
+   "object": "string"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_info",
+  "description": "Reference data: FiveM types, shader presets, collision materials, entity flag presets, coordinate conventions.",
+  "params": {},
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_list_mlo",
+  "description": "MLO overview (GTA coords): scene settings, rooms with bboxes, portals with from/to + winding check, exit-portal count, entities with world position and quaternion wxyz (plus the inverted ymap form), drawables, collisions, LODs.",
+  "params": {},
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_make_collision",
+  "description": "Make a collision copy (world space, type collision) of source objects; holes/openings are kept because the real geometry is copied. join (default true) merges all sources into one object. material default CONCRETE.",
+  "params": {
+   "objects": "string[]",
+   "material": "string?",
+   "name": "string?",
+   "join": "bool?",
+   "weld": "number? (default 0.001)",
+   "exterior": "bool? (exterior_col: world-space static collision for the outside shell)"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_make_exterior_shell",
+  "description": "Build the MLO exterior shell: copy every face of the source objects (default: all drawables) whose front side points out of all rooms (outer walls, roof) into one \"exterior\" object, pushed `offset` m outward (default 0.002). Exported as a normal map (own ytyp/ymap) so the building is visible from outside. include_bottom adds downward faces; collision:true also makes an exterior_col copy.",
+  "params": {
+   "objects": "string[]?",
+   "offset": "number?",
+   "include_bottom": "bool?",
+   "name": "string?",
+   "collision": "bool?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_place_entity",
+  "description": "Place a prop/entity marker: archetype, GTA position (origin at the prop base), rotation as quaternion_wxyz or heading (deg about Z). flags default 1572896 (static), 0 for archetypes containing \"door\". snap_to_ground drops it onto the surface below (raycast from position z + snap_from_height).",
+  "params": {
+   "archetype": "string",
+   "position": "[x,y,z] GTA",
+   "quaternion_wxyz": "[w,x,y,z]?",
+   "heading": "number? deg",
+   "flags": "number?",
+   "snap_to_ground": "bool?",
+   "snap_from_height": "number? (default 1)",
+   "size": "number? proxy size m (default 0.5)",
+   "name": "string?",
+   "room": "string?",
+   "lod_dist": "number?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_raycast_down",
+  "description": "Surface height below GTA (x, y): ray straight down from from_z (default 1000). Returns z, hit point, object, normal (GTA). Ignores rooms/portals/entity markers/LODs.",
+  "params": {
+   "x": "number",
+   "y": "number",
+   "from_z": "number?",
+   "ignore": "string[]?",
+   "include_helpers": "bool?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_set_collision_material",
+  "description": "Set a collision object's material (whole object), or per-face with faces:[indices] (use find_faces / check_mesh to get indices). Materials: DEFAULT, CONCRETE, CONCRETE_POTHOLE, CONCRETE_DUSTY, TARMAC, TARMAC_PAINTED, TARMAC_POTHOLE, RUMBLE_STRIPS, BREEZE_BLOCK, ROCK, ROCK_MOSSY, STONE, … (see fivem_info).",
+  "params": {
+   "object": "string",
+   "material": "string",
+   "faces": "int[]?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_set_scene",
+  "description": "Scene settings: prefix (resource prefix, lowercase), mlo_name, origin [x,y,z] GTA (MLO origin; drawables export relative to it), origin_from: \"rooms\" (centre-bottom of all rooms), ymap_name, ityp_deps (vanilla prop ytyps), heading (deg) or quaternion_wxyz for the MLO instance rotation (the interior is exported as modelled and rotated in game).",
+  "params": {
+   "prefix": "string?",
+   "room_timecycle": "string? (timecycle of rooms without their own; empty = int_extlight_none)",
+   "mlo_name": "string?",
+   "origin": "[x,y,z]?",
+   "origin_from": "'rooms'?",
+   "ymap_name": "string?",
+   "ityp_deps": "string[]?",
+   "heading": "number? deg",
+   "quaternion_wxyz": "[w,x,y,z]?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_set_transform",
+  "description": "Move/rotate an object in GTA coords: position [x,y,z], quaternion_wxyz or heading (deg).",
+  "params": {
+   "object": "string",
+   "position": "[x,y,z]?",
+   "quaternion_wxyz": "[w,x,y,z]?",
+   "heading": "number?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_set_type",
+  "description": "Tag objects for FiveM export. type: drawable|collision|room|portal|entity|lod|exterior|exterior_col. Optional: shader (default|decal|decal_dirt|glass_env|emissivenight|terrain_cb_w_4lyr), emissive_multiplier, room (room object name; auto_room:true assigns by containment), collision_material, archetype, flags, lod_dist, lod_level, lod_of. Pass null to clear a field.",
+  "params": {
+   "objects": "string[] (or object: string)",
+   "type": "string?",
+   "timecycle": "string? (rooms: timecycle modifier, empty = the MLO default)",
+   "shader": "string?",
+   "emissive_multiplier": "number?",
+   "room": "string?",
+   "auto_room": "bool?",
+   "collision_material": "string?",
+   "archetype": "string?",
+   "flags": "number?",
+   "lod_dist": "number?",
+   "lod_level": "string?",
+   "lod_of": "string?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_show_models",
+  "description": "Show the real GTA V model on entity markers (display only; the export is unchanged). objects default: all entities. sit_on_floor lifts each so its lowest point is at the marker position.",
+  "params": {
+   "objects": "string[]?",
+   "sit_on_floor": "bool?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_validate",
+  "description": "Run the FiveM checks (names, poly budgets, rooms, portals/exit portals, entity flags, collision materials, LOD links).",
+  "params": {},
+  "extension": "fivem"
+ },
+ {
+  "name": "fivem_wall_with_openings",
+  "description": "Build a closed wall solid (all quads, no T-junctions) in GTA coords. axis x: wall runs along X at y=c; axis y: runs along Y at x=c. a0..a1 along the axis, z0..z1 height, thick centred on c. openings: [{a0,a1,z0,z1}] rectangular holes (doors touching z0 are open at the bottom). uv_scale = UV units per metre.",
+  "params": {
+   "axis": "'x'|'y'",
+   "c": "number",
+   "a0": "number",
+   "a1": "number",
+   "z0": "number",
+   "z1": "number",
+   "thick": "number",
+   "openings": "[{a0,a1,z0,z1}]?",
+   "name": "string?",
+   "uv_scale": "number?",
+   "room": "string?",
+   "shader": "string?",
+   "color": "#hex?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "frame",
+  "description": "Frame objects (or the selection / whole scene) in view.",
+  "params": {
+   "objects": "string[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "get_camera",
+  "description": "Camera position, yaw/pitch (deg), forward vector, fly speed.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "get_mesh_data",
+  "description": "Raw local-space mesh: vertices [[x,y,z]], faces [[i,j,k,...]]. Use max to limit size.",
+  "params": {
+   "object": "string",
+   "max": "number (default 5000 verts)"
+  },
+  "extension": null
+ },
+ {
+  "name": "get_object",
+  "description": "Detailed info for one object (by name or id).",
+  "params": {
+   "object": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "get_scene_info",
+  "description": "List all objects with transforms, bounds and poly counts. Coordinates are Y-up metres.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "get_settings",
+  "description": "All app settings.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "gta_locate",
+  "description": "Find where GTA V's map files place a model (archetype name): GTA position, rotation [w,x,y,z] (true), scale, ymap. First call indexes the whole map (minutes), then it is cached.",
+  "params": {
+   "name": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "gta_place_at_map_location",
+  "description": "Move an imported GTA model object to where the game map places it (nearest placement to the camera, or index).",
+  "params": {
+   "object": "string",
+   "name": "string? archetype (default: object name)",
+   "index": "number?"
+  },
+  "extension": null
+ },
+ {
+  "name": "gta_prop_import",
+  "description": "Import a vanilla GTA V prop (archetype name, e.g. prop_chair_01a) from the linked game as an editable mesh with its textures. position = world point (Y-up); default = where the camera aims.",
+  "params": {
+   "name": "string",
+   "position": "[x,y,z]?",
+   "gta_position": "[X,Y,Z]? GTA world coords",
+   "heading": "number? deg"
+  },
+  "extension": null
+ },
+ {
+  "name": "gta_prop_place",
+  "description": "Place a GTA V prop (archetype name) as a FiveM entity marker. position = GTA coords [x,y,z] (Z-up); default = where the camera aims. Snaps to the ground. Needs FiveM mode.",
+  "params": {
+   "name": "string",
+   "position": "[x,y,z]? GTA",
+   "library": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "gta_texture_apply",
+  "description": "Apply a GTA V texture (by name, optional ytd) to an object material slot. embed=true embeds the original DDS on export; false references the vanilla texture.",
+  "params": {
+   "object": "string? (default: active)",
+   "texture": "string",
+   "ytd": "string?",
+   "slot": "number? (default 0)",
+   "embed": "bool?",
+   "maps": "bool? also apply its normal and specular map"
+  },
+  "extension": null
+ },
+ {
+  "name": "gta_texture_search",
+  "description": "Search GTA V texture catalogs by name/tag/ytd. Returns entries (no pixels). Normal/spec maps are hidden unless includeMaps.",
+  "params": {
+   "text": "string?",
+   "category": "string?",
+   "limit": "number? (default 50)",
+   "offset": "number?",
+   "includeMaps": "bool?",
+   "library": "string? library id"
+  },
+  "extension": null
+ },
+ {
+  "name": "gta_textures_status",
+  "description": "GTA V texture browser status: catalog (count, sample?), helper tool, linked game folder, exported-textures folder.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "import",
+  "description": "Import obj/glb/gltf/fbx/stl/ply, GTA model XML (.ydr/.yft/.ydd .xml), GTA collision (.ybn.xml) or a map (.ymap.xml: models are read from the linked GTA V; occluders come in as see-through reference objects). up_axis: source up axis for OBJ-type files. world_coords:true keeps/uses GTA world placement (gta_position [X,Y,Z] GTA + heading put the origin there; blank keeps the file coordinates); false drops it where the camera aims. Without world_coords files keep their own coordinates.",
+  "params": {
+   "path": "string",
+   "up_axis": "string?",
+   "scale": "number?",
+   "world_coords": "bool?",
+   "gta_position": "[X,Y,Z]?",
+   "heading": "number?",
+   "radius": "number? (ymap)",
+   "max": "number? (ymap)"
+  },
+  "extension": null
+ },
+ {
+  "name": "interior_proxies",
+  "description": "Read or edit an interiorproxies.meta (FiveM INTERIOR_PROXY_ORDER_FILE). With only path it reads. add / remove take ymap names without .ymap; add_scene adds this scene's ymap. Edits keep a .bak and are written straight away. fix_manifest adds the lines that load it to the fxmanifest.lua beside it.",
+  "params": {
+   "path": "string? default: the last file used",
+   "add": "string[]?",
+   "add_scene": "bool?",
+   "remove": "string[]?",
+   "start_from": "int?",
+   "fix_manifest": "bool?"
+  },
+  "extension": "fivem"
+ },
+ {
+  "name": "isolate",
+  "description": "Hide everything but these objects. Without objects (or with the same ones): show what was shown before.",
+  "params": {
+   "objects": "string[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "join_objects",
+  "description": "Merge several objects into one mesh (into target, or the first listed).",
+  "params": {
+   "objects": "string[]",
+   "target": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "library_delete",
+  "description": "Delete an asset from the library folder.",
+  "params": {
+   "asset": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "library_insert",
+  "description": "Insert a library asset (by name or id). position = world point (Y-up) for its bottom-centre; default = where the camera aims.",
+  "params": {
+   "asset": "string",
+   "position": "[x,y,z]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "library_list",
+  "description": "List assets in the mesh library (shared by all projects). Optional search text / category.",
+  "params": {
+   "search": "string?",
+   "category": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "library_save",
+  "description": "Save objects to the library as one reusable asset (stored relative to their bottom-centre). Replaces an asset with the same name only if overwrite=true.",
+  "params": {
+   "objects": "string[]",
+   "name": "string",
+   "category": "string?",
+   "tags": "string[]?",
+   "overwrite": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "link_objects",
+  "description": "Link objects to another: they follow it when it moves, rotates or scales.",
+  "params": {
+   "objects": "string[]",
+   "to": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "list_lights",
+  "description": "All light objects with their settings and room.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "list_links",
+  "description": "Linked objects and what they follow.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "list_modifiers",
+  "description": "Modifiers of an object, with settings and problems.",
+  "params": {
+   "object": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "make_decal",
+  "description": "Copy faces into a decal object pushed out along their normals (default 1.5 cm) with a decal material (type grime or shadow).",
+  "params": {
+   "object": "string",
+   "faces": "int[]?",
+   "normal": "[x,y,z]?",
+   "offset": "number?",
+   "type": "string?",
+   "name": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "make_lattice_cage",
+  "description": "Make a cage for a lattice modifier (added when missing). points: [x,y,z] counts 2-8. Returns the cage object; move its vertices with mesh_edit translate. Vertex index = x + nx*(y + ny*z).",
+  "params": {
+   "object": "string",
+   "points": "[x,y,z]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_add",
+  "description": "Add a material slot (optionally from a type key). Returns its index.",
+  "params": {
+   "object": "string",
+   "type": "string?",
+   "name": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_assign",
+  "description": "Assign faces to a material slot, or to a material type key (creates the slot). Faces: indices, or all faces facing `normal` (world, Y-up), or all faces.",
+  "params": {
+   "object": "string",
+   "slot": "number?",
+   "type": "string? material type key",
+   "faces": "int[]?",
+   "normal": "[x,y,z]?",
+   "tolerance_deg": "number?"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_library_apply",
+  "description": "Apply a library material (saved name/id or preset type key) to an object: to faces (indices) as a new/reused slot, or replacing a slot.",
+  "params": {
+   "material": "string",
+   "object": "string",
+   "slot": "number?",
+   "faces": "int[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_library_list",
+  "description": "List library materials: presets (material types) and saved materials (with category, shader, tile size).",
+  "params": {
+   "search": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_library_save",
+  "description": "Save an object's material slot to the material library (shared by all projects).",
+  "params": {
+   "object": "string",
+   "slot": "number?",
+   "name": "string?",
+   "category": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_list",
+  "description": "Material slots of an object with face counts.",
+  "params": {
+   "object": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_remove",
+  "description": "Remove a material slot (its faces move to the previous slot).",
+  "params": {
+   "object": "string",
+   "slot": "number"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_set",
+  "description": "Edit a material slot: name, type (applies preset), color, roughness, metalness, opacity, shader, emissive, uv_mode (stored|world|box), uv_scale (m per tile), double_sided, texture_path / normal_path / spec_path (image files).",
+  "params": {
+   "object": "string",
+   "slot": "number?",
+   "name": "string?",
+   "type": "string?",
+   "color": "#hex?",
+   "roughness": "number?",
+   "metalness": "number?",
+   "opacity": "number?",
+   "shader": "string?",
+   "emissive": "number?",
+   "uv_mode": "string?",
+   "uv_scale": "number?",
+   "double_sided": "bool?",
+   "texture_path": "string?",
+   "normal_path": "string?",
+   "spec_path": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "material_types",
+  "description": "List material types (wall, ext_wall, floor, glass, grime, signlit…) with shader, tile size (uvScale m) and default collision material.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "mesh_edit",
+  "description": "Mesh operation on face/vertex indices. op: extrude(faces,distance) | loop_cut(edges: [[a,b]] one edge, amount 0..1) — cut the ring of quads through it | extrude_edges(edges, offset) — pull edges out into new faces (offset local) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object",
+  "params": {
+   "object": "string",
+   "op": "string",
+   "faces": "int[]?",
+   "verts": "int[]?",
+   "distance": "number?",
+   "amount": "number?",
+   "offset": "[x,y,z]?",
+   "edges": "[[a,b],...]?",
+   "point": "[x,y,z]? (slice, Y-up)",
+   "normal": "[x,y,z]? (slice)",
+   "force": "bool? (merge_faces: also non-flat)",
+   "max_angle": "number? (merge_faces, default 5)"
+  },
+  "extension": null
+ },
+ {
+  "name": "move_modifier",
+  "description": "Move a modifier up (-1) or down (1) in the stack.",
+  "params": {
+   "object": "string",
+   "modifier": "string|number",
+   "by": "number"
+  },
+  "extension": null
+ },
+ {
+  "name": "new_scene",
+  "description": "Clear the scene (no save prompt).",
+  "params": {
+   "with_cube": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "nudge_coplanar",
+  "description": "Fix z-fighting on an object: the smaller face of each coplanar pair moves out along its normal by distance (default 0.002 m); separate loose parts (trims/decals) move as a whole. mode: auto|faces.",
+  "params": {
+   "object": "string",
+   "distance": "number?",
+   "against_scene": "bool? (default true)",
+   "mode": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "online_texture_apply",
+  "description": "Download an online texture (Poly Haven / ambientCG) and apply its colour, normal and roughness maps to an object's material slot. res: 1k | 2k | 4k. real_size (default true) sets the tile size to the texture's real size for box/world UVs.",
+  "params": {
+   "source": "string",
+   "id": "string",
+   "object": "string?",
+   "slot": "number?",
+   "res": "string?",
+   "real_size": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "online_textures_search",
+  "description": "Search the free (CC0) online texture libraries. source: polyhaven | ambientcg. Returns id, name, categories, size (m per tile).",
+  "params": {
+   "source": "string",
+   "query": "string?",
+   "category": "string?",
+   "limit": "number?"
+  },
+  "extension": null
+ },
+ {
+  "name": "open_project",
+  "description": "Open a .vforge project.",
+  "params": {
+   "path": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "origin_to_geometry",
+  "description": "Move origin to geometry centre or bottom-centre (where: center|bottom).",
+  "params": {
+   "objects": "string[]",
+   "where": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "paste_objects",
+  "description": "Paste the copied objects where they were copied from.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "pull_textures",
+  "description": "Pull the textures imported GTA models are missing (from the exported .dds folder, else the linked GTA V). objects: names (default: selection, else everything). xml: the model .ydr/.yft/.ydd .xml to read texture names from. replace: reload textures the slots already have.",
+  "params": {
+   "objects": "string[]?",
+   "xml": "string?",
+   "replace": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "raycast",
+  "description": "Cast a ray (world space). Returns first hit: object, point, normal, face, distance.",
+  "params": {
+   "origin": "[x,y,z]",
+   "direction": "[x,y,z]",
+   "ignore": "string[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "raycast_down",
+  "description": "Drop a ray straight down at (x, z) from high above; returns surface height y and hit object.",
+  "params": {
+   "x": "number",
+   "z": "number",
+   "from_y": "number? (default 1000)",
+   "ignore": "string[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "recompute_normals_region",
+  "description": "Re-weld vertices and make face winding consistent in a region (center [x,y,z] world Y-up + radius, or faces[]), or the whole mesh.",
+  "params": {
+   "object": "string",
+   "center": "[x,y,z]?",
+   "radius": "number?",
+   "faces": "int[]?",
+   "weld": "number? (default 0.001)"
+  },
+  "extension": null
+ },
+ {
+  "name": "redo",
+  "description": "Redo.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "remove_modifier",
+  "description": "Remove a modifier (id, type or index).",
+  "params": {
+   "object": "string",
+   "modifier": "string|number"
+  },
+  "extension": null
+ },
+ {
+  "name": "rename_object",
+  "description": "Rename an object.",
+  "params": {
+   "object": "string",
+   "name": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "render_view",
+  "description": "Render the viewport to a PNG (base64). Optional camera position+target, hide_except (only these objects visible), width/height. Camera and visibility are restored afterwards.",
+  "params": {
+   "position": "[x,y,z]?",
+   "target": "[x,y,z]?",
+   "hide_except": "string[]?",
+   "width": "number?",
+   "height": "number?",
+   "show_grid": "bool?",
+   "hide_overlays": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "roblox_check",
+  "description": "Roblox: every object that would be exported, with its triangle count (Studio simplifies meshes over 20,000; the Roblox export preset splits them) and size in studs (parts can't be bigger than 2048 studs).",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "save_project",
+  "description": "Save .vforge project (path optional if already saved).",
+  "params": {
+   "path": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "select",
+  "description": "Select objects (mode: replace|add|remove|toggle). Empty list clears.",
+  "params": {
+   "objects": "string[]",
+   "mode": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_camera",
+  "description": "Place the camera: position + target (look-at), or yaw/pitch in degrees. speed sets fly speed.",
+  "params": {
+   "position": "[x,y,z]?",
+   "target": "[x,y,z]?",
+   "yaw": "number?",
+   "pitch": "number?",
+   "speed": "number?"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_light",
+  "description": "Change settings of light objects.",
+  "params": {
+   "objects": "string[] (or object: string)",
+   "kind": "string? bulb|spot|tube",
+   "color": "string? #rrggbb",
+   "brightness": "number? percent, 100 = a normal room light",
+   "range": "number? m",
+   "angle": "number? spot beam, full degrees",
+   "length": "number? tube, m",
+   "night": "bool? on at night only",
+   "shadows": "bool? walls block it"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_material",
+  "description": "Set material: color (#hex), roughness, metalness, opacity, double_sided, name, texture_path (image file, embedded).",
+  "params": {
+   "object": "string|string[]",
+   "color": "#hex?",
+   "roughness": "number?",
+   "metalness": "number?",
+   "opacity": "number?",
+   "double_sided": "bool?",
+   "name": "string?",
+   "texture_path": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_mode",
+  "description": "object | edit (edit mode on the given/active object).",
+  "params": {
+   "mode": "string",
+   "object": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_modifier",
+  "description": "Change settings of a modifier (id, type or index). settings.on switches it on or off.",
+  "params": {
+   "object": "string",
+   "modifier": "string|number",
+   "settings": "object"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_props",
+  "description": "Merge custom properties into an object's props bag (used by extensions, exported to glTF extras).",
+  "params": {
+   "object": "string",
+   "props": "object"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_setting",
+  "description": "Change a setting, e.g. fivemMode=true, flySpeed, exportUpAxis, gridSize.",
+  "params": {
+   "key": "string",
+   "value": "any"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_shading",
+  "description": "Flat or smooth shading with auto-smooth angle.",
+  "params": {
+   "object": "string",
+   "smooth": "bool",
+   "angle": "number? degrees"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_transform",
+  "description": "Set position / rotation (deg XYZ) or quaternion_wxyz / scale.",
+  "params": {
+   "object": "string",
+   "position": "[x,y,z]?",
+   "rotation": "[deg]?",
+   "quaternion_wxyz": "[w,x,y,z]?",
+   "scale": "number|[x,y,z]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "set_visibility",
+  "description": "Show/hide objects.",
+  "params": {
+   "objects": "string[]",
+   "visible": "bool"
+  },
+  "extension": null
+ },
+ {
+  "name": "snap_boundary",
+  "description": "Close seams: snap the object's open-edge vertices to neighbouring meshes' open-edge vertices within max_distance, split edges at neighbour vertices (removes T-junctions) and project leftovers onto neighbour edges.",
+  "params": {
+   "object": "string",
+   "neighbours": "string[]? (default: visible objects nearby)",
+   "max_distance": "number? (default 0.05)"
+  },
+  "extension": null
+ },
+ {
+  "name": "undo",
+  "description": "Undo last change.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "unlink_objects",
+  "description": "Unlink objects, so they no longer follow another.",
+  "params": {
+   "objects": "string[]"
+  },
+  "extension": null
+ },
+ {
+  "name": "uv_bake",
+  "description": "Bake projected (world/box) UVs into stored UVs so they no longer change when the object moves.",
+  "params": {
+   "object": "string",
+   "slots": "int[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "uv_place",
+  "description": "Texture placement on faces (opens the texture editor in Edit mode). Faces: indices, else the faces of `slot`, else all. Then, in order: grid+cell (atlas part, cell [col,row] from the top left), rect [u0,v0,u1,v1] (v up), fit_whole, flatten, rotate (degrees), flip (\"u\"|\"v\"), move [du,dv], scale [su,sv]. keep: keep proportions when fitting (default true). Returns the UV box of the faces.",
+  "params": {
+   "object": "string",
+   "faces": "int[]?",
+   "slot": "number?",
+   "grid": "[cols,rows]?",
+   "cell": "[col,row]?",
+   "rect": "[u0,v0,u1,v1]?",
+   "fit_whole": "bool?",
+   "flatten": "bool?",
+   "rotate": "number?",
+   "flip": "string?",
+   "move": "[du,dv]?",
+   "scale": "[su,sv]?",
+   "keep": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "vertex_color_paint",
+  "description": "Set vertex colour (RGBA 0-255) on a channel (0 = interior ambient, e.g. [0,140,0,255]; 2 = terrain blend). Target faces (indices), verts, or the whole object.",
+  "params": {
+   "object": "string",
+   "channel": "number",
+   "color": "[r,g,b,a]",
+   "faces": "int[]?",
+   "verts": "int[]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "vertex_color_view",
+  "description": "Viewport inspection of a vertex-colour channel (0, 1, 2) or null to turn off.",
+  "params": {
+   "channel": "number|null"
+  },
+  "extension": null
+ }
+]

@@ -8,7 +8,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
 const BRIDGE = `http://127.0.0.1:${PORT}`;
@@ -84,15 +85,50 @@ const ObjRefs = z.array(z.string()).describe('Object names or ids');
 const Color = z.string().describe('CSS hex colour, e.g. "#88aaff"');
 const Scale = z.union([z.number(), vec3]).describe('Uniform number or [x,y,z]');
 
+// ---------------------------------------------------------------- app command list
+// commands.json is the app's own command list (refresh it with sync-commands.mjs). Every command in it
+// becomes a tool: hand-written below where a richer schema helps, generated from it otherwise.
+let APP_COMMANDS = [];
+try { APP_COMMANDS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'commands.json'), 'utf8')); }
+catch (e) { log('commands.json not read, only the hand-written tools are offered:', e.message); }
+const APP_BY_NAME = new Map(APP_COMMANDS.map((c) => [c.name, c]));
+
+/** The app writes parameter types as short text ("string?", "[x,y,z]?", "number? (default 1)", "string|null").
+ *  Turn one into a zod schema; anything unusual is accepted as is and checked by the app. */
+function specToZod(spec) {
+  const text = typeof spec === 'string' ? spec : JSON.stringify(spec);
+  const head = (text.trim().match(/^(\[[^\]]*\]\]?\??|\S+)/) || [''])[0]; // '[deg x,y,z]?' is one type
+  const optional = /\?/.test(head) || /\bdefault\b/i.test(text) || /^\?|^extra options/.test(text);
+  const t = head.replace(/\?$/, '');
+  let z0;
+  if (/\|/.test(t)) z0 = z.any();
+  else if (t === 'string' || t === '#hex') z0 = z.string();
+  else if (t === 'number' || t === 'int') z0 = z.number();
+  else if (t === 'bool') z0 = z.boolean();
+  else if (t === 'string[]') z0 = z.array(z.string());
+  else if (t === 'number[]' || t === 'int[]') z0 = z.array(z.number());
+  else if (/^\[(deg )?[xX],[yY],[zZ]\]$|^\[r,g,b,a\]$|^\[w,x,y,z\]$|^\[[a-z]+,[a-z]+(,[a-z0-9]+)*\]$/.test(t)) z0 = z.array(z.number());
+  else if (t === 'object') z0 = z.record(z.string(), z.any());
+  else z0 = z.any();
+  z0 = z0.describe(text);
+  return optional ? z0.optional() : z0;
+}
+const shapeFromApp = (name) => Object.fromEntries(Object.entries(APP_BY_NAME.get(name)?.params || {}).map(([k, v]) => [k, specToZod(v)]));
+const REGISTERED = new Set();
+
 const server = new McpServer({ name: 'vertex-forge', version: '0.1.0' });
 
 const RO = { readOnlyHint: true, destructiveHint: false };
 
 /** Register a typed tool that runs a core app command with the given params. */
 function command(name, description, shape = {}, { annotations, map } = {}) {
-  server.registerTool(name, { description, inputSchema: shape, annotations }, async (args) =>
+  // parameters the app has gained since this tool was written are added from commands.json
+  const extra = Object.fromEntries(Object.entries(shapeFromApp(name)).filter(([k]) => !(k in shape)));
+  REGISTERED.add(name);
+  server.registerTool(name, { description, inputSchema: { ...shape, ...extra }, annotations }, async (args) =>
     guarded(async () => {
-      const params = clean(map ? map(args || {}) : args);
+      const a = args || {};
+      const params = clean(map ? { ...Object.fromEntries(Object.keys(extra).map((k) => [k, a[k]])), ...map(a) } : a);
       return textResult(await rpc('run', { command: name, params }));
     }));
 }
@@ -118,9 +154,10 @@ command('check_mesh',
 
 // ----- creation
 command('create_primitive',
-  'Add a primitive mesh. type: cube | plane | grid | cylinder | cone | sphere | torus. Shape options (all optional, metres): size (cube/plane, default 2), subdivisions (plane), width/depth/x/z (grid size and cell counts), radius/height/segments (cylinder, cone, sphere, torus), rings (sphere), tube/sides (torus). Returns the new object info.',
+  'Add a primitive mesh. type: cube | plane | grid | cylinder | cone | sphere | torus | line, or a Roblox part: rb_block | rb_wedge | rb_cornerwedge | rb_cylinder | rb_sphere (1 × 1 × 1 stud, Roblox grey and orientation; size = studs). Shape options (all optional, metres): size (cube/plane, default 2), subdivisions (plane), width/depth/x/z (grid size and cell counts), radius/height/segments (cylinder, cone, sphere, torus), rings (sphere), tube/sides (torus), points (line: [[x,y,z],...], not exported; for the skin or curve modifier). Without position the shape is placed in front of the camera with its corner on the grid. Returns the new object info.',
   {
-    type: z.enum(['cube', 'plane', 'grid', 'cylinder', 'cone', 'sphere', 'torus']),
+    type: z.enum(['cube', 'plane', 'grid', 'cylinder', 'cone', 'sphere', 'torus', 'line', 'rb_block', 'rb_wedge', 'rb_cornerwedge', 'rb_cylinder', 'rb_sphere']),
+    points: z.array(vec3).optional().describe('line: [[x,y,z],...] points'),
     name: z.string().optional(),
     position: Vec3('[x,y,z] world position (default origin)').optional(),
     rotation: Vec3('[x,y,z] Euler rotation in degrees').optional(),
@@ -196,10 +233,13 @@ command('set_shading', 'Flat or smooth shading, with optional auto-smooth angle 
 
 // ----- mesh editing
 command('mesh_edit',
-  'Structured mesh operation on face/vertex indices (no edit mode needed). op: extrude(faces, distance) | inset(faces, amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces? — all if omitted) | flip(faces? — all if omitted) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts — creates a face) | merge(verts) | translate(verts, offset) | merge_faces(faces — dissolve connected faces into one n-gon) | triangulate(faces? — all if omitted) | separate(faces → new object). Use find_faces / get_mesh_data to get indices. Indices may change after topology edits.',
+  'Structured mesh operation on face/vertex indices (no edit mode needed). op: extrude(faces, distance) | inset(faces, amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces? — all if omitted) | flip(faces? — all if omitted) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts — creates a face) | merge(verts) | translate(verts, offset) | merge_faces(faces — dissolve connected faces into one n-gon) | triangulate(faces? — all if omitted) | separate(faces → new object) | loop_cut(edges: [[a,b]] one edge, amount 0..1 — cuts the ring of quads through it) | extrude_edges(edges, offset — pulls edges out into new faces, local offset) | slice(point, normal, faces? — splits faces along a world-space plane). Use find_faces / get_mesh_data to get indices. Indices may change after topology edits.',
   {
     object: ObjRef,
-    op: z.enum(['extrude', 'inset', 'delete_faces', 'delete_verts', 'subdivide', 'flip', 'recalc_normals', 'merge_by_distance', 'fill', 'merge', 'translate', 'merge_faces', 'triangulate', 'separate']),
+    op: z.enum(['extrude', 'inset', 'delete_faces', 'delete_verts', 'subdivide', 'flip', 'recalc_normals', 'merge_by_distance', 'fill', 'merge', 'translate', 'merge_faces', 'triangulate', 'separate', 'loop_cut', 'extrude_edges', 'slice']),
+    edges: z.array(z.array(z.number().int()).length(2)).optional().describe('loop_cut / extrude_edges: [[a,b],...] vertex index pairs'),
+    point: Vec3('slice: a world point on the cutting plane (Y-up)').optional(),
+    normal: Vec3('slice: the cutting plane normal').optional(),
     faces: z.array(z.number().int()).optional(),
     verts: z.array(z.number().int()).optional(),
     distance: z.number().optional().describe('extrude distance (default 1) / merge distance (default 0.0001)'),
@@ -347,6 +387,21 @@ command('set_setting', 'Change an app setting, e.g. key "fivemMode" value true, 
 command('set_mode', 'Switch mode: object | edit (edit mode on the given or active object).', {
   mode: z.enum(['object', 'edit']), object: ObjRef.optional(),
 });
+
+// ---------------------------------------------------------------- generated
+// every other app command, typed from its own parameter list
+for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'execute_js']) REGISTERED.add(n);
+for (const c of APP_COMMANDS) {
+  if (REGISTERED.has(c.name)) continue;
+  REGISTERED.add(c.name);
+  const ro = /^(get|list|find|check)_|_(list|status|info|search|check|types)$|^raycast/.test(c.name);
+  const desc = (c.description || c.name) + (c.extension ? ` (Needs ${c.extension === 'fivem' ? 'FiveM' : c.extension} mode on: set_setting ${c.extension}Mode true.)` : '');
+  server.registerTool(c.name, { description: desc, inputSchema: shapeFromApp(c.name), annotations: ro ? RO : undefined }, async (args) => guarded(async () => {
+    const r = await rpc('run', { command: c.name, params: clean(args) });
+    if (r && typeof r === 'object' && typeof r.base64 === 'string' && /^image\//.test(r.mimeType || '')) return imageResult(r, `${c.name} image`);
+    return textResult(r);
+  }));
+}
 
 // ---------------------------------------------------------------- generic
 server.registerTool('list_commands', {

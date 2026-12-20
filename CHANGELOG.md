@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- MCP: every app command is now its own tool (128 tools, was 52), with typed parameters: modifiers, materials, lights, links, collections, online and GTA textures, UV and vertex colour tools, working together, all FiveM commands and `roblox_check`. They come from `mcp-server/commands.json`, the app's command list; `node mcp-server/sync-commands.mjs` refreshes it after a change. `create_primitive` takes `line` and the Roblox parts, `mesh_edit` takes `loop_cut`, `extrude_edges` and `slice`.
 - Roblox `.glb` export carries the roughness and metalness maps too (and a flipped normal map when **Flip normal map green** is ticked), so Studio's importer can fill all four SurfaceAppearance maps by itself. The PNGs are still written for setting them up by hand.
 - Roblox export goes into its own folder: saving `Chair.glb` in a folder writes `Chair\Chair.glb` with the SurfaceAppearance maps in `Chair\textures`. Exporting over an earlier export reuses that folder. Turn it off with **Own folder** in the export dialog (MCP: `own_folder: false`).
 - Roblox parts: in Roblox mode, **Add → Roblox Part** (also the Roblox menu → Add Part) adds a Block, Wedge, Corner Wedge, Cylinder or Sphere of exactly 1 × 1 × 1 stud in Roblox's grey and Roblox's orientation (the Wedge slopes down to the front, the Cylinder lies along X). New shapes are placed with their corner on a grid line, so a 1-stud part fills one grid square. MCP: `create_primitive` with `rb_block`, `rb_wedge`, `rb_cornerwedge`, `rb_cylinder`, `rb_sphere` (`size` in studs).

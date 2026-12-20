@@ -93,7 +93,7 @@ export function registerCoreCommands(app) {
       a.commit('Add box');
       return objInfo(o);
     } });
-  R({ name: 'create_mesh', description: 'Create a mesh from vertices [[x,y,z],...] and faces [[i,j,k(,l...)],...] (CCW = front).', params: { name: 'string', vertices: 'array', faces: 'array', uvs: 'array? per-face corner uvs', position: '[x,y,z]?', smooth: 'bool?', color: '#hex?' },
+  R({ name: 'create_mesh', description: 'Create a mesh from vertices [[x,y,z],...] and faces [[i,j,k(,l...)],...] (CCW = front).', params: { name: 'string', vertices: 'array', faces: 'array', uvs: 'array? per-face corner uvs', position: '[x,y,z]?', rotation: '[deg x,y,z]?', scale: 'number|[x,y,z]?', smooth: 'bool?', color: '#hex?', props: 'object?' },
     run: (a, p) => {
       const em = new EditMesh(p.vertices.map((v) => v.slice(0, 3).map(Number)), p.faces.map((f) => f.map((i) => i | 0)), p.uvs || null);
       em.smooth = !!p.smooth;
@@ -106,7 +106,7 @@ export function registerCoreCommands(app) {
   // ----- object edits -----
   R({ name: 'delete_objects', description: 'Delete objects by name/id.', params: { objects: 'string[]' },
     run: (a, p) => { if (a.mode === 'edit') a.setMode('object'); const os = p.objects.map((r) => need(a, r)); os.forEach((o) => a.sm.remove(o)); a.commit('Delete'); return { deleted: os.length }; } });
-  R({ name: 'duplicate_object', description: 'Duplicate an object, optionally with a new transform.', params: { object: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg]?' },
+  R({ name: 'duplicate_object', description: 'Duplicate an object, optionally with a new transform.', params: { object: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg]?', quaternion_wxyz: '[w,x,y,z]?', scale: 'number|[x,y,z]?' },
     run: (a, p) => { const src = need(a, p.object), c = a.sm.duplicate(src); a.links.copied(new Map([[src, c]])); if (p.name) a.sm.rename(c, p.name); applyTransformParams(c, p); a.commit('Duplicate'); return objInfo(c); } });
   R({ name: 'copy_objects', description: 'Copy objects (and what is linked to them) for paste_objects, also into another project.', params: { objects: 'string[]' },
     run: (a, p) => ({ copied: a.copyObjects(p.objects.map((n) => need(a, n))) }) });
@@ -162,7 +162,7 @@ export function registerCoreCommands(app) {
 
   // ----- mesh editing (structured, no edit-mode needed) -----
   R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | loop_cut(edges: [[a,b]] one edge, amount 0..1) — cut the ring of quads through it | extrude_edges(edges, offset) — pull edges out into new faces (offset local) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object',
-    params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?', edges: '[[a,b],...]?', point: '[x,y,z]? (slice, Y-up)', normal: '[x,y,z]? (slice)' },
+    params: { object: 'string', op: 'string', faces: 'int[]?', verts: 'int[]?', distance: 'number?', amount: 'number?', offset: '[x,y,z]?', edges: '[[a,b],...]?', point: '[x,y,z]? (slice, Y-up)', normal: '[x,y,z]? (slice)', force: 'bool? (merge_faces: also non-flat)', max_angle: 'number? (merge_faces, default 5)' },
     run: (a, p) => {
       const o = need(a, p.object);
       if (a.mode === 'edit' && a.edit.obj === o) a.setMode('object');
