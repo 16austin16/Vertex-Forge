@@ -592,7 +592,13 @@ local function keep()
 			done += 1
 		else
 			failed += 1
-			warnOnce("could not keep " .. e.last.name .. ": " .. tostring(ok and err or res))
+			local msg = tostring(ok and err or res)
+			if string.find(msg, "Allow Local Plugins To Create Assets", 1, true) then
+				warnOnce("Keep needs a Studio setting: File → Studio Settings → search \"Allow Local Plugins To Create Assets\" → turn it on, then click Keep again. (The place itself does not need to be published.)")
+				failed = #todo - done
+				break
+			end
+			warnOnce("could not keep " .. e.last.name .. ": " .. msg)
 		end
 	end
 	if recording then ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit) end
