@@ -109,6 +109,7 @@ ipcMain.handle('app:info', async () => ({
   version: app.getVersion(),
 }));
 gtaTextures.register(ipcMain, app); // GTA texture tool + external library IPC
+require('./native/onlineTextures.js').register(ipcMain, app); // Poly Haven + ambientCG texture libraries
 updater.register(ipcMain, app, () => win);
 ipcMain.handle('win:title', async (_e, t) => { if (win) win.setTitle(t); });
 

@@ -7,6 +7,7 @@ import { Events } from '../core/Events.js';
 import { normaliseTexture, normaliseProp, searchEntries, categoryCounts, findEntry, UNCATEGORISED } from '../gta/catalogSearch.js';
 import { GameTextures, registerGameTextureCommands, cleanError } from '../gta/GameTextures.js';
 import { toGta } from '../fivem/coords.js';
+import { OnlineTextures, registerOnlineTextureCommands } from './OnlineTextures.js';
 
 export const FOLDER_LIB_ID = 'folder:exported-textures';
 
@@ -161,7 +162,9 @@ export function ensureGameLibraries(app) {
   if (!app.gtaTextures) app.gtaTextures = new GameTextures(app);
   if (!app.commands.map.has('gta_textures_status')) registerGameTextureCommands(app);
   if (!app.commands.map.has('external_libraries_list')) registerExternalLibraryCommands(app);
-  return { extLibs: app.extLibs, gtaTextures: app.gtaTextures };
+  if (!app.onlineTextures) app.onlineTextures = new OnlineTextures(app);
+  if (!app.commands.map.has('online_textures_search')) registerOnlineTextureCommands(app);
+  return { extLibs: app.extLibs, gtaTextures: app.gtaTextures, online: app.onlineTextures };
 }
 
 export function registerExternalLibraryCommands(app) {

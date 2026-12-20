@@ -9,10 +9,12 @@ import { el, section, row } from './dom.js';
 import { ensureGameLibraries } from '../library/ExternalLibraries.js';
 import { MAP_KINDS } from '../gta/catalogSearch.js';
 import { textureTarget, cleanError } from '../gta/GameTextures.js';
+import { ONLINE_SOURCES, ONLINE_RES } from '../library/OnlineTextures.js';
 
 const PAGE = 120;
 const ASSETS = 'assets';
 const MATERIALS = 'materials';
+const ONLINE = 'online';
 
 /** Small concurrency-limited job queue (skips jobs whose card left the DOM). */
 class JobQueue {
@@ -48,7 +50,7 @@ export class LibraryPanel {
 
   build() {
     const a = this.app;
-    ({ extLibs: this.ext, gtaTextures: this.gt } = ensureGameLibraries(a));
+    ({ extLibs: this.ext, gtaTextures: this.gt, online: this.online } = ensureGameLibraries(a));
     this.tab = a.settings.get('libraryTab') || ASSETS;
     this.root = el('div', { id: 'library', class: 'hidden' });
     document.getElementById('viewport').append(this.root);
@@ -92,12 +94,13 @@ export class LibraryPanel {
     this._zoom?.classList.remove('show', 'loading'); // its card is about to be replaced
     this.fileQueue.clear(); this.toolQueue.clear();
     r.innerHTML = '';
-    const builtIn = this.tab === ASSETS || this.tab === MATERIALS;
+    const builtIn = this.tab === ASSETS || this.tab === MATERIALS || this.tab === ONLINE;
     const lib = !builtIn ? this.ext.get(this.tab) : null;
     if (!builtIn && !lib) this.tab = ASSETS;
-    r.classList.toggle('lib-ext', !!lib || this.tab === MATERIALS);
+    r.classList.toggle('lib-ext', !!lib || this.tab === MATERIALS || this.tab === ONLINE);
     r.append(this._tabBar());
     if (this.tab === MATERIALS) this._renderMaterials(r);
+    else if (this.tab === ONLINE) this._renderOnline(r);
     else if (!lib) this._renderAssets(r);
     else if (lib.kind === 'textures') this._renderTextures(r, lib);
     else if (lib.kind === 'props') this._renderProps(r, lib);
@@ -110,11 +113,12 @@ export class LibraryPanel {
     const tab = (id, label, title, extra = '') => {
       const b = el('button', { class: 'lib-tab' + (this.tab === id ? ' on' : '') + extra, title }, label);
       b.addEventListener('click', () => this.setTab(id));
-      if (id !== ASSETS && id !== MATERIALS) b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._tabMenu(e, id); });
+      if (id !== ASSETS && id !== MATERIALS && id !== ONLINE) b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._tabMenu(e, id); });
       return b;
     };
     bar.append(tab(ASSETS, 'My Assets', 'Your saved assets'));
     bar.append(tab(MATERIALS, '◍ Materials', 'Material presets and your saved materials, with previews'));
+    bar.append(tab(ONLINE, '🌐 Online Textures', 'Free textures from Poly Haven and ambientCG (CC0: free for any use, no credit needed)'));
     for (const l of this.ext.libs) {
       const icon = l.kind === 'props' ? '▣ ' : l.kind === 'textures' ? '▦ ' : '⚠ ';
       const label = el('span', {}, icon + l.name, l.sample ? el('span', { class: 'lib-tab-badge' }, 'sample') : null);
@@ -626,6 +630,115 @@ export class LibraryPanel {
       const r = await gt.apply(obj, e, { slot, embed: emb, maps });
       a.toast(`Applied ${e.name}${r.maps.length ? ` with its ${r.maps.map((k) => (k === 'normalMap' ? 'normal' : 'specular')).join(' and ')} map` : ''} to ${r.object} (slot ${slot}${emb ? ', embedded' : ', vanilla reference'})`, 'ok');
     } catch (err) { a.toast(`Could not apply ${e.name}: ${cleanError(err)}`, 'error', 7000); }
+    finally { a.status?.(''); }
+  }
+
+  // ---------------------------------------------------------------- online textures (Poly Haven, ambientCG)
+  _renderOnline(r) {
+    const a = this.app, ot = this.online, S = a.settings;
+    const st = this._state(ONLINE);
+    const source = ONLINE_SOURCES[S.get('onlineSource')] ? S.get('onlineSource') : 'polyhaven';
+    const info = ONLINE_SOURCES[source];
+    const refresh = async () => { try { await ot.load(source, true); this.render(); a.toast(info.name + ' list updated', 'ok'); } catch (e) { a.toast(cleanError(e), 'error', 7000); } };
+    const more = (e) => this.ui._popup(e, [
+      { label: 'Update Texture List', action: refresh },
+      { label: 'Open ' + info.site, action: () => ot.native?.openPage(source) },
+      { separator: true },
+      { label: 'Clear Downloaded Textures…', action: async () => {
+        const mb = ((await ot.native?.cacheSize?.()) || 0) / 1048576;
+        if (!(await this.ui.confirm(`Delete the downloaded online textures (${mb.toFixed(0)} MB)? Textures already applied stay in your projects.`))) return;
+        await ot.native.clearCache(); ot.thumbs.clear(); this.render(); a.toast('Downloaded textures deleted', 'ok');
+      } },
+    ], 'Online textures');
+    r.append(this._head('Online Textures', [
+      el('button', { class: 'ab', 'data-tip': 'Update the texture list', onclick: refresh }, '⟳'),
+      el('button', { class: 'ab', 'data-tip': 'More', onclick: more }, '⋯'),
+    ]));
+    const seg = el('div', { class: 'lib-seg' }, ...Object.entries(ONLINE_SOURCES).map(([k, s]) =>
+      el('button', { class: 'lib-seg-b' + (k === source ? ' on' : ''), 'data-tip': `Textures from ${s.site}`, onclick: () => { S.set('onlineSource', k); st.category = 'All'; this.render(); } }, s.name)));
+    if (!ot.available) { r.append(seg, el('div', { class: 'gtx-notices' }, el('div', { class: 'gtx-notice bad' }, 'Online textures need a full restart of Vertex Forge.'))); return; }
+    this._targetEl = el('div', { class: 'gtx-target' });
+    const res = el('select', { class: 'vf-select', 'data-tip': 'Download size. 1k suits most FiveM and Roblox work (Roblox uses at most 1024 px); 2k/4k are sharper but bigger.' },
+      ...ONLINE_RES.map((x) => el('option', { value: x, selected: x === (S.get('onlineRes') || '1k') }, x.toUpperCase())));
+    res.addEventListener('change', () => S.set('onlineRes', res.value));
+    const real = el('input', { type: 'checkbox', checked: S.get('onlineRealSize') !== false });
+    real.addEventListener('change', () => S.set('onlineRealSize', real.checked));
+    r.append(seg, this._targetEl, el('div', { class: 'gtx-opts' },
+      el('label', { 'data-tip': 'Download size' }, 'Size ', res),
+      el('label', { 'data-tip': 'Box / world UVs: one texture tile = the texture\'s real size (e.g. 2 m of brick wall)' }, real, ' Real-world size')));
+    this._syncTarget();
+    const grid = el('div', { class: 'lib-grid gtx-grid' });
+    const head = el('div');
+    r.append(head, grid, el('div', { class: 'vf-hint lib-foot' }, `Click to download and apply (colour, normal, roughness) to the selected object's slot · ${info.name}, CC0: free for any use`));
+    const favs = () => this._favs('texture');
+    const update = () => {
+      const items = ot.search(source, { text: st.filter, category: st.category === FAV ? 'All' : st.category, favs: st.category === FAV ? favs() : null });
+      this._onlineGrid(grid, items, st);
+    };
+    const draw = () => {
+      const cats = ot.categories(source), total = ot.lists[source]?.items.length || 0;
+      if (st.category !== 'All' && st.category !== FAV && !cats.some((c) => c.name === st.category)) st.category = 'All';
+      head.replaceChildren(this._search(st, update, `Search ${info.name}…`), this._chips(cats, st, total, update, () => (ot.lists[source]?.items || []).filter((i) => favs().has(i.key)).length));
+      update();
+    };
+    if (ot.lists[source]) draw();
+    else {
+      grid.append(el('div', { class: 'vf-hint', style: 'padding:12px;grid-column:1/-1' }, `Loading the ${info.name} texture list…`));
+      ot.load(source).then(() => { if (grid.isConnected) draw(); }).catch((e) => { grid.replaceChildren(el('div', { class: 'gtx-notice bad', style: 'grid-column:1/-1' }, cleanError(e), el('div', { class: 'gtx-btns' }, el('button', { class: 'ab primary', onclick: () => this.render() }, 'Try again')))); });
+    }
+  }
+
+  _onlineGrid(grid, items, st) {
+    const ot = this.online;
+    this._io?.disconnect();
+    this.fileQueue.clear();
+    this._io = new IntersectionObserver((ents) => {
+      for (const en of ents) {
+        if (!en.isIntersecting) continue;
+        const card = en.target;
+        this._io.unobserve(card);
+        this.fileQueue.push({ alive: () => card.isConnected, run: async () => {
+          try {
+            const url = await ot.thumbnail(card._entry);
+            const box = card.querySelector('.gtx-thumb');
+            if (box) { box.innerHTML = ''; box.append(el('img', { src: url, draggable: 'false' })); box.classList.add('loaded'); }
+          } catch { card.querySelector('.gtx-thumb')?.classList.add('failed'); }
+        } });
+      }
+    }, { root: grid, rootMargin: '200px' });
+    this._pagedGrid(grid, items, (it) => {
+      const sub = [it.cats[0] || it.categories[0], it.size ? it.size + ' m' : null].filter(Boolean).join(' · ');
+      const card = el('div', { class: 'lib-card gtx-card' },
+        el('div', { class: 'gtx-thumb loading' }, el('span', { class: 'gtx-thumb-name' }, it.name)),
+        el('div', { class: 'lib-name' }, it.name), el('div', { class: 'lib-sub' }, sub), this._star('texture', it.key, it.name));
+      card._entry = it;
+      this._hoverZoom(card, { thumb: () => ot.thumbs.get(it.source + '|' + it.id) || null,
+        info: () => `${it.name}
+${ONLINE_SOURCES[it.source].name} · ${it.categories.join(', ')}${it.size ? `
+Real size: ${it.size} m` : ''}${it.tags.length ? '\nTags: ' + it.tags.slice(0, 12).join(', ') : ''}
+CC0: free for any use` });
+      card.addEventListener('click', () => this.applyOnline(it));
+      card.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); this.ui._popup(ev, [
+        ...ONLINE_RES.map((x) => ({ label: `Apply at ${x.toUpperCase()}`, action: () => this.applyOnline(it, x) })),
+        { separator: true },
+        { label: this._isFav('texture', it.key) ? 'Remove From Favorites' : 'Add to Favorites', action: () => this.toggleFav('texture', it.key, it.name) },
+        { label: 'Open Its Page', action: () => ot.native?.openPage(it.source, it.id) },
+      ], it.name); });
+      this._io.observe(card);
+      return card;
+    }, st.category === FAV && !st.filter ? NO_FAV : 'No matches.');
+  }
+
+  async applyOnline(it, res = null) {
+    const a = this.app;
+    const obj = textureTarget(a);
+    if (!obj) { a.toast('Select an object to apply the texture to', 'warn'); return; }
+    const size = res || a.settings.get('onlineRes') || '1k';
+    a.status?.(`Downloading ${it.name} (${size})…`);
+    try {
+      const r = await this.online.apply(obj, it, { slot: a.ui?.currentMaterialSlot ?? 0, res: size, realSize: a.settings.get('onlineRealSize') !== false });
+      a.toast(`Applied ${r.texture} (${r.source}, ${size}${r.tile_m ? `, ${r.tile_m} m tiles` : ''}) to ${r.object}, slot ${r.slot}`, 'ok');
+    } catch (e) { a.toast(`Could not apply ${it.name}: ${cleanError(e)}`, 'error', 7000); }
     finally { a.status?.(''); }
   }
 

@@ -27,7 +27,10 @@ const DEFAULTS = {
   exportWeldDistance: 0.0001,
   exportFormat: 'obj',
   exportFlipNormalGreen: false, // Roblox maps: invert the normal map's green (for DirectX-style maps)
-  exportPreset: '',         // '' (own settings) | a key of EXPORT_PRESETS
+  exportPreset: '',
+  onlineSource: 'polyhaven',  // library Online Textures tab: polyhaven | ambientcg
+  onlineRes: '1k',            // download size: 1k | 2k | 4k
+  onlineRealSize: true,       // box/world UVs: one tile = the texture's real size         // '' (own settings) | a key of EXPORT_PRESETS
   recentFiles: [],
   favProps: [],             // library favorites: prop names
   favTextures: [],          // and texture ids (ytd|name)

@@ -30,6 +30,14 @@ contextBridge.exposeInMainWorld('vfNative', {
     result: () => ipcRenderer.invoke('update:result'),
     onProgress: (handler) => ipcRenderer.on('update:progress', (_e, p) => handler(p)),
   },
+  online: {
+    list: (source, refresh) => ipcRenderer.invoke('online:list', source, refresh),
+    thumb: (source, id, url) => ipcRenderer.invoke('online:thumb', source, id, url),
+    download: (source, id, res) => ipcRenderer.invoke('online:download', source, id, res),
+    clearCache: () => ipcRenderer.invoke('online:clearCache'),
+    cacheSize: () => ipcRenderer.invoke('online:cacheSize'),
+    openPage: (source, id) => ipcRenderer.invoke('online:openPage', source, id ?? null),
+  },
   gtatex: {
     defaults: () => ipcRenderer.invoke('gtatex:defaults'),
     check: (gameDir, toolPath) => ipcRenderer.invoke('gtatex:check', gameDir, toolPath),

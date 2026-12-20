@@ -1317,7 +1317,7 @@ export class UI {
     K('Shift+H | Shift+click 👁', 'Hide everything else. Again: show what was shown before');
     K('Tab', 'Toggle Edit mode');
     K('M', 'Move selected objects to a collection (Object mode)');
-    K('L', 'Open / close the asset library (click or drag an asset to place it)');
+    K('L', 'Open / close the asset library (click or drag an asset to place it); 🌐 Online Textures tab: free Poly Haven / ambientCG textures');
     H('Edit mode');
     K('1 | 2 | 3', 'Vertex / edge / face select');
     K('G', 'Grab: move the selection with the mouse (X / Y / Z lock an axis, Shift+axis locks a plane, type a distance, click = confirm, Esc = cancel)');
