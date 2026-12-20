@@ -1343,6 +1343,7 @@ export class UI {
     K('U', 'Texture placement: move, scale, rotate the texture on the selected faces, or put them on one part of an atlas');
     K('Shift+H | Shift+click 👁', 'Hide everything else. Again: show what was shown before');
     K('Tab', 'Toggle Edit mode');
+    K('Ctrl+Tab | Ctrl+Shift+Tab', 'Next / previous tab, when AI agents (MCP) have opened their own tabs (click a tab in the strip at the top; × or middle-click closes an agent\'s tab)');
     K('M', 'Move selected objects to a collection (Object mode)');
     K('L', 'Open / close the asset library (click or drag an asset to place it); 🌐 Online Textures tab: free Poly Haven / ambientCG textures');
     H('Edit mode');

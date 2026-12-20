@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
 const BRIDGE = `http://127.0.0.1:${PORT}`;
@@ -23,6 +24,10 @@ const log = (...a) => console.error('[vertex-forge-mcp]', ...a);
 
 class BridgeUnreachable extends Error {}
 
+// The tab (editor instance) the current tool call goes to: set from each tool's optional instance_id
+// by the registerTool wrapper below; none = the user's own tab, as before tabs existed.
+const CALL = new AsyncLocalStorage();
+
 // ---------------------------------------------------------------- bridge
 async function rpc(method, params = {}) {
   let res;
@@ -31,7 +36,7 @@ async function rpc(method, params = {}) {
     res = await fetch(`${BRIDGE}/rpc`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-VF-Token': token() },
-      body: JSON.stringify({ method, params }),
+      body: JSON.stringify({ method, params, ...(CALL.getStore()?.instance_id ? { instance_id: CALL.getStore().instance_id } : {}) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {
@@ -117,6 +122,21 @@ const shapeFromApp = (name) => Object.fromEntries(Object.entries(APP_BY_NAME.get
 const REGISTERED = new Set();
 
 const server = new McpServer({ name: 'vertex-forge', version: '0.1.0' });
+
+// Every tool (hand-written and generated) gets an optional instance_id and runs in that tab.
+const InstanceId = z.string().optional().describe('Tab (editor instance) to run in, from instance_create or instance_list. Leave out for the user\'s own tab. Use your own tab so parallel agents do not share one scene.');
+const NO_INSTANCE = new Set(['instance_create', 'instance_list']);
+{
+  const register = server.registerTool.bind(server);
+  server.registerTool = (name, config, handler) => {
+    if (NO_INSTANCE.has(name)) return register(name, config, handler);
+    const inputSchema = { ...(config.inputSchema || {}), instance_id: InstanceId };
+    return register(name, { ...config, inputSchema }, (args, extra) => {
+      const { instance_id, ...rest } = args || {};
+      return CALL.run({ instance_id }, () => handler(rest, extra));
+    });
+  };
+}
 
 const RO = { readOnlyHint: true, destructiveHint: false };
 
@@ -392,7 +412,7 @@ command('set_mode', 'Switch mode: object | edit (edit mode on the given or activ
 
 // ---------------------------------------------------------------- generated
 // every other app command, typed from its own parameter list
-for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'execute_js']) REGISTERED.add(n);
+for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'execute_js', 'instance_create', 'instance_list', 'instance_close', 'instance_show']) REGISTERED.add(n);
 for (const c of APP_COMMANDS) {
   if (REGISTERED.has(c.name)) continue;
   REGISTERED.add(c.name);
@@ -404,6 +424,32 @@ for (const c of APP_COMMANDS) {
     return textResult(r);
   }));
 }
+
+// ---------------------------------------------------------------- tabs (editor instances)
+server.registerTool('instance_create', {
+  description: 'Open a new tab in Vertex Forge: a separate copy of the editor with its own empty scene, undo, camera and project, so several agents can build in parallel without touching each other or the user\'s scene. Returns {instance_id}; pass it as instance_id to every other tool. The tab opens in the background (the user can click it to watch) unless show is true. Close it with instance_close when done.',
+  inputSchema: { name: z.string().optional().describe('Tab name shown to the user, e.g. "Car body"'), show: z.boolean().optional().describe('Bring the tab to the front (default false: do not take the user\'s view)') },
+}, async (args) => guarded(async () => textResult(await rpc('instance_create', clean(args)))));
+server.registerTool('instance_list', {
+  description: 'List the open tabs (editor instances): instance_id, name, default (the user\'s own tab), active (shown now), busy (a call is running), file (open project), dirty (unsaved changes).',
+  inputSchema: {}, annotations: RO,
+}, async () => guarded(async () => textResult(await rpc('instance_list', {}))));
+server.registerTool('instance_close', {
+  description: 'Close a tab opened with instance_create (the user\'s own tab cannot be closed). If it has unsaved changes the user is asked first; save it with save_project before closing to avoid that.',
+  inputSchema: {}, annotations: { destructiveHint: true },
+}, async (_args) => guarded(async () => {
+  const id = CALL.getStore()?.instance_id;
+  if (!id) throw new Error('instance_id is required');
+  return textResult(await CALL.run({}, () => rpc('instance_close', { instance_id: id })));
+}));
+server.registerTool('instance_show', {
+  description: 'Bring a tab to the front so the user sees it (only when the user asked to watch it: it changes what they are looking at).',
+  inputSchema: {},
+}, async () => guarded(async () => {
+  const id = CALL.getStore()?.instance_id;
+  if (!id) throw new Error('instance_id is required');
+  return textResult(await CALL.run({}, () => rpc('instance_show', { instance_id: id })));
+}));
 
 // ---------------------------------------------------------------- generic
 server.registerTool('list_commands', {

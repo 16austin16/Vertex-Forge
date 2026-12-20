@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';" />
+  <title>Vertex Forge</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1d1d1d; overflow: hidden; font: 12px "Segoe UI", system-ui, sans-serif; color: #ccc; user-select: none; }
+    #tabs { display: flex; height: 30px; align-items: flex-end; gap: 2px; padding: 0 6px; background: #161616; border-bottom: 1px solid #333; box-sizing: border-box; }
+    .tab { display: flex; align-items: center; gap: 6px; height: 25px; max-width: 240px; padding: 0 8px 0 10px; background: #232323; border: 1px solid #333; border-bottom: none; border-radius: 5px 5px 0 0; cursor: default; }
+    .tab:hover { background: #2a2a2a; }
+    .tab.active { background: #2d2d2d; color: #fff; border-color: #4a4a4a; }
+    .tab .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tab .dirty { color: #e0b050; }
+    .tab .busy { width: 7px; height: 7px; border-radius: 50%; background: #4fb3ff; flex: none; animation: pulse 1s ease-in-out infinite; }
+    .tab .x { width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 3px; color: #999; flex: none; }
+    .tab .x:hover { background: #a33; color: #fff; }
+    @keyframes pulse { 50% { opacity: 0.25; } }
+  </style>
+</head>
+<body>
+  <div id="tabs"></div>
+  <script type="module" src="tabs.js"></script>
+</body>
+</html>

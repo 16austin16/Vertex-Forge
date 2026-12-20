@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+// Which editor tab this is (main.js passes it): "main" is the user's own, others were opened by MCP clients.
+const instanceId = (process.argv.find((a) => a.startsWith('--vf-instance=')) || '--vf-instance=main').slice('--vf-instance='.length);
+const isDefault = process.argv.includes('--vf-default') || instanceId === 'main';
+
 contextBridge.exposeInMainWorld('vfNative', {
+  instance: { id: instanceId, isDefault },
   saveDialog: (opts) => ipcRenderer.invoke('dialog:save', opts),
   openDialog: (opts) => ipcRenderer.invoke('dialog:open', opts),
   writeFile: (p, data, encoding) => ipcRenderer.invoke('fs:write', p, data, encoding),
@@ -17,7 +22,7 @@ contextBridge.exposeInMainWorld('vfNative', {
     allow: (url) => ipcRenderer.invoke('ssh:allow', url),
     list: (host, dir) => ipcRenderer.invoke('ssh:list', host, dir),
   },
-  setTitle: (t) => ipcRenderer.invoke('win:title', t),
+  setTitle: (t, meta) => ipcRenderer.invoke('win:title', t, meta),
   startupFile: () => ipcRenderer.invoke('file:startup'),
   onOpenFile: (handler) => ipcRenderer.on('file:open', (_e, p) => handler(p)),
   onRpc: (handler) => ipcRenderer.on('rpc:call', (_e, msg) => handler(msg)),

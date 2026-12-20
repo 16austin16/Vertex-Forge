@@ -6,6 +6,7 @@ app.init().then(async () => {
   app.native?.onOpenFile?.((p) => app.openFromSystem(p));
   const file = await app.native?.startupFile?.();
   await app.startRecovery();
+  if (!app.instance.isDefault) return; // a tab opened by an MCP client starts empty; recovery and updates are the user's tab's
   if (!(await app.offerRecovery())) await app.openFromSystem(file);
   app.updates.start();
 }).catch((e) => {

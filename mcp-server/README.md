@@ -41,9 +41,19 @@ Or in `.mcp.json` (already present at the project root):
 
 Each call times out after ~130 s.
 
+## Tabs (parallel agents)
+
+The window can hold several independent editors as tabs. `instance_create {name?, show?}` opens one in the background and
+returns `{instance_id}`; every other tool takes an optional `instance_id` and runs in that tab (own scene, undo, camera,
+project, render_view and export). Without it, a tool runs in the user's own tab, as before. `instance_list` →
+`[{instance_id, name, default, active, busy, file, dirty, ready}]`; `instance_close {instance_id}` (never the user's tab;
+asks the user if the tab has unsaved changes and fails if they keep it); `instance_show {instance_id}` brings a tab to the
+front. Bridge: `POST /rpc {method, params, instance_id}`; the `instance_*` methods are handled by the main process.
+The Roblox Studio live link belongs to one tab at a time.
+
 ## Tools
 
-Every app command is a tool (136 tools). The hand-written ones in `index.mjs` have the most detailed
+Every app command is a tool (140 tools, with the four `instance_*` tab tools). The hand-written ones in `index.mjs` have the most detailed
 descriptions; every other command gets a typed tool from `commands.json`, the app's own command list. After adding or
 changing a command in the app, refresh that file with the app open:
 

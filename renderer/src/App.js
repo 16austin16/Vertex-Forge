@@ -46,7 +46,9 @@ export class App {
     this.PRIMITIVES = PRIMITIVES;
     this.native = window.vfNative;
     this.events = new Events();
-    this.settings = new Settings();
+    // tabs opened by MCP clients (main.js) start from the user's settings but never write them
+    this.instance = window.vfNative?.instance || { id: 'main', isDefault: true };
+    this.settings = new Settings(undefined, { persist: this.instance.isDefault });
     this.mode = 'object';   // 'object' | 'edit'
     this.tool = 'move';     // 'select' | 'move' | 'rotate' | 'scale'
     this.filePath = null;
@@ -652,7 +654,9 @@ export class App {
     if (!this.native?.info) return;
     const dir = (await this.native.info()).userData;
     const sep = dir.includes('\\') ? '\\' : '/';
-    this._recoveryPath = `${dir}${sep}recovery.vforge`;
+    // other tabs keep their own auto-save (main.js removes it when the tab is closed)
+    if (!this.instance.isDefault) await this.native.mkdir(`${dir}${sep}tabs`).catch(() => {});
+    this._recoveryPath = this.instance.isDefault ? `${dir}${sep}recovery.vforge` : `${dir}${sep}tabs${sep}recovery-${this.instance.id}.vforge`;
     this._lastSessionPath = `${dir}${sep}last-session.vforge`;
     this._autosavedAt = Date.now();
     setInterval(() => {
@@ -680,7 +684,7 @@ export class App {
   /** At startup: offer unsaved work from a crash (or from closing without saving). Returns true if restored. */
   async offerRecovery() {
     this._prevSession = this.settings.get('lastSession') || null;
-    if (!this._recoveryPath) return false;
+    if (!this._recoveryPath || !this.instance.isDefault) return false;
     const lastPath = this._lastSessionPath;
     if (!(await this.native.exists(this._recoveryPath))) { // a clean, saved exit
       if (await this.native.exists(lastPath)) this.native.remove(lastPath).catch(() => {});
@@ -1044,7 +1048,7 @@ export class App {
   updateTitle() {
     const name = this.filePath ? this.filePath.replace(/^.*[\\/]/, '') : 'Untitled';
     const together = this.collab?.active ? ` (together with ${[...this.collab.people.values()].map((x) => x.name).join(', ') || '…'})` : '';
-    this.native?.setTitle(`${this.sm.history.dirty ? '• ' : ''}${name}${together} — Vertex Forge`);
+    this.native?.setTitle(`${this.sm.history.dirty ? '• ' : ''}${name}${together} — Vertex Forge`, { dirty: !!this.sm.history.dirty, file: this.filePath || null });
   }
 }
 

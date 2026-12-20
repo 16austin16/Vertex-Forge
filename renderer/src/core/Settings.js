@@ -47,9 +47,11 @@ const DEFAULTS = {
 };
 
 export class Settings extends Events {
-  constructor(key = 'vertex-forge-settings') {
+  /** persist false: changes stay in this tab (tabs opened by MCP clients must not change the user's settings). */
+  constructor(key = 'vertex-forge-settings', { persist = true } = {}) {
     super();
     this.key = key;
+    this.persist = persist;
     let stored = {};
     try { stored = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* ignore */ }
     this.values = { ...DEFAULTS, ...stored };
@@ -58,7 +60,7 @@ export class Settings extends Events {
   set(k, v) {
     if (this.values[k] === v) return;
     this.values[k] = v;
-    try { localStorage.setItem(this.key, JSON.stringify(this.values)); } catch { /* ignore */ }
+    if (this.persist) try { localStorage.setItem(this.key, JSON.stringify(this.values)); } catch { /* ignore */ }
     this.emit('change', k, v);
     this.emit('change:' + k, v);
   }

@@ -78,6 +78,7 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 
 | Key | Action |
 |---|---|
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab (when AI agents have opened tabs; or click the tab strip) |
 | Click / Shift+click / drag | Select / toggle / box select |
 | `G` | Grab: move the selection with the mouse (`X` `Y` `Z` lock, type a distance, click to confirm) |
 | `R` `T` `V` | Rotate / scale gizmo / select only (hold `Ctrl` while dragging to snap) |
@@ -160,6 +161,8 @@ claude mcp add vertex-forge -- node "<path-to-repo>/mcp-server/index.mjs"
 ```
 
 Or use the `.mcp.json` file in the repo root (edit its path to match your checkout).
+
+**Tabs for parallel agents.** An agent can open its own tab with `instance_create` (a separate copy of the editor: own scene, undo, camera and project) and pass the returned `instance_id` to every other tool, so several agents can build at once without sharing one scene. The tabs appear in a strip at the top of the window (blue dot = busy, • = unsaved); click one to watch it, or press **Ctrl+Tab** / **Ctrl+Shift+Tab**. Tools called without `instance_id` work on your own tab, which agents cannot close. `instance_list` lists the tabs, `instance_close` closes one (asking you first if it has unsaved changes), `instance_show` brings one to the front. Agent tabs start from your settings but never save setting changes.
 
 ## Project layout
 

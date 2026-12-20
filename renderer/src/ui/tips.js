@@ -357,6 +357,11 @@ const T = {
   'interior proxies': "Edits your server's interiorproxies.meta, the list of interiors it adds.",
   'export fivem resource': 'Builds the whole resource: models, collision, MLO, map placement and manifest.',
   'ok': 'Confirm.', 'cancel': 'Close without doing anything.', 'close': 'Close this window.',
+  // ---- tab strip (renderer/tabs.js; shown while MCP clients have opened more tabs) ----
+  'tab strip/my tab': 'Your own scene. Each tab is a separate copy of the editor with its own scene, undo and camera. Ctrl+Tab switches tabs.',
+  'tab strip/tab': 'A tab an MCP client (an AI agent) opened to build in by itself, apart from your scene. Click to watch it; it keeps working in the background. Ctrl+Tab switches tabs.',
+  'tab strip/busy': 'An MCP client is running a command in this tab right now.',
+  'tab strip/close': 'Close this tab (or middle-click it). Asks first if it has unsaved changes.',
 
   'toggle edit mode': 'Switches between moving whole objects and editing the mesh. (Tab)',
   'delete faces': 'Deletes the selected faces.',
@@ -379,6 +384,8 @@ const PATTERNS = [
 const PRIMS = { cube: 'a box', plane: 'a flat square', cylinder: 'a cylinder', cone: 'a cone', sphere: 'a round ball', uvsphere: 'a round ball', 'uv sphere': 'a round ball', icosphere: 'a ball made of even triangles', 'ico sphere': 'a ball made of even triangles', torus: 'a ring', circle: 'a flat disc', grid: 'a flat grid of squares', pyramid: 'a pyramid', wedge: 'a ramp', stairs: 'a flight of steps', tube: 'a pipe', capsule: 'a capsule', prism: 'a prism' };
 const FTYPES = { drawable: 'A visible model.', collision: 'What players and vehicles bump into.', portal: 'An opening between two rooms.', entity: 'A prop placed by name.', lod: 'A simpler version for far away.', exterior: 'The outside of the building.', exterior_col: 'Collision for the outside of the building.' };
 
+/** One tip by its key (for pages that are not the editor, such as the tab strip). */
+export const tip = (k) => T[k] || '';
 export const tipKey = (s) => String(s || '').replace(/[🐢🧲↶↷✔✓＋]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
   .replace(/\s*[▾▸]$/, '').replace(/…/g, '').replace(/\s*°$/, '').trim();
 const noParens = (k) => k.replace(/\s*\([^)]*\)\s*$/, '').trim();
