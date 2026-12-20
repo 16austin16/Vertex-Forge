@@ -144,6 +144,7 @@ Turn it on with **Game Tools ▾ → Roblox** in the top-right corner (FiveM mod
   - **Make Accessory**: sets the selected mesh's type (Hat, Hair, Face, Eyebrow, Eyelash, Neck, Shoulder, Front, Back, Waist) and moves it to its attachment. The Object tab's **Roblox** section has the same **Accessory** choice, plus **Attachment** for types worn at more than one point (left or right shoulder, front or back of the waist…);
   - **Move to Attachment** centres selected accessories in their box;
   - **Check Accessories…** checks Roblox's rigid-accessory rules: at most 4,000 triangles, one material, texture up to 2048 px, opaque, Plastic, watertight (no holes), and size and position within the allowed box.
+  With the Studio live link, **Keep** turns an accessory into a Roblox **Accessory** (a MeshPart named Handle with the right attachment, such as HatAttachment, and its AccessoryType), ready for Studio's Accessory Fitting Tool. An accessory must be one mesh with one material to become an Accessory.
   Layered clothing (shirts, jackets) needs bone weights and cage meshes, which Vertex Forge does not make. Roblox's own upload checks may still find more;
 - adds a **Roblox** menu with **Add Part**, **Avatar**, **Live Link to Studio**, **Install Studio Plugin…**, **Show Collision** and **Check Triangles & Sizes**. MCP: `roblox_check`, `roblox_avatar_body`, `roblox_set_accessory`, `roblox_check_accessory`, `roblox_set_material`, `roblox_set_collision`, `roblox_show_collision`, `roblox_live_link`, `roblox_install_plugin`, and `export` with `preset: "roblox"`.
 

@@ -8,6 +8,9 @@
 --     the place and stays linked: move it in Vertex Forge and it moves here; change its shape or textures and
 --     the live preview shows the change until you click Keep again, which swaps the new version into the
 --     same MeshPart (its name, scripts, children and attributes stay).
+--   * Objects marked as accessories in Vertex Forge (Roblox → Avatar) are kept as an Accessory: a MeshPart
+--     named Handle with the right attachment (HatAttachment, FaceFrontAttachment…), ready for the
+--     Accessory Fitting Tool.
 -- Vertex Forge only answers on this computer (localhost) and only while its live link is on.
 
 local HttpService = game:GetService("HttpService")
@@ -206,6 +209,10 @@ end
 -- every BasePart of a kept object, in piece order (a single MeshPart, or a Model of MeshParts with VFPiece)
 local function keptPieces(inst)
 	if inst:IsA("BasePart") then return { inst } end
+	if inst:IsA("Accessory") then
+		local h = inst:FindFirstChild("Handle")
+		return h and { h } or {}
+	end
 	local list = {}
 	for _, c in ipairs(inst:GetChildren()) do
 		local i = c:GetAttribute("VFPiece")
@@ -257,7 +264,8 @@ local function meshSig(o)
 	for i, pc in ipairs(o.pieces) do
 		parts[i] = pc.key .. "/" .. (pc.maps and HttpService:JSONEncode(pc.maps) .. tostring(pc.alpha) or "-")
 	end
-	return table.concat(parts, ",") .. (flip and "|flip" or "") .. "|" .. tostring(o.collision)
+	local acc = o.accessory and ("|acc:" .. o.accessory.type .. ":" .. o.accessory.attachment) or ""
+	return table.concat(parts, ",") .. (flip and "|flip" or "") .. "|" .. tostring(o.collision) .. acc
 end
 
 -- position and look of the kept copy (saved straight away: these need no upload)
@@ -270,6 +278,24 @@ local function placeKept(e, o)
 			setLook(mp, pc)
 			pcall(function() mp.DoubleSided = pc.doubleSided end)
 		end
+	end
+	-- an accessory's attachment: where it is worn, relative to the Handle (the body stands upright, facing -Z)
+	local acc = o.accessory
+	if acc and e.kept:IsA("Accessory") and list[1] then
+		local handle = list[1]
+		handle.CanCollide = false
+		local att = handle:FindFirstChild(acc.attachment)
+		if not att or not att:IsA("Attachment") then
+			for _, c in ipairs(handle:GetChildren()) do
+				if c:IsA("Attachment") and c:GetAttribute("VFAttachment") then c:Destroy() end
+			end
+			att = Instance.new("Attachment")
+			att.Name = acc.attachment
+			att:SetAttribute("VFAttachment", true)
+			att.Parent = handle
+		end
+		att.CFrame = handle.CFrame:ToObjectSpace(CFrame.new(acc.at[1], acc.at[2], acc.at[3]))
+		pcall(function() e.kept.AccessoryType = Enum.AccessoryType[acc.type] end)
 	end
 end
 
@@ -461,7 +487,8 @@ end
 -- move what the user added to the old kept copy (scripts, welds, attachments…) onto the new one
 local function moveExtras(from, to)
 	for _, c in ipairs(from:GetChildren()) do
-		if not c:GetAttribute("VFPiece") and not c:IsA("SurfaceAppearance") then c.Parent = to end
+		local ours = c:GetAttribute("VFPiece") or c:IsA("SurfaceAppearance") or c:GetAttribute("VFAttachment") or (from:IsA("Accessory") and c.Name == "Handle" and c:IsA("BasePart"))
+		if not ours then c.Parent = to end
 	end
 	for _, a in ipairs({ "VFId", "VFKept", "VFPiece", "VFPart", "VFPreview" }) do from:SetAttribute(a, nil) end
 	for name, v in pairs(from:GetAttributes()) do to:SetAttribute(name, v) end
@@ -496,7 +523,11 @@ local function keepOne(e)
 	-- 2. swap the new version in
 	local old = alive(e.kept) and e.kept or nil
 	local oldList = old and keptPieces(old) or {}
-	local sameShape = old and #oldList == #new and ((#new == 1) == old:IsA("BasePart"))
+	local wantAcc = o.accessory ~= nil and #new == 1
+	if o.accessory and #new > 1 then warnOnce(o.name .. ": an accessory must be one mesh with one material, so it is kept as a Model, not an Accessory") end
+	local oldKind = old and (old:IsA("Accessory") and "acc" or old:IsA("BasePart") and "part" or "model")
+	local newKind = wantAcc and "acc" or (#new == 1 and "part" or "model")
+	local sameShape = old and #oldList == #new and oldKind == newKind
 	if sameShape then
 		for i, n in ipairs(new) do
 			local target = oldList[i]
@@ -521,7 +552,11 @@ local function keepOne(e)
 		e.kept = old
 	else
 		local holder
-		if #new > 1 then
+		if wantAcc then
+			holder = Instance.new("Accessory")
+			new[1].part.Name = "Handle"
+			new[1].part.Parent = holder
+		elseif #new > 1 then
 			holder = Instance.new("Model")
 			for i, n in ipairs(new) do
 				n.part.Name = o.name .. "_" .. i
@@ -540,6 +575,7 @@ local function keepOne(e)
 	e.kept.Name = o.name
 	e.kept:SetAttribute("VFId", o.id)
 	e.kept:SetAttribute("VFKept", e.sig)
+	if wantAcc then log(o.name .. " is an Accessory (" .. o.accessory.type .. ", " .. o.accessory.attachment .. "): select it and open Avatar → Accessory Fitting Tool to check the fit and upload it.") end
 	e.keptSig = e.sig
 	told["edited:" .. o.id] = nil
 	dropPreview(e)

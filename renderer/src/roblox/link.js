@@ -11,6 +11,7 @@ import { STUD, surfaceMaps, matKey, hashStr, splitMesh } from '../io/exporters.j
 import { buildExportMesh, DEFAULT_OPT } from '../io/optimize.js';
 import { modsOf } from '../core/modifiers.js';
 import { fidelityOf } from './collision.js';
+import { accessoryOf, ATTACHMENTS } from './avatar.js';
 
 export const SHAPES = { rb_block: 'Block', rb_wedge: 'Wedge', rb_cornerwedge: 'CornerWedge', rb_cylinder: 'Cylinder', rb_sphere: 'Ball' };
 const MAX_IMAGE = 512; // live preview maps
@@ -127,7 +128,10 @@ export class RobloxLink {
       const maps = (mm.map || mm.normalMap || mm.specMap) ? this.mapKeys(mm) : null;
       return { key: p.key, cf: [r4(w.x / STUD), r4(w.y / STUD), r4(w.z / STUD), r4(q.x), r4(q.y), r4(q.z), r4(q.w)], ...this.look(mm), maps, alpha: (mm.opacity ?? 1) < 1, doubleSided: !!mm.doubleSided };
     });
-    return { id: vf.id, name: o.name, kind: 'mesh', collision: fidelityOf(o), pieces };
+    const acc = accessoryOf(o);
+    // accessories: Keep in Studio wraps them in an Accessory (Handle + attachment at the reference body's point, studs)
+    const accessory = acc ? { type: acc.type, attachment: acc.attachment, at: ATTACHMENTS[acc.attachment] } : undefined;
+    return { id: vf.id, name: o.name, kind: 'mesh', collision: fidelityOf(o), pieces, ...(accessory && { accessory }) };
   }
 
   buildPieces(o, s) {
