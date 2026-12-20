@@ -110,6 +110,37 @@ ipcMain.handle('app:info', async () => ({
 }));
 gtaTextures.register(ipcMain, app); // GTA texture tool + external library IPC
 require('./native/onlineTextures.js').register(ipcMain, app); // Poly Haven + ambientCG texture libraries
+
+// ---------- Roblox Studio live link (read-only, only while the user has it on) ----------
+const STUDIO_PORT = BRIDGE_PORT + 1;
+let studioServer = null;
+ipcMain.handle('roblox:link', async (_e, on) => {
+  if (!on) { if (studioServer) { studioServer.close(); studioServer = null; } return { on: false, port: STUDIO_PORT }; }
+  if (studioServer) return { on: true, port: STUDIO_PORT };
+  const server = http.createServer((req, res) => {
+    const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+    // Studio sends no Origin; web pages do, so they cannot read the scene.
+    if (req.headers.origin || req.method !== 'GET') return send(403, { error: 'forbidden' });
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (!['/vf/hello', '/vf/state', '/vf/mesh', '/vf/image'].includes(u.pathname)) return send(404, { error: 'not found' });
+    const query = {};
+    for (const k of ['rev', 'key']) { const v = u.searchParams.get(k); if (v != null) query[k] = String(v).slice(0, 200); }
+    callRenderer('roblox_link', { path: u.pathname, query }, 60000)
+      .then((result) => send(200, result), (err) => send(200, { error: String(err?.message || err).split('\n')[0].replace(/^Error: (Error: )?/, '') }));
+  });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(STUDIO_PORT, '127.0.0.1', resolve); });
+  studioServer = server;
+  return { on: true, port: STUDIO_PORT };
+});
+// Put the Studio plugin into Roblox's local Plugins folder (Studio loads it at its next start).
+ipcMain.handle('roblox:installPlugin', async () => {
+  const dir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Roblox', 'Plugins');
+  const src = fs.readFileSync(path.join(__dirname, 'native', 'roblox', 'VertexForgeLink.lua'), 'utf8').replace(/\{\{PORT\}\}/g, String(STUDIO_PORT));
+  await fs.promises.mkdir(dir, { recursive: true });
+  const file = path.join(dir, 'VertexForgeLink.lua');
+  await fs.promises.writeFile(file, src, 'utf8');
+  return { file, port: STUDIO_PORT };
+});
 updater.register(ipcMain, app, () => win);
 ipcMain.handle('win:title', async (_e, t) => { if (win) win.setTitle(t); });
 

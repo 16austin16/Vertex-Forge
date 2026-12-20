@@ -22,6 +22,7 @@ const DEFAULTS = {
   backfaceHighlight: false,
   fivemMode: false,         // optional FiveM / GTA V toolset
   robloxMode: false,        // optional Roblox toolset (stud grid, Roblox export); never on with fivemMode
+  robloxShowCollision: false, // Roblox → Show Collision
   fivemPrefix: 'mlo',
   exportUpAxis: 'Z',        // 'Y' | 'Z'
   exportWeldDistance: 0.0001,

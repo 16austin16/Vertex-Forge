@@ -364,8 +364,8 @@ export function base64ToArrayBuffer(b64) {
 // ---------- Roblox SurfaceAppearance maps ----------
 const SOLID = 16; // size of a one-colour map
 
-function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const matKey = (mm) => [mm.name, mm.color, mm.roughness, mm.metalness, mm.opacity, mm.map && hashStr(mm.map), mm.normalMap && hashStr(mm.normalMap), mm.specMap && hashStr(mm.specMap)].join('|');
+export function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+export const matKey = (mm) => [mm.name, mm.color, mm.roughness, mm.metalness, mm.opacity, mm.map && hashStr(mm.map), mm.normalMap && hashStr(mm.normalMap), mm.specMap && hashStr(mm.specMap)].join('|');
 const loadImage = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read a texture')); i.src = url; });
 
 /** PNG base64 turned upside down. */

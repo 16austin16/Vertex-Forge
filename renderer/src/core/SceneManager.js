@@ -12,6 +12,11 @@ import { cloneShared, internMat, packMesh, unpackMesh, snapshotBuffers } from '.
 let _nextId = 1;
 const newId = () => 'obj_' + (_nextId++).toString(36) + '_' + Math.random().toString(36).slice(2, 6);
 
+/** Extension points for the viewport look of a slot (e.g. Roblox materials):
+ *  material(threeMat, slot) adjusts the viewport material; uv(slot) returns UV options to use instead of slot.uv (or null). */
+export const VIEW_HOOKS = { material: [], uv: [] };
+const viewUV = (m) => { for (const h of VIEW_HOOKS.uv) { const r = h(m); if (r) return r; } return m.uv; };
+
 export const DEFAULT_MAT = () => ({
   name: 'Material', key: null, color: '#bfbfbf', roughness: 0.6, metalness: 0.0, opacity: 1, doubleSided: false,
   map: null, normalMap: null, specMap: null,
@@ -146,7 +151,7 @@ export class SceneManager extends Events {
   geometryOptions(obj) {
     const vf = obj.userData.vf;
     obj.updateMatrixWorld(true);
-    return { uvOpts: vf.mats.map((m) => m.uv), matrix: obj.matrixWorld, colorChannel: this.vertexColorView ?? null, blendChannel: vf.mats.some((m) => m.layers) ? 2 : null };
+    return { uvOpts: vf.mats.map(viewUV), matrix: obj.matrixWorld, colorChannel: this.vertexColorView ?? null, blendChannel: vf.mats.some((m) => m.layers) ? 2 : null };
   }
 
   updateGeometry(obj) {
@@ -158,7 +163,7 @@ export class SceneManager extends Events {
   }
 
   /** True if any slot projects UVs in world space (geometry must follow transforms). */
-  usesWorldUV(obj) { return obj.userData.vf.mats.some((m) => m.uv?.mode === 'world'); }
+  usesWorldUV(obj) { return obj.userData.vf.mats.some((m) => viewUV(m)?.mode === 'world'); }
 
   /** Call after transforms are committed: rebuilds world-UV objects so textures stay world-aligned. */
   transformsCommitted(objs) {
@@ -176,7 +181,7 @@ export class SceneManager extends Events {
       if (patch.uv) m.uv = { ...DEFAULT_MAT().uv, ...m.uv, ...patch.uv };
     }
     this._rebuildMaterials(obj);
-    if (patch.uv) this.updateGeometry(obj);
+    if (patch.uv || 'robloxMaterial' in patch || 'map' in patch) this.updateGeometry(obj);
     this.emit('material', obj);
   }
 
@@ -267,6 +272,7 @@ export class SceneManager extends Events {
       };
       mat.customProgramCacheKey = () => 'vf-terrain4';
     }
+    for (const h of VIEW_HOOKS.material) h(mat, m);
     mat.userData.vfShader = shader;
     return mat;
   }

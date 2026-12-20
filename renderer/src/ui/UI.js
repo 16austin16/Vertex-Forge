@@ -11,6 +11,8 @@ import { ActionBar } from './ActionBar.js';
 import { showCollabDialog, collabChip } from '../collab/CollabUI.js';
 import { LibraryPanel } from './LibraryPanel.js';
 import { SHADERS, UV_MODES } from '../core/materialTypes.js';
+import { ROBLOX_MATERIALS } from '../roblox/materials.js';
+import { FIDELITIES, fidelityOf } from '../roblox/collision.js';
 
 const ICONS = {
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l13 8-6 1.5L9 19z"/></svg>',
@@ -836,6 +838,13 @@ export class UI {
     noexp.addEventListener('change', () => { o.userData.vf.props.noExport = noexp.checked; a.commit('Export flag'); });
     v.append(row('Visible', vis), row('Locked', lock), row('Skip export', noexp));
     body.append(v);
+    if (a.settings.get('robloxMode') && !o.userData.vf.props.lightMarker) {
+      const rs = section('Roblox');
+      const fid = el('select', { class: 'vf-select' }, ...FIDELITIES.map(([val, label, tip]) => el('option', { value: val, title: tip, selected: val === fidelityOf(o) }, label)));
+      fid.addEventListener('change', () => { o.userData.vf.props.robloxCollision = fid.value; a.commit('Collision fidelity'); a.robloxCollision?.schedule(); });
+      rs.append(tipRow('Collision', 'CollisionFidelity in Studio (live link). Default: coarse convex pieces · Hull: one convex shape (fills openings) · Box: bounding box · Precise: close fit, most expensive. Roblox → Show Collision previews it.', fid));
+      body.append(rs);
+    }
   }
 
   _updateTransformFields() {
@@ -958,6 +967,11 @@ export class UI {
       tipRow('Name', 'Slot name. Used for exported shader/texture names.', nm),
       tipRow('Base color', 'Tint multiplied with the texture (white = untinted).', col),
       tipRow('Shader', 'GTA shader used on export. The viewport approximates it: glass is see-through, decals are alpha overlays, emissivenight glows.', shader));
+    if (a.settings.get('robloxMode') || mat.robloxMaterial) {
+      const rm = el('select', { class: 'vf-select' }, el('option', { value: '' }, '(none)'), ...Object.entries(ROBLOX_MATERIALS).map(([v, d]) => el('option', { value: v, selected: v === mat.robloxMaterial }, d[0])));
+      rm.addEventListener('change', () => set({ robloxMaterial: rm.value || null }, 'Roblox material'));
+      s.append(tipRow('Roblox material', 'Roblox Material (Plastic, Wood, Brick, Neon…). The viewport previews it on slots without a texture, tinted by Base color; the Studio live link sends it as the part\'s Material.', rm));
+    }
     if (mat.shader === 'emissivenight') s.append(tipRow('Emissive ×', 'emissiveMultiplier: how bright the surface glows at night.', numInput(mat.emissive || 1, (v) => set({ emissive: Math.max(0, v) }), 0.5)));
     s.append(
       tipRow('Roughness', '0 = mirror-like, 1 = matte (viewport only).', numInput(mat.roughness, (v) => set({ roughness: clamp01(v) }), 0.05)),
@@ -1088,7 +1102,7 @@ export class UI {
     let left = `${a.mode === 'edit' ? 'EDIT' : 'OBJECT'} · ${a.sm.selection.length} selected`;
     if (a.mode === 'edit' && a.edit.obj) left += ` · ${a.edit.selectedVertSet().size} verts / ${a.edit.selectedFaceSet().size} faces`;
     document.getElementById('status-left').textContent = left;
-    document.getElementById('status-right').textContent = `Objects ${st.objects} · Verts ${st.verts.toLocaleString()} · Faces ${st.faces.toLocaleString()} · Tris ${st.tris.toLocaleString()}${a.settings.get('fivemMode') ? ' · FiveM' : ''}${a.settings.get('robloxMode') ? ' · Roblox' : ''}`;
+    document.getElementById('status-right').textContent = `Objects ${st.objects} · Verts ${st.verts.toLocaleString()} · Faces ${st.faces.toLocaleString()} · Tris ${st.tris.toLocaleString()}${a.settings.get('fivemMode') ? ' · FiveM' : ''}${a.settings.get('robloxMode') ? ' · Roblox' : ''}${a.robloxLink?.active ? (a.robloxLink.connected ? ' · Studio linked' : ' · Studio link waiting') : ''}`;
   }
 
   setStatus(msg) { document.getElementById('status-msg').textContent = msg || ''; }
@@ -1338,6 +1352,9 @@ export class UI {
     K('Ctrl+I | Ctrl+E', 'Import / export (auto-triangulated + optimised); Preset → Roblox Studio for Roblox');
     K('Game Tools ▾', 'Top right: turn on FiveM / GTA V or Roblox tools (one at a time)');
     K('Add → Roblox Part', 'Roblox mode: Block, Wedge, Corner Wedge, Cylinder, Sphere, 1 × 1 × 1 stud');
+    K('Roblox → Live Link to Studio', 'Show the scene live in Roblox Studio (install the plugin first: Roblox → Install Studio Plugin…)');
+    K('Roblox → Show Collision', 'Preview Roblox collision (set Default / Hull / Box / Precise per object in the Object tab)');
+    K('Material tab → Roblox material', 'Plastic, Wood, Brick, Neon… previewed in the viewport and sent by the live link');
     K('View → Grid in Studs', 'Floor grid and grid snapping in Roblox studs (1 stud = 0.28 m)');
     K('Ctrl+Z | Ctrl+Y', 'Undo / redo');
     this.dialog({ title: 'Controls & Shortcuts', body: g });

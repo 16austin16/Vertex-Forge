@@ -6,6 +6,15 @@ import { STUD } from '../io/exporters.js';
 import { EditMesh } from '../core/EditMesh.js';
 import { PRIMITIVES, box, cylinder, uvSphere } from '../core/primitives.js';
 import { el } from '../ui/dom.js';
+import { VIEW_HOOKS } from '../core/SceneManager.js';
+import { ROBLOX_MATERIALS, TILE, applyRobloxMaterial } from './materials.js';
+import { CollisionPreview, FIDELITIES } from './collision.js';
+import { RobloxLink } from './link.js';
+
+// Roblox materials in the viewport (any mode: a slot keeps its Roblox material when Roblox mode is off)
+const robloxLook = (m) => m.robloxMaterial && !m.map && ROBLOX_MATERIALS[m.robloxMaterial];
+VIEW_HOOKS.material.push((mat, m) => { if (robloxLook(m)) applyRobloxMaterial(mat, m); });
+VIEW_HOOKS.uv.push((m) => (robloxLook(m) ? { mode: 'world', scale: TILE } : null));
 
 const TRI_LIMIT = 20000; // Studio simplifies a mesh over this many triangles on import
 
@@ -37,6 +46,7 @@ export const ROBLOX_PARTS = {
   rb_cylinder: part('Cylinder', 'Cylinder', '1 × 1 × 1 stud cylinder, lying along X like Roblox\'s', (s) => { const m = sideways(cylinder(s / 2, s, 24)); return m; }),
   rb_sphere: part('Sphere', 'Ball', '1 stud ball', (s) => uvSphere(s / 2, 24, 12)),
 };
+for (const [k, p] of Object.entries(ROBLOX_PARTS)) p.props = { robloxPart: k }; // the live link sends these as real Parts
 Object.assign(PRIMITIVES, ROBLOX_PARTS); // create_primitive rb_block … and the Add menus (in Roblox mode)
 const saved = { gridUnit: null, exportPreset: null };
 
@@ -69,6 +79,52 @@ export default {
   settingKey: 'robloxMode',
 
   init(app) {
+    app.robloxLink = new RobloxLink(app, ROBLOX_PARTS);
+    app.robloxCollision = new CollisionPreview(app);
+    if (app.settings.get('robloxShowCollision')) setTimeout(() => app.robloxCollision.refresh(), 0);
+    const need = (name) => { const o = app.sm.resolve(name); if (!o) throw new Error('Object not found: ' + name); return o; };
+    app.commands.register({
+      name: 'roblox_set_material',
+      description: `Give material slots a Roblox material (Enum.Material): ${Object.keys(ROBLOX_MATERIALS).join(', ')}. The viewport previews it (on slots without a texture) and the Studio live link sends it as the part's Material. material null removes it.`,
+      params: { objects: 'string[]', material: 'string|null', slot: 'number|"all"? (default all)' },
+      run: (a, p) => {
+        if (p.material != null && !ROBLOX_MATERIALS[p.material]) throw new Error('Unknown Roblox material. Options: ' + Object.keys(ROBLOX_MATERIALS).join(', '));
+        const objs = (p.objects || []).map(need);
+        for (const o of objs) a.sm.setMaterial(o, { robloxMaterial: p.material || null }, p.slot ?? 'all');
+        a.commit('Roblox material');
+        return objs.map((o) => ({ name: o.name, materials: o.userData.vf.mats.map((m) => m.robloxMaterial || null) }));
+      },
+    });
+    app.commands.register({
+      name: 'roblox_set_collision',
+      description: 'Set the Roblox CollisionFidelity the Studio live link uses for objects: Default | Hull | Box | PreciseConvexDecomposition. Roblox parts always use their own shape.',
+      params: { objects: 'string[]', fidelity: 'string' },
+      run: (a, p) => {
+        if (!FIDELITIES.some(([v]) => v === p.fidelity)) throw new Error('fidelity: ' + FIDELITIES.map(([v]) => v).join(' | '));
+        const objs = (p.objects || []).map(need);
+        for (const o of objs) o.userData.vf.props.robloxCollision = p.fidelity;
+        a.commit('Collision fidelity');
+        a.robloxCollision.schedule();
+        return objs.map((o) => ({ name: o.name, fidelity: p.fidelity }));
+      },
+    });
+    app.commands.register({
+      name: 'roblox_show_collision',
+      description: 'Show or hide the Roblox collision preview (approximate shapes Studio builds for each object\'s CollisionFidelity). Returns the number of convex pieces per object.',
+      params: { on: 'bool' },
+      run: (a, p) => { a.robloxCollision.show(p.on !== false); return { on: a.robloxCollision.on, objects: a.robloxCollision.on ? a.robloxCollision.report() : [] }; },
+    });
+    app.commands.register({
+      name: 'roblox_live_link',
+      description: 'Turn the Roblox Studio live link on or off. While on, the Vertex Forge Link plugin in Studio (install with roblox_install_plugin) shows this scene live in Workspace.VertexForge. Returns { on, port, connected }.',
+      params: { on: 'bool' },
+      run: async (a, p) => ({ ...(await a.robloxLink.setActive(p.on !== false)), connected: a.robloxLink.connected }),
+    });
+    app.commands.register({
+      name: 'roblox_install_plugin',
+      description: 'Install (or update) the Vertex Forge Link plugin into Roblox Studio\'s local Plugins folder. Studio loads it at its next start.',
+      run: async (a) => installPlugin(a),
+    });
     app.commands.register({
       name: 'roblox_check',
       description: `Roblox: every object that would be exported, with its triangle count (Studio simplifies meshes over ${TRI_LIMIT.toLocaleString()}; the Roblox export preset splits them) and size in studs (parts can't be bigger than 2048 studs).`,
@@ -86,6 +142,7 @@ export default {
   },
 
   onDisable(app) {
+    if (app.robloxLink?.active) app.robloxLink.setActive(false).catch(() => {});
     if (app.settings.get('gridUnit') === 'stud') app.settings.set('gridUnit', saved.gridUnit && saved.gridUnit !== 'stud' ? saved.gridUnit : 'm');
     if (app.settings.get('exportPreset') === 'roblox') app.settings.set('exportPreset', saved.exportPreset && saved.exportPreset !== 'roblox' ? saved.exportPreset : '');
     saved.gridUnit = saved.exportPreset = null;
@@ -98,12 +155,28 @@ export default {
       { label: 'Add Part', submenu: Object.entries(ROBLOX_PARTS).map(([k, p]) => ({ label: p.label, tip: p.tip, action: () => app.addPrimitive(k) })) },
       { separator: true },
       { label: 'Export to Roblox Studio…', tip: 'Export with the Roblox Studio preset: studs, one MeshPart per object, big meshes split.', action: () => { app.settings.set('exportPreset', 'roblox'); app.ui.showExportDialog(); } },
+      { label: (app.robloxLink?.active ? '✓ ' : '') + 'Live Link to Studio', tip: 'Show this scene live in Roblox Studio through the Vertex Forge Link plugin. Turn it on here, then click Live Link on the Vertex Forge toolbar in Studio.', action: () => toggleLink(app) },
+      { label: 'Install Studio Plugin…', tip: 'Put the Vertex Forge Link plugin into Roblox Studio\'s Plugins folder (restart Studio after).', action: async () => { try { const r = await installPlugin(app); app.ui.dialog({ title: 'Studio plugin installed', body: el('div', { style: 'max-width:460px' }, el('div', {}, 'Installed to:'), el('div', { class: 'vf-hint' }, r.file), el('ol', { class: 'vf-list' }, el('li', {}, 'Restart Roblox Studio (or open it) and open your place.'), el('li', {}, 'Here: Roblox → Live Link to Studio.'), el('li', {}, 'In Studio: Plugins tab → Vertex Forge → Live Link. Studio may ask to let the plugin connect to 127.0.0.1: allow it.'), el('li', {}, 'Your scene shows up in Workspace → VertexForge and follows your changes. Roblox parts come in as real Parts; other meshes as a live preview (use Export for the final model).'))) }); } catch (e) { app.toast('Could not install the plugin: ' + e.message, 'error'); } } },
+      { separator: true },
+      { label: (app.robloxCollision?.on ? '✓ ' : '') + 'Show Collision', tip: 'Draw roughly what Studio builds for each object\'s collision (set per object in the Object tab: Default, Hull, Box, Precise).', action: () => { app.robloxCollision.show(!app.robloxCollision.on); app.events.emit('extensions'); } },
       { label: 'Check Triangles & Sizes', tip: `Lists objects over ${TRI_LIMIT.toLocaleString()} triangles or 2048 studs.`, action: () => showCheck(app) },
       { separator: true },
       { label: (studs ? '✓ ' : '') + 'Grid in Studs', tip: 'Floor grid and grid snapping in studs (1 stud = 0.28 m).', action: () => { app.settings.set('gridUnit', studs ? 'm' : 'stud'); app.events.emit('extensions'); } },
     ];
   },
 };
+
+async function installPlugin(app) {
+  if (!app.native?.robloxInstallPlugin) throw new Error('Installing the plugin needs the desktop app.');
+  return app.native.robloxInstallPlugin();
+}
+
+async function toggleLink(app) {
+  try {
+    const r = await app.robloxLink.setActive(!app.robloxLink.active);
+    app.toast(r.on ? `Studio live link on (port ${r.port}). In Studio click Vertex Forge → Live Link.` : 'Studio live link off', 'ok', 6000);
+  } catch (e) { app.toast('Live link: ' + e.message, 'error'); }
+}
 
 function showCheck(app) {
   const r = robloxCheck(app);

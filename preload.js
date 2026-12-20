@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('vfNative', {
     result: () => ipcRenderer.invoke('update:result'),
     onProgress: (handler) => ipcRenderer.on('update:progress', (_e, p) => handler(p)),
   },
+  robloxLink: (on) => ipcRenderer.invoke('roblox:link', on),
+  robloxInstallPlugin: () => ipcRenderer.invoke('roblox:installPlugin'),
   online: {
     list: (source, refresh) => ipcRenderer.invoke('online:list', source, refresh),
     thumb: (source, id, url) => ipcRenderer.invoke('online:thumb', source, id, url),

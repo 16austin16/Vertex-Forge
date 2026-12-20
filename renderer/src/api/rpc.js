@@ -9,6 +9,7 @@ export function startRpc(app) {
       else if (method === 'list_commands') result = app.commands.list();
       else if (method === 'run') result = await app.commands.run(params.command, params.params || {});
       else if (method === 'execute_js') result = await executeJs(app, params.code);
+      else if (method === 'roblox_link') { if (!app.robloxLink?.active) throw new Error('The Studio link is off'); result = await app.robloxLink.handle(params); }
       else result = await app.commands.run(method, params); // direct command name
       app.native.rpcResult({ id, result: toJSONSafe(result) });
     } catch (err) {

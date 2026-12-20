@@ -1086,6 +1086,47 @@
   "extension": null
  },
  {
+  "name": "roblox_install_plugin",
+  "description": "Install (or update) the Vertex Forge Link plugin into Roblox Studio's local Plugins folder. Studio loads it at its next start.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "roblox_live_link",
+  "description": "Turn the Roblox Studio live link on or off. While on, the Vertex Forge Link plugin in Studio (install with roblox_install_plugin) shows this scene live in Workspace.VertexForge. Returns { on, port, connected }.",
+  "params": {
+   "on": "bool"
+  },
+  "extension": null
+ },
+ {
+  "name": "roblox_set_collision",
+  "description": "Set the Roblox CollisionFidelity the Studio live link uses for objects: Default | Hull | Box | PreciseConvexDecomposition. Roblox parts always use their own shape.",
+  "params": {
+   "objects": "string[]",
+   "fidelity": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "roblox_set_material",
+  "description": "Give material slots a Roblox material (Enum.Material): Plastic, SmoothPlastic, Neon, Glass, ForceField, Wood, WoodPlanks, Brick, Cobblestone, Concrete, Pavement, Granite, Marble, Slate, Rock, Sandstone, Basalt, Pebble, Metal, DiamondPlate, CorrodedMetal, Foil, Fabric, Leather, Grass, LeafyGrass, Ground, Mud, Sand, Snow, Ice, Asphalt, CeramicTiles, ClayRoofTiles, RoofShingles, Plaster, Cardboard, Carpet, Rubber. The viewport previews it (on slots without a texture) and the Studio live link sends it as the part's Material. material null removes it.",
+  "params": {
+   "objects": "string[]",
+   "material": "string|null",
+   "slot": "number|\"all\"? (default all)"
+  },
+  "extension": null
+ },
+ {
+  "name": "roblox_show_collision",
+  "description": "Show or hide the Roblox collision preview (approximate shapes Studio builds for each object's CollisionFidelity). Returns the number of convex pieces per object.",
+  "params": {
+   "on": "bool"
+  },
+  "extension": null
+ },
+ {
   "name": "save_project",
   "description": "Save .vforge project (path optional if already saved).",
   "params": {
