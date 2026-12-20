@@ -247,18 +247,40 @@ const fmt = (x) => (Math.abs(x) < 1e-9 ? '0' : Number(x.toFixed(6)).toString());
 async function writeGLTF(meshes, binary, opts = {}) {
   const scene = new THREE.Scene();
   const texLoader = new THREE.TextureLoader();
+  // Roblox: the same maps as the SurfaceAppearance PNGs, inside the glb, so Studio's importer can fill
+  // ColorMap, NormalMap, RoughnessMap and MetalnessMap itself (glTF packs roughness in G, metalness in B)
+  const pbr = new Map();
+  const pbrMaps = (mm) => {
+    const k = matKey(mm);
+    if (!pbr.has(k)) pbr.set(k, (async () => {
+      const m = await surfaceMaps(mm, { flipGreen: !!opts.flipNormalGreen });
+      const mv = Math.round(THREE.MathUtils.clamp(mm.metalness ?? 0, 0, 1) * 255);
+      const rimg = await loadImage('data:image/png;base64,' + m.roughness);
+      const orm = pixels(rimg.naturalWidth, rimg.naturalHeight, rimg, (p, i) => { p[i] = 255; p[i + 2] = mv; p[i + 3] = 255; });
+      return { normal: m.normal && 'data:image/png;base64,' + m.normal, orm: 'data:image/png;base64,' + orm };
+    })());
+    return pbr.get(k);
+  };
+  const loadTex = async (url, srgb) => {
+    const tex = await texLoader.loadAsync(url);
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.flipY = false;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  };
   const makeMat = async (mm) => {
     const mat = new THREE.MeshStandardMaterial({
       name: mm.name, color: new THREE.Color(mm.color), roughness: mm.roughness, metalness: mm.metalness,
       transparent: (mm.opacity ?? 1) < 1, opacity: mm.opacity ?? 1, side: mm.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     });
     for (const [key, slot, srgb] of [['map', 'map', true], ['normalMap', 'normalMap', false]]) {
-      if (!mm[key]) continue;
-      const tex = await texLoader.loadAsync(mm[key]);
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.flipY = false;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      mat[slot] = tex;
+      if (mm[key]) mat[slot] = await loadTex(mm[key], srgb);
+    }
+    if (opts.surfaceMaps) {
+      const m = await pbrMaps(mm);
+      if (m.normal) mat.normalMap = await loadTex(m.normal, false); // flipped like the PNGs when asked
+      mat.roughnessMap = mat.metalnessMap = await loadTex(m.orm, false);
+      mat.roughness = mat.metalness = 1; // glTF multiplies the factor by the map
     }
     return mat;
   };
@@ -409,9 +431,9 @@ async function writeSurfaceMaps(meshes, filePath, o, native, format) {
     }
   }
   const lines = ['Roblox SurfaceAppearance maps, written by Vertex Forge', '',
-    'In Studio: import ' + basename(filePath) + ' (3D Importer, Scale Unit = Stud). For each MeshPart below, insert a',
-    'SurfaceAppearance into it and set ColorMap, NormalMap, RoughnessMap and MetalnessMap to these images',
-    '(upload them first, or drag them onto the properties). Set AlphaMode to Transparency for see-through materials.',
+    'In Studio: import ' + basename(filePath) + ' (3D Importer, Scale Unit = Stud). A .glb carries these maps, so Studio',
+    'usually creates the SurfaceAppearance itself. If one is missing, insert a SurfaceAppearance into the MeshPart and set',
+    'ColorMap, NormalMap, RoughnessMap and MetalnessMap to these images. Set AlphaMode to Transparency for see-through materials.',
     'Normal maps are OpenGL style (Roblox\'s). If bumps look like dents, export again with "Flip normal map green".',
     format === 'obj' ? 'Note: .obj files carry no tangents, so normal maps may not show. Use .glb for normal maps.' : '', ''];
   for (const e of byKey.values()) {
