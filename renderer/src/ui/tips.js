@@ -176,6 +176,8 @@ const T = {
   'enable roblox mode': 'Turns the Roblox tools on or off: stud grid, Roblox Studio export preset, triangle check. FiveM mode turns off.',
   'game tools': 'Choose a game toolset: FiveM / GTA V, Roblox, or off. Only one is on at a time.',
   'roblox': 'Roblox tools: export to Roblox Studio, triangle and size check, stud grid.',
+  'max texture size': 'Textures bigger than this are shrunk on export. 512 is plenty for most game props and keeps files small.',
+  'jpeg textures': 'Store textures without transparency as JPEG (much smaller); see-through ones stay PNG.',
   'avatar': 'Tools for Roblox avatar accessories: reference body, accessory types, size limits and a check.',
   'show reference body': 'A stand-in Roblox body with attachment points, and each accessory\'s allowed box (green fits, red sticks out).',
   'make accessory': 'Set the selected mesh\'s accessory type and move it to its attachment on the reference body.',

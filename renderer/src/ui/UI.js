@@ -1175,9 +1175,11 @@ export class UI {
     const smaps = el('input', { type: 'checkbox', class: 'vf-check', checked: true });
     const ownDir = el('input', { type: 'checkbox', class: 'vf-check', checked: true, title: 'Put the model and its textures in a new folder named after it, inside the folder you pick' });
     const flipG = el('input', { type: 'checkbox', class: 'vf-check', checked: !!a.settings.get('exportFlipNormalGreen') });
+    const maxTex = el('select', { class: 'vf-select', title: 'Textures bigger than this are shrunk. 512 is plenty for most game props and keeps files small.' }, ...[256, 512, 1024, 2048].map((n) => el('option', { value: n, selected: n === (a.settings.get('exportMaxTexture') || 1024) }, n + ' px')));
+    const jpeg = el('input', { type: 'checkbox', class: 'vf-check', checked: a.settings.get('exportJpeg') !== false, title: 'Store textures without transparency as JPEG (much smaller); see-through ones stay PNG.' });
     const presetHint = el('div', { class: 'vf-hint' });
     const space = section('Space', row('Up axis', up), row('Apply transforms', apply), row('Scale', scale), el('div', { class: 'vf-hint' }, 'glTF is always Y-up by specification (importers convert). Apply transforms bakes world space into the vertices.'));
-    const presetBox = section('Preset settings', row('Split big meshes', split), row('Own folder', ownDir), row('SurfaceAppearance maps', smaps), row('Flip normal map green', flipG), presetHint);
+    const presetBox = section('Preset settings', row('Split big meshes', split), row('Own folder', ownDir), row('SurfaceAppearance maps', smaps), row('Flip normal map green', flipG), row('Max texture size', maxTex), row('JPEG textures', jpeg), presetHint);
     const showPreset = () => {
       const p = EXPORT_PRESETS[preset.value];
       space.style.display = p ? 'none' : '';
@@ -1202,7 +1204,7 @@ export class UI {
     if (!ok) return;
     const format = fmt.value;
     a.settings.set('exportPreset', preset.value);
-    if (preset.value) a.settings.set('exportFlipNormalGreen', flipG.checked);
+    if (preset.value) { a.settings.set('exportFlipNormalGreen', flipG.checked); a.settings.set('exportMaxTexture', +maxTex.value); a.settings.set('exportJpeg', jpeg.checked); }
     a.settings.set('exportFormat', format);
     if (!preset.value) a.settings.set('exportUpAxis', up.value);
     const wd = parseFloat(weld.value);
@@ -1213,7 +1215,7 @@ export class UI {
     if (!p) return;
     try {
       const opts = preset.value
-        ? { ...presetOptions(preset.value, format).opts, ...(split.checked ? {} : { splitTris: 0 }), ...(smaps.checked ? {} : { surfaceMaps: false }), ...(ownDir.checked ? {} : { ownFolder: false }), flipNormalGreen: flipG.checked, selectedOnly: scope.value === 'sel', weldDistance: wd }
+        ? { ...presetOptions(preset.value, format).opts, ...(split.checked ? {} : { splitTris: 0 }), ...(smaps.checked ? {} : { surfaceMaps: false }), ...(ownDir.checked ? {} : { ownFolder: false }), flipNormalGreen: flipG.checked, maxTextureSize: +maxTex.value, jpeg: jpeg.checked, selectedOnly: scope.value === 'sel', weldDistance: wd }
         : { selectedOnly: scope.value === 'sel', upAxis: up.value, applyTransforms: apply.checked, weldDistance: wd, scale: parseFloat(scale.value) || 1 };
       const res = await a.exportTo(p, format, opts);
       this.showExportReport(res);

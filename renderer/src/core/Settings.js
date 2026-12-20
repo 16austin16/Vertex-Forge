@@ -30,6 +30,8 @@ const DEFAULTS = {
   exportWeldDistance: 0.0001,
   exportFormat: 'obj',
   exportFlipNormalGreen: false, // Roblox maps: invert the normal map's green (for DirectX-style maps)
+  exportMaxTexture: 1024,   // export presets: largest texture side (px)
+  exportJpeg: true,         // export presets: opaque textures as JPEG
   exportPreset: '',
   onlineSource: 'polyhaven',  // library Online Textures tab: polyhaven | ambientcg
   onlineRes: '1k',            // download size: 1k | 2k | 4k

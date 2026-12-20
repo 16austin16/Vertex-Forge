@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Roblox export: **Max texture size** (256, 512, 1024, 2048 px) and **JPEG textures** (opaque textures as JPEG, see-through ones stay PNG; on by default), and a warning when the .glb is over Roblox's 20 MB upload limit. The 264 MB engine now exports at 9.8 MB (1024 px) or 4.5 MB (512 px). MCP: `export` `max_texture_size`, `jpeg_textures`.
 - Roblox avatar accessories (**Roblox → Avatar**): a reference body with attachment points, the allowed bounding box per accessory type and body scale (green fits, red sticks out), **Make Accessory** / an **Accessory** and **Attachment** choice in the Object tab, **Move to Attachment**, and **Check Accessories…** against Roblox's rigid-accessory rules (4,000 triangles, one material, texture up to 2048 px, opaque, Plastic, watertight, size and position). MCP: `roblox_avatar_body`, `roblox_set_accessory`, `roblox_check_accessory`.
 - Studio plugin: **Keep** turns accessories into Roblox Accessories (Handle MeshPart, the right attachment and AccessoryType), ready for the Accessory Fitting Tool. Moving the accessory in Vertex Forge updates its attachment too.
 - Roblox live link: **Roblox → Live Link to Studio** with the Vertex Forge Link plugin (**Roblox → Install Studio Plugin…**) shows the scene live in Studio (Workspace → VertexForge), updating about twice a second. Roblox parts come in as real, saved Parts with size, colour and Roblox material; other meshes as live-preview MeshParts with SurfaceAppearance maps and the object's collision setting. Read-only, this computer only, and only while on. MCP: `roblox_live_link`, `roblox_install_plugin`.
@@ -21,6 +22,8 @@
 - View → Grid in Studs (also Settings → Grid squares): the floor grid is drawn in Roblox studs and grid snapping moves in studs.
 
 ### Fixed
+- Roblox export: tinted textured materials (a red valve cover on a shared plastic texture) came into Studio untinted, because Roblox ignores glTF's colour factor when there is a texture. The tint is now baked into the colour texture (in linear space, as the viewport shows it).
+- glb/gltf export embedded a full copy of every texture for every material slot using it (a 19-object engine was 264 MB). Each distinct image is now stored once.
 - Roblox collision preview: right after it was turned on, renders and screenshots could show shapes at the wrong place and size until the next frame.
 - Studio live link: the plugin could not connect ("Request to private/reserved IP addresses is not allowed"). It now asks for `localhost`, and Vertex Forge answers on both local addresses (IPv4 and IPv6), still only on this computer.
 - `.glb` / `.gltf` export: textures were upside down (mirrored top to bottom) compared with Vertex Forge. Normal-map bumps were already the right way. The Roblox SurfaceAppearance PNGs of a `.glb` export are now turned the same way as the images inside it, so maps you set by hand match the ones Studio fills in.

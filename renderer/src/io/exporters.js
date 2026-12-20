@@ -24,8 +24,8 @@ export const EXPORT_PRESETS = {
     label: 'Roblox Studio',
     format: 'glb',
     formats: ['glb', 'obj'],
-    opts: { upAxis: 'Y', applyTransforms: false, scale: 1 / STUD, splitTris: 20000, maxTextureSize: 1024, maxPartSize: 2048, unit: 'studs', surfaceMaps: true, tangents: true, ownFolder: true },
-    hint: 'Sizes are written in studs (1 stud = 0.28 m). In Studio\'s 3D Importer set File Dimensions → Scale Unit to Stud. Each object becomes its own MeshPart (with .glb its pivot is the object\'s origin); meshes over 20,000 triangles are split into parts so Studio does not simplify them, and textures are limited to 1024 px. SurfaceAppearance maps (color, normal, roughness, metalness PNGs per material) go in a "<name> textures" folder next to the file, with a README saying which part uses which.',
+    opts: { upAxis: 'Y', applyTransforms: false, scale: 1 / STUD, splitTris: 20000, maxTextureSize: 1024, maxPartSize: 2048, unit: 'studs', surfaceMaps: true, tangents: true, ownFolder: true, bakeTint: true, jpeg: true, maxFileMB: 20 },
+    hint: 'Sizes are written in studs (1 stud = 0.28 m). In Studio\'s 3D Importer set File Dimensions → Scale Unit to Stud. Each object becomes its own MeshPart (with .glb its pivot is the object\'s origin); meshes over 20,000 triangles are split into parts so Studio does not simplify them, and textures are limited to 1024 px (pick less below to make the file smaller). Tints are baked into the colour textures (Roblox ignores them otherwise), each texture is stored once, and opaque ones as JPEG, to stay under Roblox\'s 20 MB upload limit. SurfaceAppearance maps (color, normal, roughness, metalness PNGs per material) go in a "<name> textures" folder next to the file, with a README saying which part uses which.',
   },
 };
 
@@ -105,6 +105,8 @@ export async function exportObjects(objects, filePath, format, opts, native) {
     }
   } else if (format === 'glb' || format === 'gltf') {
     const data = await writeGLTF(meshes, format === 'glb', o);
+    const mb = (format === 'glb' ? data.byteLength : JSON.stringify(data).length) / 1048576;
+    if (o.maxFileMB && mb > o.maxFileMB) warnings.push(`${basename(filePath)} is ${mb.toFixed(1)} MB, over Roblox's ${o.maxFileMB} MB upload limit. Export again with a smaller Max texture size (512 is plenty for most props), or split the model into several exports.`);
     if (format === 'glb') await native.writeFile(filePath, arrayBufferToBase64(data), 'base64');
     else await native.writeFile(filePath, JSON.stringify(data, null, 1));
     files.push(filePath);
@@ -261,13 +263,28 @@ async function writeGLTF(meshes, binary, opts = {}) {
     })());
     return pbr.get(k);
   };
-  const loadTex = async (url, srgb) => {
-    const tex = await texLoader.loadAsync(url);
-    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    // as in the viewport (flipY true); GLTFExporter then flips the image so it reads right with glTF's top-left UV origin
-    tex.flipY = true;
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    return tex;
+  // One texture per distinct image (and colour space): GLTFExporter embeds each image object once, so
+  // material slots sharing a texture share one copy in the file instead of one each.
+  const texCache = new Map();
+  const loadTex = (url, srgb) => {
+    const k = (srgb ? 's' : 'l') + url.length + ':' + hashStr(url);
+    if (!texCache.has(k)) texCache.set(k, (async () => {
+      const tex = await texLoader.loadAsync(url);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      // as in the viewport (flipY true); GLTFExporter then flips the image so it reads right with glTF's top-left UV origin
+      tex.flipY = true;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      if (opts.jpeg && !hasAlpha(tex.image)) tex.userData.mimeType = 'image/jpeg'; // PNG only where alpha is used
+      return tex;
+    })());
+    return texCache.get(k);
+  };
+  // Roblox ignores baseColorFactor when there is a colour texture, so the tint goes into (a copy of) the texture
+  const tintCache = new Map();
+  const tinted = (url, color) => {
+    const k = hashStr(url) + url.length + '|' + color;
+    if (!tintCache.has(k)) tintCache.set(k, tintImage(url, color));
+    return tintCache.get(k);
   };
   const makeMat = async (mm) => {
     const mat = new THREE.MeshStandardMaterial({
@@ -276,6 +293,10 @@ async function writeGLTF(meshes, binary, opts = {}) {
     });
     for (const [key, slot, srgb] of [['map', 'map', true], ['normalMap', 'normalMap', false]]) {
       if (mm[key]) mat[slot] = await loadTex(mm[key], srgb);
+    }
+    if (opts.bakeTint && mm.map && new THREE.Color(mm.color || '#ffffff').getHex() !== 0xffffff) {
+      mat.map = await loadTex(await tinted(mm.map, mm.color), true);
+      mat.color.set(0xffffff); // baseColorFactor 1,1,1 (opacity stays)
     }
     if (opts.surfaceMaps) {
       const m = await pbrMaps(mm);
@@ -368,6 +389,33 @@ export function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.lengt
 export const matKey = (mm) => [mm.name, mm.color, mm.roughness, mm.metalness, mm.opacity, mm.map && hashStr(mm.map), mm.normalMap && hashStr(mm.normalMap), mm.specMap && hashStr(mm.specMap)].join('|');
 const loadImage = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read a texture')); i.src = url; });
 
+/** Whether an image uses its alpha channel (any pixel not fully opaque). */
+function hasAlpha(img) {
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) return true;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0);
+  const p = g.getImageData(0, 0, w, h).data;
+  for (let i = 3; i < p.length; i += 4) if (p[i] < 255) return true;
+  return false;
+}
+
+/** Per-channel lookup tables for texture × colour as the viewport does it: in linear space (sRGB → linear, × colour, → sRGB). */
+function tintLUT(color) {
+  const c = new THREE.Color(color || '#ffffff'); // linear components
+  const toLin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const toSrgb = (v) => { v = Math.min(1, Math.max(0, v)); return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255); };
+  return [c.r, c.g, c.b].map((f) => Uint8Array.from({ length: 256 }, (_, v) => toSrgb(toLin(v) * f)));
+}
+
+/** A copy of a texture with a colour multiplied in (alpha kept), as a PNG data URL. */
+async function tintImage(url, color) {
+  const img = await loadImage(url);
+  const [LR, LG, LB] = tintLUT(color);
+  return 'data:image/png;base64,' + pixels(img.naturalWidth, img.naturalHeight, img, (p, i) => { p[i] = LR[p[i]]; p[i + 1] = LG[p[i + 1]]; p[i + 2] = LB[p[i + 2]]; });
+}
+
 /** PNG base64 turned upside down. */
 async function flipV(b64) {
   const img = await loadImage('data:image/png;base64,' + b64);
@@ -400,7 +448,8 @@ export async function surfaceMaps(mm, { flipGreen = false } = {}) {
   const out = {};
   if (mm.map) {
     const img = await loadImage(mm.map), w = img.naturalWidth, h = img.naturalHeight;
-    out.color = pixels(w, h, img, (p, i) => { p[i] = p[i] * R / 255; p[i + 1] = p[i + 1] * G / 255; p[i + 2] = p[i + 2] * B / 255; p[i + 3] = p[i + 3] * op / 255; });
+    const [LR, LG, LB] = tintLUT(mm.color); // the tint in linear space, as the viewport shows it
+    out.color = pixels(w, h, img, (p, i) => { p[i] = LR[p[i]]; p[i + 1] = LG[p[i + 1]]; p[i + 2] = LB[p[i + 2]]; p[i + 3] = p[i + 3] * op / 255; });
   } else out.color = pixels(SOLID, SOLID, null, (p, i) => { p[i] = R; p[i + 1] = G; p[i + 2] = B; p[i + 3] = op; });
   out.normal = null;
   if (mm.normalMap) {

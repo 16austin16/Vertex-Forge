@@ -232,7 +232,7 @@
  },
  {
   "name": "export",
-  "description": "Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj|glb|gltf|stl|ply. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: roblox (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps.",
+  "description": "Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj|glb|gltf|stl|ply. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: roblox (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps. max_texture_size caps textures (px; roblox default 1024, 512 makes much smaller files). jpeg_textures stores opaque textures as JPEG (roblox default on). glb/gltf always store each distinct image once; the roblox preset also bakes material tints into the colour textures (Roblox ignores the tint otherwise) and warns when the .glb is over Roblox's 20 MB upload limit.",
   "params": {
    "path": "string",
    "format": "string?",
@@ -247,7 +247,9 @@
    "split_tris": "number?",
    "surface_maps": "bool?",
    "flip_normal_green": "bool?",
-   "own_folder": "bool?"
+   "own_folder": "bool?",
+   "max_texture_size": "number?",
+   "jpeg_textures": "bool?"
   },
   "extension": null
  },
