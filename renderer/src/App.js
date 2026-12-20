@@ -103,6 +103,13 @@ export class App {
     this.updateTitle();
   }
 
+  /** Items of every Add menu: shapes, lights, and the Roblox parts while Roblox mode is on. */
+  addMenu() {
+    const shapes = Object.entries(this.PRIMITIVES).filter(([, p]) => !p.group).map(([k, p]) => ({ label: p.label, action: () => this.addPrimitive(k) }));
+    const roblox = this.settings.get('robloxMode') ? Object.entries(this.PRIMITIVES).filter(([, p]) => p.group === 'roblox').map(([k, p]) => ({ label: p.label, tip: p.tip, action: () => this.addPrimitive(k) })) : [];
+    return [...(roblox.length ? [{ label: 'Roblox Part', submenu: roblox }, { separator: true }] : []), ...shapes, { separator: true }, ...(this.lightMenu?.() || [])];
+  }
+
   addPrimitive(type, opts = {}, commit = true) {
     const P = PRIMITIVES[type];
     if (!P) throw new Error(`Unknown primitive "${type}". Options: ${Object.keys(PRIMITIVES).join(', ')}`);
@@ -119,9 +126,11 @@ export class App {
       const bb = em.boundingBox();
       p.y = Math.max(p.y, (+this.settings.get('gridHeight') || 0) - bb.min.y);
       const g = this.settings.get('gridSize');
-      position = [Math.round(p.x / g) * g, p.y, Math.round(p.z / g) * g];
+      // the shape's corner lands on a grid line, so a 1-stud part fills exactly one grid square
+      const snap = (v, lo) => Math.round((v + lo) / g) * g - lo;
+      position = [snap(p.x, bb.min.x), p.y, snap(p.z, bb.min.z)];
     }
-    const obj = this.sm.addMesh(em, { name: opts.name || P.label.replace(/\s+/g, ''), position, rotation: opts.rotation, scale: opts.scale, mat: opts.mat || P.mat, props: { ...P.props, ...opts.props } });
+    const obj = this.sm.addMesh(em, { name: opts.name || P.name || P.label.replace(/\s+/g, ''), position, rotation: opts.rotation, scale: opts.scale, mat: opts.mat || P.mat, props: { ...P.props, ...opts.props } });
     if (this.mode === 'edit') this.setMode('object');
     this.sm.select([obj]);
     if (commit) this.commit('Add ' + P.label);

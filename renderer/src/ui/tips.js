@@ -176,6 +176,8 @@ const T = {
   'enable roblox mode': 'Turns the Roblox tools on or off: stud grid, Roblox Studio export preset, triangle check. FiveM mode turns off.',
   'game tools': 'Choose a game toolset: FiveM / GTA V, Roblox, or off. Only one is on at a time.',
   'roblox': 'Roblox tools: export to Roblox Studio, triangle and size check, stud grid.',
+  'roblox part': 'Roblox\'s basic parts, 1 × 1 × 1 stud: Block, Wedge, Corner Wedge, Cylinder, Sphere.',
+  'add part': 'Roblox\'s basic parts, 1 × 1 × 1 stud: Block, Wedge, Corner Wedge, Cylinder, Sphere.',
   'export to roblox studio…': 'Export with the Roblox Studio preset: studs, one MeshPart per object, big meshes split.',
   'check triangles & sizes': 'Lists objects over 20,000 triangles or 2048 studs.',
   'grid in studs': 'Floor grid and grid snapping in studs (1 stud = 0.28 m).',

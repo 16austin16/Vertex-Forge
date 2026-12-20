@@ -3,9 +3,41 @@
 // Roblox menu offers the export and a triangle-budget check. FiveM mode and Roblox mode are never on together.
 import * as THREE from 'three';
 import { STUD } from '../io/exporters.js';
+import { EditMesh } from '../core/EditMesh.js';
+import { PRIMITIVES, box, cylinder, uvSphere } from '../core/primitives.js';
 import { el } from '../ui/dom.js';
 
 const TRI_LIMIT = 20000; // Studio simplifies a mesh over this many triangles on import
+
+// ---------------------------------------------------------------- Roblox parts
+// Roblox's basic parts, 1 × 1 × 1 stud, centred, in Roblox's own orientation (Y up, front = −Z):
+// the Wedge slopes down to the front, the Corner Wedge's tall edge is at the back right, the Cylinder
+// lies along X. Roblox's default grey. Faces have no stored UVs, so textures tile by size (box mapping).
+const PART_GREY = '#a3a2a5';
+function wedge(s) {
+  const h = s / 2;
+  const A = [-h, -h, -h], B = [h, -h, -h], C = [h, -h, h], D = [-h, -h, h], E = [-h, h, h], F = [h, h, h];
+  const m = new EditMesh([A, B, C, D, E, F], [[0, 1, 2, 3], [3, 2, 5, 4], [4, 5, 1, 0], [2, 1, 5], [0, 3, 4]]);
+  m.uvs = m.faces.map(() => null);
+  return m;
+}
+function cornerWedge(s) {
+  const h = s / 2;
+  const A = [-h, -h, -h], B = [h, -h, -h], C = [h, -h, h], D = [-h, -h, h], T = [h, h, h];
+  const m = new EditMesh([A, B, C, D, T], [[0, 1, 2, 3], [3, 2, 4], [2, 1, 4], [1, 0, 4], [0, 3, 4]]);
+  m.uvs = m.faces.map(() => null);
+  return m;
+}
+function sideways(m) { m.positions = m.positions.map(([x, y, z]) => [y, -x, z]); return m; } // Y axis → X axis
+const part = (label, name, tip, make) => ({ label, name, tip, group: 'roblox', mat: { color: PART_GREY }, make: (o = {}) => make((o.size ?? 1) * STUD) });
+export const ROBLOX_PARTS = {
+  rb_block: part('Block', 'Part', '1 × 1 × 1 stud block', (s) => box(s, s, s)),
+  rb_wedge: part('Wedge', 'Wedge', '1 × 1 × 1 stud wedge, sloping down to the front', wedge),
+  rb_cornerwedge: part('Corner Wedge', 'CornerWedge', '1 × 1 × 1 stud corner wedge', cornerWedge),
+  rb_cylinder: part('Cylinder', 'Cylinder', '1 × 1 × 1 stud cylinder, lying along X like Roblox\'s', (s) => { const m = sideways(cylinder(s / 2, s, 24)); return m; }),
+  rb_sphere: part('Sphere', 'Ball', '1 stud ball', (s) => uvSphere(s / 2, 24, 12)),
+};
+Object.assign(PRIMITIVES, ROBLOX_PARTS); // create_primitive rb_block … and the Add menus (in Roblox mode)
 const saved = { gridUnit: null, exportPreset: null };
 
 function trianglesOf(o) {
@@ -63,6 +95,8 @@ export default {
   menu(app) {
     const studs = app.settings.get('gridUnit') === 'stud';
     return [
+      { label: 'Add Part', submenu: Object.entries(ROBLOX_PARTS).map(([k, p]) => ({ label: p.label, tip: p.tip, action: () => app.addPrimitive(k) })) },
+      { separator: true },
       { label: 'Export to Roblox Studio…', tip: 'Export with the Roblox Studio preset: studs, one MeshPart per object, big meshes split.', action: () => { app.settings.set('exportPreset', 'roblox'); app.ui.showExportDialog(); } },
       { label: 'Check Triangles & Sizes', tip: `Lists objects over ${TRI_LIMIT.toLocaleString()} triangles or 2048 studs.`, action: () => showCheck(app) },
       { separator: true },

@@ -120,7 +120,7 @@ export class UI {
   // ---------- menubar ----------
   _menus() {
     const a = this.app;
-    const prim = [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])];
+    const prim = a.addMenu();
     const menus = [
       { label: 'File', items: [
         { label: 'New', sc: 'Ctrl+N', action: () => this.newSceneAsk() },
@@ -288,7 +288,7 @@ export class UI {
     }
     tb.append(el('div', { class: 'sep' }));
     const add = el('div', { class: 'tb', title: 'Add primitive', html: ICONS.cube });
-    add.addEventListener('click', (e) => this._popup(e, [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])]));
+    add.addEventListener('click', (e) => this._popup(e, a.addMenu()));
     tb.append(add);
     const ed = el('div', { class: 'tb', title: 'Edit mode (Tab)', 'data-mode': 'edit', html: ICONS.edit });
     ed.addEventListener('click', () => a.setMode(a.mode === 'edit' ? 'object' : 'edit'));
@@ -441,7 +441,7 @@ export class UI {
       } else {
         title = 'Scene';
         items = [
-          { label: 'Add', submenu: [...Object.entries(a.PRIMITIVES).map(([k, p]) => ({ label: p.label, action: () => a.addPrimitive(k) })), { separator: true }, ...(a.lightMenu?.() || [])] },
+          { label: 'Add', submenu: a.addMenu() },
           { label: 'Insert From Library', submenu: a.library.items.length ? a.library.items.slice(0, 40).map((it) => ({ label: it.name + '  (' + (it.category || 'General') + ')', action: () => a.library.insert(it.id) })) : [{ label: 'Library is empty', disabled: true }] },
           { label: 'Open Library', sc: 'L', action: () => this.library.toggle(true) },
           { label: 'Paste', sc: 'Ctrl+V', action: () => a.pasteObjects(), disabled: !a.clipboard },
@@ -1336,6 +1336,7 @@ export class UI {
     K('Ctrl+S | Ctrl+O | Ctrl+N', 'Save / open / new');
     K('Ctrl+I | Ctrl+E', 'Import / export (auto-triangulated + optimised); Preset → Roblox Studio for Roblox');
     K('Game Tools ▾', 'Top right: turn on FiveM / GTA V or Roblox tools (one at a time)');
+    K('Add → Roblox Part', 'Roblox mode: Block, Wedge, Corner Wedge, Cylinder, Sphere, 1 × 1 × 1 stud');
     K('View → Grid in Studs', 'Floor grid and grid snapping in Roblox studs (1 stud = 0.28 m)');
     K('Ctrl+Z | Ctrl+Y', 'Undo / redo');
     this.dialog({ title: 'Controls & Shortcuts', body: g });
