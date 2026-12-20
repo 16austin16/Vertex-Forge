@@ -5,6 +5,7 @@
 ### Added
 - Roblox mode: the top-right button is now **Game Tools ▾**, where you pick FiveM / GTA V, Roblox or Off (one at a time). Roblox mode puts the floor grid in studs, makes the Roblox Studio export preset the default, and adds a **Roblox** menu: Export to Roblox Studio, Check Triangles & Sizes (objects over 20,000 triangles or 2048 studs) and Grid in Studs. MCP: `roblox_check`.
 - Export presets: **Preset → Roblox Studio** in the Export window (MCP: `export` with `preset: "roblox"`). Sizes are written in studs (1 stud = 0.28 m; set Scale Unit to Stud in Studio's 3D Importer), Y up, .glb (each object a MeshPart with its own pivot) or .obj. Meshes over 20,000 triangles are split into compact parts so Studio doesn't simplify them, textures are limited to 1024 px, and the report warns about parts bigger than 2048 studs.
+- Roblox SurfaceAppearance maps: the Roblox Studio export also writes a color, normal, roughness and metalness PNG per material into a `<name> textures` folder, with a README saying which MeshPart uses which. Color includes the material's tint and opacity; roughness comes from the material, varied by a GTA specular map if it has one; textures are at most 1024 px. Normal maps are OpenGL style as Roblox wants (**Flip normal map green** if bumps look like dents), and the .glb now carries tangents so Roblox can show them. MCP: `surface_maps`, `flip_normal_green`.
 - View → Grid in Studs (also Settings → Grid squares): the floor grid is drawn in Roblox studs and grid snapping moves in studs.
 
 ### Fixed

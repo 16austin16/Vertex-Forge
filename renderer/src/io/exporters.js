@@ -24,8 +24,8 @@ export const EXPORT_PRESETS = {
     label: 'Roblox Studio',
     format: 'glb',
     formats: ['glb', 'obj'],
-    opts: { upAxis: 'Y', applyTransforms: false, scale: 1 / STUD, splitTris: 20000, maxTextureSize: 1024, maxPartSize: 2048, unit: 'studs' },
-    hint: 'Sizes are written in studs (1 stud = 0.28 m). In Studio\'s 3D Importer set File Dimensions → Scale Unit to Stud. Each object becomes its own MeshPart (with .glb its pivot is the object\'s origin); meshes over 20,000 triangles are split into parts so Studio does not simplify them, and textures are limited to 1024 px.',
+    opts: { upAxis: 'Y', applyTransforms: false, scale: 1 / STUD, splitTris: 20000, maxTextureSize: 1024, maxPartSize: 2048, unit: 'studs', surfaceMaps: true, tangents: true },
+    hint: 'Sizes are written in studs (1 stud = 0.28 m). In Studio\'s 3D Importer set File Dimensions → Scale Unit to Stud. Each object becomes its own MeshPart (with .glb its pivot is the object\'s origin); meshes over 20,000 triangles are split into parts so Studio does not simplify them, and textures are limited to 1024 px. SurfaceAppearance maps (color, normal, roughness, metalness PNGs per material) go in a "<name> textures" folder next to the file, with a README saying which part uses which.',
   },
 };
 
@@ -98,7 +98,7 @@ export async function exportObjects(objects, filePath, format, opts, native) {
       files.push(p);
     }
   } else if (format === 'glb' || format === 'gltf') {
-    const data = await writeGLTF(meshes, format === 'glb');
+    const data = await writeGLTF(meshes, format === 'glb', o);
     if (format === 'glb') await native.writeFile(filePath, arrayBufferToBase64(data), 'base64');
     else await native.writeFile(filePath, JSON.stringify(data, null, 1));
     files.push(filePath);
@@ -109,6 +109,7 @@ export async function exportObjects(objects, filePath, format, opts, native) {
     await native.writeFile(filePath, arrayBufferToBase64(writePLY(meshes)), 'base64');
     files.push(filePath);
   } else throw new Error('Unknown export format: ' + format);
+  if (o.surfaceMaps) files.push(...await writeSurfaceMaps(meshes, filePath, o, native, format));
   return { files, report: { ...total, perObject: meshes.map((m) => m.report), warnings } };
 }
 
@@ -237,7 +238,7 @@ export function writeOBJ(meshes, mtlName) {
 const fmt = (x) => (Math.abs(x) < 1e-9 ? '0' : Number(x.toFixed(6)).toString());
 
 // ---------- glTF ----------
-async function writeGLTF(meshes, binary) {
+async function writeGLTF(meshes, binary, opts = {}) {
   const scene = new THREE.Scene();
   const texLoader = new THREE.TextureLoader();
   const makeMat = async (mm) => {
@@ -258,6 +259,7 @@ async function writeGLTF(meshes, binary) {
   for (const m of meshes) {
     const mats = m.mats || [m.mat];
     const geo = exportMeshToGeometry(m);
+    if (opts.tangents && m.indices.length) try { geo.computeTangents(); } catch (e) { console.warn('[export] tangents', m.name, e); } // Roblox needs them for normal maps
     if (m.colours?.[0]) geo.setAttribute('color', new THREE.BufferAttribute(m.colours[0], 4, true));
     for (const gr of m.groups || []) geo.addGroup(gr.start, gr.count, gr.mat);
     const used = [...new Set((m.groups || [{ mat: 0 }]).map((g) => g.mat))];
@@ -329,3 +331,96 @@ export function base64ToArrayBuffer(b64) {
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out.buffer;
 }
+
+// ---------- Roblox SurfaceAppearance maps ----------
+const SOLID = 16; // size of a one-colour map
+
+function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+const matKey = (mm) => [mm.name, mm.color, mm.roughness, mm.metalness, mm.opacity, mm.map && hashStr(mm.map), mm.normalMap && hashStr(mm.normalMap), mm.specMap && hashStr(mm.specMap)].join('|');
+const loadImage = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read a texture')); i.src = url; });
+
+/** Draw an image (or nothing) into w × h pixels, let fn(r,g,b,a,i) change each pixel, return PNG base64. */
+function pixels(w, h, img, fn) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (img) g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h), p = d.data;
+  for (let i = 0; i < p.length; i += 4) fn(p, i);
+  g.putImageData(d, 0, 0);
+  return c.toDataURL('image/png').split(',')[1];
+}
+
+/**
+ * The four SurfaceAppearance maps of one material, as PNG base64 (normal is null without a normal map):
+ * color = texture × colour (as the viewport shows it), alpha = opacity; roughness and metalness from the
+ * material's values; a GTA specular map makes the roughness vary (shiny where the map is bright).
+ */
+export async function surfaceMaps(mm, { flipGreen = false } = {}) {
+  const hex = new THREE.Color(mm.color || '#ffffff').getHex(); // sRGB, as the colour picker shows it
+  const R = (hex >> 16) & 255, G = (hex >> 8) & 255, B = hex & 255;
+  const op = Math.round(THREE.MathUtils.clamp(mm.opacity ?? 1, 0, 1) * 255);
+  const rough = THREE.MathUtils.clamp(mm.roughness ?? 0.6, 0, 1), metal = THREE.MathUtils.clamp(mm.metalness ?? 0, 0, 1);
+  const out = {};
+  if (mm.map) {
+    const img = await loadImage(mm.map), w = img.naturalWidth, h = img.naturalHeight;
+    out.color = pixels(w, h, img, (p, i) => { p[i] = p[i] * R / 255; p[i + 1] = p[i + 1] * G / 255; p[i + 2] = p[i + 2] * B / 255; p[i + 3] = p[i + 3] * op / 255; });
+  } else out.color = pixels(SOLID, SOLID, null, (p, i) => { p[i] = R; p[i + 1] = G; p[i + 2] = B; p[i + 3] = op; });
+  out.normal = null;
+  if (mm.normalMap) {
+    const img = await loadImage(mm.normalMap);
+    out.normal = pixels(img.naturalWidth, img.naturalHeight, img, (p, i) => { if (flipGreen) p[i + 1] = 255 - p[i + 1]; p[i + 3] = 255; });
+  }
+  if (mm.specMap) {
+    const img = await loadImage(mm.specMap);
+    out.roughness = pixels(img.naturalWidth, img.naturalHeight, img, (p, i) => {
+      const lum = (0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]) / 255;
+      const v = Math.round(THREE.MathUtils.clamp(0.5 * rough + 0.5 * (1 - lum), 0, 1) * 255);
+      p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
+    });
+  } else { const v = Math.round(rough * 255); out.roughness = pixels(SOLID, SOLID, null, (p, i) => { p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }); }
+  const mv = Math.round(metal * 255);
+  out.metalness = pixels(SOLID, SOLID, null, (p, i) => { p[i] = p[i + 1] = p[i + 2] = mv; p[i + 3] = 255; });
+  return out;
+}
+
+/** Write SurfaceAppearance PNGs for every material used, plus a README with which part uses which maps. */
+async function writeSurfaceMaps(meshes, filePath, o, native, format) {
+  const dir = stripExt(filePath) + ' textures', files = [], byKey = new Map(), names = new Set();
+  for (const m of meshes) {
+    const mats = m.mats || [m.mat];
+    const used = [...new Set((m.groups?.length ? m.groups : [{ mat: 0 }]).map((g) => g.mat))];
+    for (const i of used) {
+      const mm = mats[i]; if (!mm) continue;
+      const key = matKey(mm);
+      let e = byKey.get(key);
+      if (!e) {
+        let name = sanitize(mm.name || 'Material') || 'Material', n = 2;
+        while (names.has(name.toLowerCase())) name = sanitize(mm.name || 'Material') + '_' + n++;
+        names.add(name.toLowerCase());
+        e = { mm, name, parts: [] }; byKey.set(key, e);
+      }
+      if (!e.parts.includes(m.name)) e.parts.push(m.name);
+    }
+  }
+  const lines = ['Roblox SurfaceAppearance maps, written by Vertex Forge', '',
+    'In Studio: import ' + basename(filePath) + ' (3D Importer, Scale Unit = Stud). For each MeshPart below, insert a',
+    'SurfaceAppearance into it and set ColorMap, NormalMap, RoughnessMap and MetalnessMap to these images',
+    '(upload them first, or drag them onto the properties). Set AlphaMode to Transparency for see-through materials.',
+    'Normal maps are OpenGL style (Roblox\'s). If bumps look like dents, export again with "Flip normal map green".',
+    format === 'obj' ? 'Note: .obj files carry no tangents, so normal maps may not show. Use .glb for normal maps.' : '', ''];
+  for (const e of byKey.values()) {
+    const maps = await surfaceMaps(e.mm, { flipGreen: !!o.flipNormalGreen });
+    const list = [];
+    for (const [k, b64] of Object.entries(maps)) {
+      if (!b64) continue;
+      const f = dir + '/' + e.name + '_' + k + '.png';
+      await native.writeFile(f, b64, 'base64'); files.push(f); list.push(k + ': ' + basename(f));
+    }
+    lines.push(e.name + ((e.mm.opacity ?? 1) < 1 ? '  (see-through: AlphaMode = Transparency)' : ''), '  ' + list.join('\n  '), '  parts: ' + e.parts.join(', '), '');
+  }
+  const readme = dir + '/README.txt';
+  await native.writeFile(readme, lines.join('\r\n'));
+  files.push(readme);
+  return files;
+}
+

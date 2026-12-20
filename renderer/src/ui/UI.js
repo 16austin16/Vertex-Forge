@@ -1148,9 +1148,11 @@ export class UI {
     const weld = el('input', { class: 'vf-input', value: a.settings.get('exportWeldDistance') });
     const scale = el('input', { class: 'vf-input', value: '1' });
     const split = el('input', { type: 'checkbox', class: 'vf-check', checked: true });
+    const smaps = el('input', { type: 'checkbox', class: 'vf-check', checked: true });
+    const flipG = el('input', { type: 'checkbox', class: 'vf-check', checked: !!a.settings.get('exportFlipNormalGreen') });
     const presetHint = el('div', { class: 'vf-hint' });
     const space = section('Space', row('Up axis', up), row('Apply transforms', apply), row('Scale', scale), el('div', { class: 'vf-hint' }, 'glTF is always Y-up by specification (importers convert). Apply transforms bakes world space into the vertices.'));
-    const presetBox = section('Preset settings', row('Split big meshes', split), presetHint);
+    const presetBox = section('Preset settings', row('Split big meshes', split), row('SurfaceAppearance maps', smaps), row('Flip normal map green', flipG), presetHint);
     const showPreset = () => {
       const p = EXPORT_PRESETS[preset.value];
       space.style.display = p ? 'none' : '';
@@ -1175,6 +1177,7 @@ export class UI {
     if (!ok) return;
     const format = fmt.value;
     a.settings.set('exportPreset', preset.value);
+    if (preset.value) a.settings.set('exportFlipNormalGreen', flipG.checked);
     a.settings.set('exportFormat', format);
     if (!preset.value) a.settings.set('exportUpAxis', up.value);
     const wd = parseFloat(weld.value);
@@ -1185,7 +1188,7 @@ export class UI {
     if (!p) return;
     try {
       const opts = preset.value
-        ? { ...presetOptions(preset.value, format).opts, ...(split.checked ? {} : { splitTris: 0 }), selectedOnly: scope.value === 'sel', weldDistance: wd }
+        ? { ...presetOptions(preset.value, format).opts, ...(split.checked ? {} : { splitTris: 0 }), ...(smaps.checked ? {} : { surfaceMaps: false }), flipNormalGreen: flipG.checked, selectedOnly: scope.value === 'sel', weldDistance: wd }
         : { selectedOnly: scope.value === 'sel', upAxis: up.value, applyTransforms: apply.checked, weldDistance: wd, scale: parseFloat(scale.value) || 1 };
       const res = await a.exportTo(p, format, opts);
       this.showExportReport(res);

@@ -26,6 +26,7 @@ const DEFAULTS = {
   exportUpAxis: 'Z',        // 'Y' | 'Z'
   exportWeldDistance: 0.0001,
   exportFormat: 'obj',
+  exportFlipNormalGreen: false, // Roblox maps: invert the normal map's green (for DirectX-style maps)
   exportPreset: '',         // '' (own settings) | a key of EXPORT_PRESETS
   recentFiles: [],
   favProps: [],             // library favorites: prop names

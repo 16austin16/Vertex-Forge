@@ -203,6 +203,8 @@ const T = {
   'format/format': 'The kind of file to write.',
   'format': 'The kind of file to write.',
   'preset': 'Ready-made settings for a program. Roblox Studio: sizes in studs, Y up, one MeshPart per object, big meshes split, textures at most 1024 px.',
+  'surfaceappearance maps': 'Also writes color, normal, roughness and metalness PNGs per material (and a README) for Roblox SurfaceAppearance.',
+  'flip normal map green': 'Inverts the green channel of normal maps. Turn on if bumps look like dents in Studio.',
   'split big meshes': 'Cuts meshes over the program\'s triangle limit (Roblox: 20,000) into several parts, so the importer does not simplify them.',
   'objects': 'Export everything visible, or only the selection.',
   'scale': 'Size multiplier.',
