@@ -126,7 +126,7 @@ ipcMain.handle('roblox:link', async (_e, on) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (!['/vf/hello', '/vf/state', '/vf/mesh', '/vf/image'].includes(u.pathname)) return send(404, { error: 'not found' });
     const query = {};
-    for (const k of ['rev', 'key']) { const v = u.searchParams.get(k); if (v != null) query[k] = String(v).slice(0, 200); }
+    for (const k of ['rev', 'key', 'size']) { const v = u.searchParams.get(k); if (v != null) query[k] = String(v).slice(0, 200); }
     callRenderer('roblox_link', { path: u.pathname, query }, 60000)
       .then((result) => send(200, result), (err) => send(200, { error: String(err?.message || err).split('\n')[0].replace(/^Error: (Error: )?/, '') }));
   };
@@ -152,7 +152,7 @@ async function installStudioIcons() {
     try {
       const dst = path.join(root, 'content', 'textures', 'VertexForge');
       await fs.promises.mkdir(dst, { recursive: true });
-      for (const f of ['LiveLink.png', 'FlipFaces.png']) await fs.promises.copyFile(path.join(src, f), path.join(dst, f));
+      for (const f of ['LiveLink.png', 'Keep.png', 'FlipFaces.png']) await fs.promises.copyFile(path.join(src, f), path.join(dst, f));
       n++;
     } catch (e) { console.warn('[studio icons]', v, e.message); }
   }

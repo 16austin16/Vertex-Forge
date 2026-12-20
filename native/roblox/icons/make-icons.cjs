@@ -36,4 +36,7 @@ const live = draw([...cubeFaces, ...cubeEdges.map((f) => [f, edgeCol, 1]),
 const tri = [[14, 50], [50, 50], [32, 18]];
 const flip = draw([[poly(tri), ORANGE], [poly([[32, 18], [50, 50], [32, 50]]), BLUE], [outline(tri, 1.4), '#2b2b2b'], [seg(32, 19, 32, 49, 1.2), '#2b2b2b'],
   [arc(32, 36, 26, 2.6, 200, 330), LIGHT], [poly([[51, 13], [61, 18], [52, 25]]), LIGHT]]);
-const out = process.argv[2]; fs.writeFileSync(path.join(out, 'LiveLink.png'), live); fs.writeFileSync(path.join(out, 'FlipFaces.png'), flip); console.log('written');
+// keep: the cube with a green tick badge
+const keepIcon = draw([...cubeFaces, ...cubeEdges.map((f) => [f, edgeCol, 1]), [(x, y) => Math.hypot(x - 45, y - 45) <= 15, '#1e1e1e'], [(x, y) => Math.hypot(x - 45, y - 45) <= 13, '#57ab5a'],
+  [seg(38, 45.5, 43, 50.5, 2.4), '#ffffff'], [seg(43, 50.5, 52.5, 39.5, 2.4), '#ffffff']]);
+const out = process.argv[2]; fs.writeFileSync(path.join(out, 'LiveLink.png'), live); fs.writeFileSync(path.join(out, 'FlipFaces.png'), flip); fs.writeFileSync(path.join(out, 'Keep.png'), keepIcon); console.log('written');
