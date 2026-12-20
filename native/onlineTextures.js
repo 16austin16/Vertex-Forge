@@ -66,7 +66,7 @@ function createService({ userData, version = '0' }) {
   /** The texture list of a site (cached for LIST_DAYS days; refresh = read it again now). */
   async function list(source, refresh = false) {
     src(source);
-    const file = path.join(root, source + '-list.json');
+    const file = path.join(root, source + '-list-v2.json'); // v2: popularity from download counts
     if (!refresh) {
       try {
         const st = await fs.promises.stat(file);

@@ -11,6 +11,13 @@ export const ONLINE_SOURCES = {
 export const ONLINE_RES = ['1k', '2k', '4k'];
 // Poly Haven categories that say little about the material
 const VAGUE = new Set(['outdoor', 'indoor', 'man made', 'natural', 'dirty', 'clean', 'aerial']);
+const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+// map badges, as on GTA textures: ambientCG lists its maps; Poly Haven textures all come with normal,
+// roughness (used as specular) and displacement (height) maps
+const MAP_OF = { normal: 'normal', roughness: 'spec', displacement: 'height', opacity: 'alpha', metalness: 'metal' };
+export const ONLINE_MAP_LABELS = { normal: ['N', 'Normal map'], spec: ['S', 'Specular (from roughness)'], height: ['H', 'Height map (not used yet)'], alpha: ['A', 'Transparency'], metal: ['Mt', 'Metal map'] };
+const ORDER = ['normal', 'spec', 'height', 'alpha', 'metal'];
+const mapsOf = (source, it) => (source === 'polyhaven' ? ['normal', 'spec', 'height'] : ORDER.filter((k) => (it.maps || []).some((m) => MAP_OF[m] === k)));
 
 const loadImage = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read a downloaded map')); i.src = url; });
 function canvasOf(img, w = img.naturalWidth, h = img.naturalHeight) {
@@ -36,7 +43,7 @@ export class OnlineTextures {
     if (!refresh && this.lists[source]) return Promise.resolve(this.lists[source]);
     if (!refresh && this.loading[source]) return this.loading[source];
     const p = this.native.list(source, refresh).then((l) => {
-      for (const it of l.items) { it.source = source; it.key = `online:${source}:${it.id}`; it.cats = it.categories.filter((c) => !VAGUE.has(c)); it.text = `${it.id} ${it.name} ${it.categories.join(' ')} ${it.tags.join(' ')}`.toLowerCase(); }
+      for (const it of l.items) { it.source = source; it.key = `online:${source}:${it.id}`; it.cats = it.categories.filter((c) => !VAGUE.has(c)).map(cap); it.mapKinds = mapsOf(source, it); it.text = `${it.id} ${it.name} ${it.categories.join(' ')} ${it.tags.join(' ')}`.toLowerCase(); }
       l.items.sort((x, y) => (y.popular || 0) - (x.popular || 0)); // most used first
       this.lists[source] = l;
       return l;
@@ -54,7 +61,7 @@ export class OnlineTextures {
   search(source, { text = '', category = 'All', favs = null } = {}) {
     const words = String(text).toLowerCase().split(/\s+/).filter(Boolean);
     return (this.lists[source]?.items || []).filter((it) =>
-      (category === 'All' || it.cats.includes(category)) && (!favs || favs.has(it.key)) && words.every((w) => it.text.includes(w)));
+      (category === 'All' || it.cats.some((c) => c.toLowerCase() === String(category).toLowerCase())) && (!favs || favs.has(it.key)) && words.every((w) => it.text.includes(w)));
   }
 
   find(source, id) { return this.lists[source]?.items.find((i) => i.id === id) || null; }

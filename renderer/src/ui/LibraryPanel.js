@@ -9,7 +9,7 @@ import { el, section, row } from './dom.js';
 import { ensureGameLibraries } from '../library/ExternalLibraries.js';
 import { MAP_KINDS } from '../gta/catalogSearch.js';
 import { textureTarget, cleanError } from '../gta/GameTextures.js';
-import { ONLINE_SOURCES, ONLINE_RES } from '../library/OnlineTextures.js';
+import { ONLINE_SOURCES, ONLINE_RES, ONLINE_MAP_LABELS } from '../library/OnlineTextures.js';
 
 const PAGE = 120;
 const ASSETS = 'assets';
@@ -701,7 +701,7 @@ export class LibraryPanel {
           try {
             const url = await ot.thumbnail(card._entry);
             const box = card.querySelector('.gtx-thumb');
-            if (box) { box.innerHTML = ''; box.append(el('img', { src: url, draggable: 'false' })); box.classList.add('loaded'); }
+            if (box) { const m = box.querySelector('.gtx-maps'); box.innerHTML = ''; box.append(el('img', { src: url, draggable: 'false' })); if (m) box.append(m); box.classList.add('loaded'); }
           } catch { card.querySelector('.gtx-thumb')?.classList.add('failed'); }
         } });
       }
@@ -709,14 +709,19 @@ export class LibraryPanel {
     this._pagedGrid(grid, items, (it) => {
       const sub = [it.cats[0] || it.categories[0], it.size ? it.size + ' m' : null].filter(Boolean).join(' · ');
       const card = el('div', { class: 'lib-card gtx-card' },
-        el('div', { class: 'gtx-thumb loading' }, el('span', { class: 'gtx-thumb-name' }, it.name)),
+        el('div', { class: 'gtx-thumb loading' }, el('span', { class: 'gtx-thumb-name' }, it.name),
+          it.mapKinds?.length ? el('span', { class: 'gtx-maps' }, ...it.mapKinds.map((k) => el('span', { class: 'gtx-map ' + k }, ONLINE_MAP_LABELS[k][0]))) : null),
         el('div', { class: 'lib-name' }, it.name), el('div', { class: 'lib-sub' }, sub), this._star('texture', it.key, it.name));
       card._entry = it;
-      this._hoverZoom(card, { thumb: () => ot.thumbs.get(it.source + '|' + it.id) || null,
-        info: () => `${it.name}
-${ONLINE_SOURCES[it.source].name} · ${it.categories.join(', ')}${it.size ? `
-Real size: ${it.size} m` : ''}${it.tags.length ? '\nTags: ' + it.tags.slice(0, 12).join(', ') : ''}
-CC0: free for any use` });
+      const lines = () => [
+        it.name,
+        `${ONLINE_SOURCES[it.source].name} · ${it.cats.join(', ') || it.categories.join(', ')}`,
+        it.size ? `Real size: ${it.size} m` : null,
+        it.mapKinds?.length ? 'Maps: colour, ' + it.mapKinds.map((k) => ONLINE_MAP_LABELS[k][1]).join(', ') : null,
+        it.tags.length ? 'Tags: ' + it.tags.slice(0, 12).join(', ') : null,
+        'CC0: free for any use',
+      ].filter(Boolean).join('\n');
+      this._hoverZoom(card, { thumb: () => ot.thumbs.get(it.source + '|' + it.id) || null, info: lines });
       card.addEventListener('click', () => this.applyOnline(it));
       card.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); this.ui._popup(ev, [
         ...ONLINE_RES.map((x) => ({ label: `Apply at ${x.toUpperCase()}`, action: () => this.applyOnline(it, x) })),

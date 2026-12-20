@@ -221,7 +221,7 @@ button[data-tip], .vf-btn[data-tip] { cursor: pointer; }
 .gtx-thumb.failed { outline: 1px dashed var(--danger); outline-offset: -1px; }
 .gtx-maps { position: absolute; right: 3px; top: 3px; display: flex; gap: 2px; pointer-events: none; }
 .gtx-map { min-width: 13px; text-align: center; font: 600 9.5px/14px sans-serif; border-radius: 3px; background: #555c; color: #fff; }
-.gtx-map.normal { background: #6a63e0; } .gtx-map.spec { background: #8a8f98; } .gtx-map.height { background: #2f8f6b; } .gtx-map.detail { background: #9a6b2f; } .gtx-map.emissive { background: #c98a12; } .gtx-map.mask { background: #a34a7d; } .gtx-map.alpha { background: #26809c; }
+.gtx-map.normal { background: #6a63e0; } .gtx-map.spec { background: #8a8f98; } .gtx-map.height { background: #2f8f6b; } .gtx-map.detail { background: #9a6b2f; } .gtx-map.emissive { background: #c98a12; } .gtx-map.mask { background: #a34a7d; } .gtx-map.alpha { background: #26809c; } .gtx-map.metal { background: #9c8a4a; }
 .gtx-badge { position: absolute; left: 3px; bottom: 3px; background: #000b; color: #ddd; font-size: 9.5px; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
 @keyframes gtx-load { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .gtp-grid { grid-template-columns: 1fr; gap: 3px; }
