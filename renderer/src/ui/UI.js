@@ -13,6 +13,7 @@ import { LibraryPanel } from './LibraryPanel.js';
 import { SHADERS, UV_MODES } from '../core/materialTypes.js';
 import { ROBLOX_MATERIALS } from '../roblox/materials.js';
 import { FIDELITIES, fidelityOf } from '../roblox/collision.js';
+import { ACCESSORY_TYPES, accessoryOf } from '../roblox/avatar.js';
 
 const ICONS = {
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l13 8-6 1.5L9 19z"/></svg>',
@@ -842,6 +843,15 @@ export class UI {
       const rs = section('Roblox');
       const fid = el('select', { class: 'vf-select' }, ...FIDELITIES.map(([val, label, tip]) => el('option', { value: val, title: tip, selected: val === fidelityOf(o) }, label)));
       fid.addEventListener('change', () => { o.userData.vf.props.robloxCollision = fid.value; a.commit('Collision fidelity'); a.robloxCollision?.schedule(); });
+      const acc = accessoryOf(o);
+      const accSel = el('select', { class: 'vf-select' }, el('option', { value: '' }, '(not an accessory)'), ...Object.entries(ACCESSORY_TYPES).map(([k, t]) => el('option', { value: k, selected: acc?.type === k }, t.label)));
+      accSel.addEventListener('change', () => { a.commands.run('roblox_set_accessory', { objects: [o.userData.vf.id], type: accSel.value || null, move: !!accSel.value && !acc }).then(() => this.renderProperties()).catch((e) => a.toast(e.message, 'error')); });
+      rs.append(tipRow('Accessory', 'Roblox avatar accessory type (rigid). Its allowed box shows on the reference body (Roblox → Avatar → Show Reference Body); Roblox → Avatar → Check Accessories… checks it.', accSel));
+      if (acc && Object.keys(ACCESSORY_TYPES[acc.type].at).length > 1) {
+        const atSel = el('select', { class: 'vf-select' }, ...Object.keys(ACCESSORY_TYPES[acc.type].at).map((k) => el('option', { value: k, selected: acc.attachment === k }, k.replace('Attachment', ''))));
+        atSel.addEventListener('change', () => { a.commands.run('roblox_set_accessory', { objects: [o.userData.vf.id], type: acc.type, attachment: atSel.value, move: true }).then(() => this.renderProperties()).catch((e) => a.toast(e.message, 'error')); });
+        rs.append(tipRow('Attachment', 'Where it is worn: the attachment point on the body (moves it there).', atSel));
+      }
       rs.append(tipRow('Collision', 'CollisionFidelity in Studio (live link). Default: coarse convex pieces · Hull: one convex shape (fills openings) · Box: bounding box · Precise: close fit, most expensive. Roblox → Show Collision previews it.', fid));
       body.append(rs);
     }
@@ -1354,6 +1364,7 @@ export class UI {
     K('Add → Roblox Part', 'Roblox mode: Block, Wedge, Corner Wedge, Cylinder, Sphere, 1 × 1 × 1 stud');
     K('Roblox → Live Link to Studio', 'Show the scene live in Roblox Studio (install the plugin first: Roblox → Install Studio Plugin…)');
     K('Roblox → Show Collision', 'Preview Roblox collision (set Default / Hull / Box / Precise per object in the Object tab)');
+    K('Roblox → Avatar', 'Reference body, Make Accessory (Hat, Hair, Face, Back…), Move to Attachment, Check Accessories');
     K('Material tab → Roblox material', 'Plastic, Wood, Brick, Neon… previewed in the viewport and sent by the live link');
     K('View → Grid in Studs', 'Floor grid and grid snapping in Roblox studs (1 stud = 0.28 m)');
     K('Ctrl+Z | Ctrl+Y', 'Undo / redo');

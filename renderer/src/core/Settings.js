@@ -23,6 +23,8 @@ const DEFAULTS = {
   fivemMode: false,         // optional FiveM / GTA V toolset
   robloxMode: false,        // optional Roblox toolset (stud grid, Roblox export); never on with fivemMode
   robloxShowCollision: false, // Roblox → Show Collision
+  robloxShowBody: false,    // Roblox → Avatar → Show Reference Body
+  robloxBodyScale: 'Normal', // accessory size limits: Normal | Slender | Classic
   fivemPrefix: 'mlo',
   exportUpAxis: 'Z',        // 'Y' | 'Z'
   exportWeldDistance: 0.0001,

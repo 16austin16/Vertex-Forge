@@ -43,7 +43,7 @@ Each call times out after ~130 s.
 
 ## Tools
 
-Every app command is a tool (133 tools). The hand-written ones in `index.mjs` have the most detailed
+Every app command is a tool (136 tools). The hand-written ones in `index.mjs` have the most detailed
 descriptions; every other command gets a typed tool from `commands.json`, the app's own command list. After adding or
 changing a command in the app, refresh that file with the app open:
 
@@ -66,7 +66,7 @@ lists that its schema lacks.
 - **Objects and organising:** `collection_create`, `collection_delete`, `collection_list`, `collection_move`, `collection_set`, `copy_objects`, `isolate`, `link_objects`, `list_links`, `paste_objects`, `unlink_objects`
 - **Library:** `library_delete`, `library_insert`, `library_list`, `library_save`
 - **GTA V / FiveM:** `gta_locate`, `gta_place_at_map_location`, `gta_prop_import`, `gta_prop_place`, `gta_texture_apply`, `gta_texture_search`, `gta_textures_status`, `interior_proxies`; FiveM mode: `fivem_assign_rooms`, `fivem_check_mesh`, `fivem_clear`, `fivem_create_portal`, `fivem_create_room`, `fivem_door`, `fivem_export_resource`, `fivem_fix_names`, `fivem_fix_portals`, `fivem_generate_lod`, `fivem_get_object`, `fivem_info`, `fivem_list_mlo`, `fivem_make_collision`, `fivem_make_exterior_shell`, `fivem_place_entity`, `fivem_raycast_down`, `fivem_set_collision_material`, `fivem_set_scene`, `fivem_set_transform`, `fivem_set_type`, `fivem_show_models`, `fivem_validate`, `fivem_wall_with_openings`
-- **Roblox:** `roblox_check`, `roblox_set_material`, `roblox_set_collision`, `roblox_show_collision`, `roblox_live_link`, `roblox_install_plugin`, `export` with `preset: "roblox"`
+- **Roblox:** `roblox_check`, `roblox_avatar_body`, `roblox_set_accessory`, `roblox_check_accessory`, `roblox_set_material`, `roblox_set_collision`, `roblox_show_collision`, `roblox_live_link`, `roblox_install_plugin`, `export` with `preset: "roblox"`
 - **Working together:** `collab_accept`, `collab_host`, `collab_invite`, `collab_join`, `collab_leave`, `collab_status`
 - **Camera and images:** `get_camera`, `set_camera`, `frame`, `render_view` (returns an image), `screenshot` (returns an image)
 - **Files:** `export` (obj/glb/gltf/stl/ply), `import`, `save_project`, `open_project`, `new_scene`

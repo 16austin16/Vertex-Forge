@@ -133,6 +133,7 @@ export class CollisionPreview {
       this.byObj.set(o, { node, key, pieces: node.children.length / 2 });
     }
     for (const [o, e] of this.byObj) if (!live.has(o)) { this.dispose(e.node); this.byObj.delete(o); }
+    this.sync(); // place new shapes now, not at the next frame (renders and screenshots taken before it)
     vp.requestRender();
   }
 

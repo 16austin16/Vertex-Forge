@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Roblox avatar accessories (**Roblox → Avatar**): a reference body with attachment points, the allowed bounding box per accessory type and body scale (green fits, red sticks out), **Make Accessory** / an **Accessory** and **Attachment** choice in the Object tab, **Move to Attachment**, and **Check Accessories…** against Roblox's rigid-accessory rules (4,000 triangles, one material, texture up to 2048 px, opaque, Plastic, watertight, size and position). MCP: `roblox_avatar_body`, `roblox_set_accessory`, `roblox_check_accessory`.
 - Roblox live link: **Roblox → Live Link to Studio** with the Vertex Forge Link plugin (**Roblox → Install Studio Plugin…**) shows the scene live in Studio (Workspace → VertexForge), updating about twice a second. Roblox parts come in as real, saved Parts with size, colour and Roblox material; other meshes as live-preview MeshParts with SurfaceAppearance maps and the object's collision setting. Read-only, this computer only, and only while on. MCP: `roblox_live_link`, `roblox_install_plugin`.
 - Roblox materials: a **Roblox material** choice per material slot (39 of Roblox's materials), previewed in the viewport with a generated texture tinted by the slot colour, and sent to Studio by the live link. MCP: `roblox_set_material`.
 - Studio plugin **Keep** button: uploads the selected linked meshes and their textures to Roblox and keeps them in the place as real MeshParts. They stay linked to Vertex Forge: moves apply straight away, and the next Keep swaps a new version of the shape and textures into the same MeshPart, keeping its name, scripts, children and attributes. It needs Studio's **Allow Local Plugins To Create Assets** setting, and says so if it is off. Live previews are no longer saved with the place as empty meshes, and reopening a place picks up its kept meshes and Roblox parts again.
@@ -19,6 +20,7 @@
 - View → Grid in Studs (also Settings → Grid squares): the floor grid is drawn in Roblox studs and grid snapping moves in studs.
 
 ### Fixed
+- Roblox collision preview: right after it was turned on, renders and screenshots could show shapes at the wrong place and size until the next frame.
 - Studio live link: the plugin could not connect ("Request to private/reserved IP addresses is not allowed"). It now asks for `localhost`, and Vertex Forge answers on both local addresses (IPv4 and IPv6), still only on this computer.
 - `.glb` / `.gltf` export: textures were upside down (mirrored top to bottom) compared with Vertex Forge. Normal-map bumps were already the right way. The Roblox SurfaceAppearance PNGs of a `.glb` export are now turned the same way as the images inside it, so maps you set by hand match the ones Studio fills in.
 - Export with Scale and Apply transforms off (e.g. .glb) scaled the objects but not their positions.

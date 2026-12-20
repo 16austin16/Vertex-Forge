@@ -1080,9 +1080,26 @@
   "extension": null
  },
  {
+  "name": "roblox_avatar_body",
+  "description": "Show or hide the Roblox reference body (a blocky stand-in with R15 proportions, 5.2 studs tall, facing -Z) with its attachment points and each accessory's allowed bounding box (green: fits, red: sticks out). scale: Normal | Slender | Classic picks which size limits apply.",
+  "params": {
+   "on": "bool",
+   "scale": "string?"
+  },
+  "extension": null
+ },
+ {
   "name": "roblox_check",
   "description": "Roblox: every object that would be exported, with its triangle count (Studio simplifies meshes over 20,000; the Roblox export preset splits them) and size in studs (parts can't be bigger than 2048 studs).",
   "params": {},
+  "extension": null
+ },
+ {
+  "name": "roblox_check_accessory",
+  "description": "Check accessories against Roblox's rigid-accessory rules: 4,000 triangles, one material, texture up to 2048 px, opaque, Plastic, watertight, size and position inside the allowed box at its attachment (on the reference body, at the chosen body scale). Default: every object with an accessory type.",
+  "params": {
+   "objects": "string[]?"
+  },
   "extension": null
  },
  {
@@ -1096,6 +1113,17 @@
   "description": "Turn the Roblox Studio live link on or off. While on, the Vertex Forge Link plugin in Studio (install with roblox_install_plugin) shows this scene live in Workspace.VertexForge. Returns { on, port, connected }.",
   "params": {
    "on": "bool"
+  },
+  "extension": null
+ },
+ {
+  "name": "roblox_set_accessory",
+  "description": "Mark objects as Roblox rigid accessories: type Hat, Hair, Face, Eyebrow, Eyelash, Neck, Shoulder, Front, Back, Waist (null clears it), attachment optional (e.g. FaceFrontAttachment, LeftShoulderAttachment; default: the type's main one). move: true centres them in their allowed box on the reference body.",
+  "params": {
+   "objects": "string[]",
+   "type": "string|null",
+   "attachment": "string?",
+   "move": "bool?"
   },
   "extension": null
  },

@@ -10,6 +10,7 @@ import { VIEW_HOOKS } from '../core/SceneManager.js';
 import { ROBLOX_MATERIALS, TILE, applyRobloxMaterial } from './materials.js';
 import { CollisionPreview, FIDELITIES } from './collision.js';
 import { RobloxLink } from './link.js';
+import { AvatarPreview, ACCESSORY_TYPES, BODY_SCALES, accessoryOf, checkAccessory, moveToAttachment } from './avatar.js';
 
 // Roblox materials in the viewport (any mode: a slot keeps its Roblox material when Roblox mode is off)
 const robloxLook = (m) => m.robloxMaterial && !m.map && ROBLOX_MATERIALS[m.robloxMaterial];
@@ -81,6 +82,8 @@ export default {
   init(app) {
     app.robloxLink = new RobloxLink(app, ROBLOX_PARTS);
     app.robloxCollision = new CollisionPreview(app);
+    app.robloxAvatar = new AvatarPreview(app);
+    if (app.settings.get('robloxShowBody')) setTimeout(() => app.robloxAvatar.refresh(), 0);
     if (app.settings.get('robloxShowCollision')) setTimeout(() => app.robloxCollision.refresh(), 0);
     const need = (name) => { const o = app.sm.resolve(name); if (!o) throw new Error('Object not found: ' + name); return o; };
     app.commands.register({
@@ -113,6 +116,46 @@ export default {
       description: 'Show or hide the Roblox collision preview (approximate shapes Studio builds for each object\'s CollisionFidelity). Returns the number of convex pieces per object.',
       params: { on: 'bool' },
       run: (a, p) => { a.robloxCollision.show(p.on !== false); return { on: a.robloxCollision.on, objects: a.robloxCollision.on ? a.robloxCollision.report() : [] }; },
+    });
+    const typeList = Object.keys(ACCESSORY_TYPES).join(', ');
+    app.commands.register({
+      name: 'roblox_avatar_body',
+      description: `Show or hide the Roblox reference body (a blocky stand-in with R15 proportions, 5.2 studs tall, facing -Z) with its attachment points and each accessory's allowed bounding box (green: fits, red: sticks out). scale: ${BODY_SCALES.join(' | ')} picks which size limits apply.`,
+      params: { on: 'bool', scale: 'string?' },
+      run: (a, p) => {
+        if (p.scale != null) { if (!BODY_SCALES.includes(p.scale)) throw new Error('scale: ' + BODY_SCALES.join(' | ')); a.settings.set('robloxBodyScale', p.scale); }
+        a.robloxAvatar.show(p.on !== false);
+        a.events.emit('extensions');
+        return { on: a.robloxAvatar.on, scale: a.settings.get('robloxBodyScale') };
+      },
+    });
+    app.commands.register({
+      name: 'roblox_set_accessory',
+      description: `Mark objects as Roblox rigid accessories: type ${typeList} (null clears it), attachment optional (e.g. FaceFrontAttachment, LeftShoulderAttachment; default: the type's main one). move: true centres them in their allowed box on the reference body.`,
+      params: { objects: 'string[]', type: 'string|null', attachment: 'string?', move: 'bool?' },
+      run: (a, p) => {
+        if (p.type != null && !ACCESSORY_TYPES[p.type]) throw new Error('type: ' + typeList);
+        if (p.type && p.attachment && !ACCESSORY_TYPES[p.type].at[p.attachment]) throw new Error(`${p.type} attachments: ${Object.keys(ACCESSORY_TYPES[p.type].at).join(', ')}`);
+        const objs = (p.objects || []).map(need);
+        for (const o of objs) {
+          o.userData.vf.props.robloxAccessory = p.type ? { type: p.type, attachment: p.attachment || Object.keys(ACCESSORY_TYPES[p.type].at)[0] } : null;
+          if (p.type && p.move) moveToAttachment(o, a.settings.get('robloxBodyScale') || 'Normal');
+        }
+        if (p.move) a.sm.transformsCommitted(objs);
+        a.commit('Accessory type');
+        a.robloxAvatar.schedule();
+        return objs.map((o) => ({ name: o.name, accessory: accessoryOf(o) }));
+      },
+    });
+    app.commands.register({
+      name: 'roblox_check_accessory',
+      description: 'Check accessories against Roblox\'s rigid-accessory rules: 4,000 triangles, one material, texture up to 2048 px, opaque, Plastic, watertight, size and position inside the allowed box at its attachment (on the reference body, at the chosen body scale). Default: every object with an accessory type.',
+      params: { objects: 'string[]?' },
+      run: (a, p) => {
+        const objs = p.objects?.length ? p.objects.map(need) : a.sm.objects.filter((o) => accessoryOf(o));
+        if (!objs.length) throw new Error('No accessories: set one with roblox_set_accessory (or Object tab → Roblox → Accessory).');
+        return objs.map((o) => checkAccessory(a, o));
+      },
     });
     app.commands.register({
       name: 'roblox_live_link',
@@ -159,12 +202,40 @@ export default {
       { label: 'Install Studio Plugin…', tip: 'Put the Vertex Forge Link plugin into Roblox Studio\'s Plugins folder (restart Studio after).', action: async () => { try { const r = await installPlugin(app); app.ui.dialog({ title: 'Studio plugin installed', body: el('div', { style: 'max-width:460px' }, el('div', {}, 'Installed to:'), el('div', { class: 'vf-hint' }, r.file), el('ol', { class: 'vf-list' }, el('li', {}, 'Restart Roblox Studio (or open it) and open your place.'), el('li', {}, 'Here: Roblox → Live Link to Studio.'), el('li', {}, 'In Studio: Plugins tab → Vertex Forge → Live Link. Studio may ask to let the plugin connect to localhost: allow it.'), el('li', {}, 'Your scene shows up in Workspace → VertexForge and follows your changes. Roblox parts come in as real Parts and are saved with the place. Other meshes come in as a live preview, which Roblox does not save: select them and click Keep to upload them (and their textures) and keep them in the place. They stay linked: moves show straight away, shape and texture changes at the next Keep.'))) }); } catch (e) { app.toast('Could not install the plugin: ' + e.message, 'error'); } } },
       { separator: true },
       { label: (app.robloxCollision?.on ? '✓ ' : '') + 'Show Collision', tip: 'Draw roughly what Studio builds for each object\'s collision (set per object in the Object tab: Default, Hull, Box, Precise).', action: () => { app.robloxCollision.show(!app.robloxCollision.on); app.events.emit('extensions'); } },
+      { label: 'Avatar', tip: 'Tools for Roblox avatar accessories (hats, hair, face, back items…).', submenu: [
+        { label: (app.robloxAvatar?.on ? '✓ ' : '') + 'Show Reference Body', tip: 'A stand-in Roblox body with its attachment points, and each accessory\'s allowed box (green fits, red sticks out).', action: () => { try { app.robloxAvatar.show(!app.robloxAvatar.on); } catch (e) { app.toast(e.message, 'error'); } app.events.emit('extensions'); } },
+        { label: 'Body Scale', tip: 'Which of Roblox\'s size limits apply: Normal, Slender or Classic.', submenu: BODY_SCALES.map((s) => ({ label: ((app.settings.get('robloxBodyScale') || 'Normal') === s ? '✓ ' : '') + s, action: () => { app.settings.set('robloxBodyScale', s); app.events.emit('extensions'); } })) },
+        { separator: true },
+        { label: 'Make Accessory', tip: 'Set the selected object\'s accessory type and move it to its attachment on the reference body.', submenu: Object.entries(ACCESSORY_TYPES).map(([k, t]) => ({ label: t.label, action: () => makeAccessory(app, k) })) },
+        { label: 'Move to Attachment', tip: 'Centre the selected accessories in their allowed box on the reference body.', action: () => { const objs = app.sm.selection.filter((o) => accessoryOf(o)); if (!objs.length) return app.toast('Select an accessory first (Object tab → Roblox → Accessory).', 'error'); for (const o of objs) moveToAttachment(o, app.settings.get('robloxBodyScale') || 'Normal'); app.sm.transformsCommitted(objs); app.commit('Move to attachment'); app.robloxAvatar.schedule(); } },
+        { label: 'Check Accessories…', tip: 'Check accessories against Roblox\'s rules: triangles, one material, texture size, watertight, size and position.', action: () => showAccessoryCheck(app) },
+      ] },
       { label: 'Check Triangles & Sizes', tip: `Lists objects over ${TRI_LIMIT.toLocaleString()} triangles or 2048 studs.`, action: () => showCheck(app) },
       { separator: true },
       { label: (studs ? '✓ ' : '') + 'Grid in Studs', tip: 'Floor grid and grid snapping in studs (1 stud = 0.28 m).', action: () => { app.settings.set('gridUnit', studs ? 'm' : 'stud'); app.events.emit('extensions'); } },
     ];
   },
 };
+
+function makeAccessory(app, type) {
+  const objs = app.sm.selection.filter((o) => o.isMesh);
+  if (!objs.length) return app.toast('Select the mesh to make into an accessory first.', 'error');
+  app.commands.run('roblox_set_accessory', { objects: objs.map((o) => o.userData.vf.id), type, move: true })
+    .then(() => { if (!app.robloxAvatar.on) { app.robloxAvatar.show(true); app.events.emit('extensions'); } app.ui.renderProperties?.(); })
+    .catch((e) => app.toast(e.message, 'error'));
+}
+
+function showAccessoryCheck(app) {
+  const objs = app.sm.objects.filter((o) => accessoryOf(o));
+  if (!objs.length) return app.toast('No accessories yet: select a mesh, then Roblox → Avatar → Make Accessory.', 'error');
+  const rows = objs.map((o) => checkAccessory(app, o));
+  const body = el('div', { style: 'min-width:460px;max-width:620px;max-height:60vh;overflow:auto' },
+    ...rows.map((r) => el('div', { style: 'margin-bottom:10px' },
+      el('b', {}, `${r.ok ? '✓' : '✗'} ${r.name}`, el('span', { class: 'vf-hint' }, ` · ${r.type} at ${r.attachment} · ${r.scale} body`)),
+      el('ul', { class: 'vf-list' }, ...r.items.map((i) => el('li', { style: `color:${i.ok ? 'var(--ok)' : i.warn ? 'var(--accent)' : 'var(--danger)'}` }, (i.ok ? '✓ ' : i.warn ? '! ' : '✗ ') + i.text))))),
+    el('div', { class: 'vf-hint' }, 'Roblox checks more when you upload (Studio\'s Accessory Fitting Tool and validation). The reference body is an approximation.'));
+  app.ui.dialog({ title: 'Accessory check', body });
+}
 
 async function installPlugin(app) {
   if (!app.native?.robloxInstallPlugin) throw new Error('Installing the plugin needs the desktop app.');
