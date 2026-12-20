@@ -103,11 +103,13 @@ export class App {
     this.updateTitle();
   }
 
-  /** Items of every Add menu: shapes, lights, and the Roblox parts while Roblox mode is on. */
+  /** Items of every Add menu: shapes, Roblox parts, lights. */
   addMenu() {
     const shapes = Object.entries(this.PRIMITIVES).filter(([, p]) => !p.group).map(([k, p]) => ({ label: p.label, action: () => this.addPrimitive(k) }));
-    const roblox = this.settings.get('robloxMode') ? Object.entries(this.PRIMITIVES).filter(([, p]) => p.group === 'roblox').map(([k, p]) => ({ label: p.label, tip: p.tip, action: () => this.addPrimitive(k) })) : [];
-    return [...(roblox.length ? [{ label: 'Roblox Part', submenu: roblox }, { separator: true }] : []), ...shapes, { separator: true }, ...(this.lightMenu?.() || [])];
+    const roblox = { label: 'Roblox Part', submenu: Object.entries(this.PRIMITIVES).filter(([, p]) => p.group === 'roblox').map(([k, p]) => ({ label: p.label, tip: p.tip, action: () => this.addPrimitive(k) })) };
+    // always there; first in Roblox mode, after the shapes otherwise
+    if (this.settings.get('robloxMode')) return [roblox, { separator: true }, ...shapes, { separator: true }, ...(this.lightMenu?.() || [])];
+    return [...shapes, roblox, { separator: true }, ...(this.lightMenu?.() || [])];
   }
 
   addPrimitive(type, opts = {}, commit = true) {

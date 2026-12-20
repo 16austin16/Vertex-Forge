@@ -134,7 +134,7 @@ Turn it on with **Game Tools ▾ → Roblox** in the top-right corner (FiveM mod
 - draws the floor grid in **studs** (1 stud = 0.28 m) and snaps in studs. View → Grid in Studs does this on its own too;
 - makes **Export** (Ctrl+E) use the **Roblox Studio** preset: sizes in studs, Y up, `.glb` (each object becomes a MeshPart with its pivot at the object's origin) or `.obj`; meshes over 20,000 triangles are split into parts so Studio doesn't simplify them; textures are limited to 1024 px; parts bigger than 2048 studs are reported. In Studio's 3D Importer set **File Dimensions → Scale Unit** to **Stud**;
 - writes **SurfaceAppearance** maps next to the export (`<name> textures` folder): a color, normal, roughness and metalness PNG per material, plus a README listing which MeshPart uses which. Insert a SurfaceAppearance into each MeshPart and set its four maps. The `.glb` carries tangents, which Roblox needs to show normal maps (`.obj` can't); tick **Flip normal map green** if bumps look like dents;
-- adds **Add → Roblox Part**: Block, Wedge, Corner Wedge, Cylinder and Sphere, each 1 × 1 × 1 stud, in Roblox's grey and orientation;
+- puts **Add → Roblox Part** first in the Add menu (it is there in every mode): Block, Wedge, Corner Wedge, Cylinder and Sphere, each 1 × 1 × 1 stud, in Roblox's grey and orientation;
 - adds a **Roblox** menu with **Add Part** and **Check Triangles & Sizes**. MCP: `roblox_check`, and `export` with `preset: "roblox"`.
 
 > The XML formats follow CodeWalker and Sollumz sources but have not yet been converted in CodeWalker and loaded in game. Please report anything that fails to import.

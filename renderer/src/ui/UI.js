@@ -1336,7 +1336,7 @@ export class UI {
     K('Ctrl+S | Ctrl+O | Ctrl+N', 'Save / open / new');
     K('Ctrl+I | Ctrl+E', 'Import / export (auto-triangulated + optimised); Preset → Roblox Studio for Roblox');
     K('Game Tools ▾', 'Top right: turn on FiveM / GTA V or Roblox tools (one at a time)');
-    K('Add → Roblox Part', 'Roblox mode: Block, Wedge, Corner Wedge, Cylinder, Sphere, 1 × 1 × 1 stud');
+    K('Add → Roblox Part', 'Block, Wedge, Corner Wedge, Cylinder, Sphere, 1 × 1 × 1 stud');
     K('View → Grid in Studs', 'Floor grid and grid snapping in Roblox studs (1 stud = 0.28 m)');
     K('Ctrl+Z | Ctrl+Y', 'Undo / redo');
     this.dialog({ title: 'Controls & Shortcuts', body: g });
