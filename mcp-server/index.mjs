@@ -271,6 +271,7 @@ command('export',
     split_tris: z.number().int().optional().describe('Split meshes over this many triangles into parts (0 = never)'),
     surface_maps: z.boolean().optional().describe('Roblox: also write SurfaceAppearance PNGs (color, normal, roughness, metalness) per material (default on with the roblox preset)'),
     flip_normal_green: z.boolean().optional().describe('Invert the green channel of those normal maps (if bumps look like dents)'),
+    own_folder: z.boolean().optional().describe('roblox preset: put the model in a new folder named after it inside the given folder, textures in its textures subfolder (default on; false = write to path as given)'),
   });
 command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply), GTA model XML (.ydr/.yft/.ydd .xml) or a GTA map (.ymap.xml). up_axis is the SOURCE file\'s up axis (Z for Blender / GTA OBJ exports; default Y).', {
   path: z.string().describe('Absolute file path'), up_axis: z.enum(['Y', 'Z']).optional(), scale: z.number().optional(),

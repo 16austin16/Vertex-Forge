@@ -267,8 +267,8 @@ export function registerCoreCommands(app) {
     run: (a, p) => renderView(a, p) });
 
   // ----- files -----
-  R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: ${Object.keys(EXPORT_PRESETS).join('|')} (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material in a "<name> textures" folder); other parameters override it. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps.`,
-    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?', preset: 'string?', split_tris: 'number?', surface_maps: 'bool?', flip_normal_green: 'bool?' },
+  R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: ${Object.keys(EXPORT_PRESETS).join('|')} (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps.`,
+    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?', preset: 'string?', split_tris: 'number?', surface_maps: 'bool?', flip_normal_green: 'bool?', own_folder: 'bool?' },
     run: async (a, p) => {
       let format = p.format || (p.preset && !/\.(glb|obj|gltf|stl|ply)$/i.test(p.path) ? null : p.path.split('.').pop().toLowerCase());
       let opts = { objects: p.objects, selectedOnly: p.selected_only };
@@ -276,6 +276,7 @@ export function registerCoreCommands(app) {
       if (p.split_tris != null) opts.splitTris = p.split_tris;
       if (p.surface_maps != null) opts.surfaceMaps = p.surface_maps;
       if (p.flip_normal_green != null) opts.flipNormalGreen = p.flip_normal_green;
+      if (p.own_folder != null) opts.ownFolder = p.own_folder;
       if (p.up_axis) opts.upAxis = p.up_axis;
       if (p.apply_transforms != null) opts.applyTransforms = p.apply_transforms;
       if (p.origin) opts.origin = p.origin;

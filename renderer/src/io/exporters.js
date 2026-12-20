@@ -24,7 +24,7 @@ export const EXPORT_PRESETS = {
     label: 'Roblox Studio',
     format: 'glb',
     formats: ['glb', 'obj'],
-    opts: { upAxis: 'Y', applyTransforms: false, scale: 1 / STUD, splitTris: 20000, maxTextureSize: 1024, maxPartSize: 2048, unit: 'studs', surfaceMaps: true, tangents: true },
+    opts: { upAxis: 'Y', applyTransforms: false, scale: 1 / STUD, splitTris: 20000, maxTextureSize: 1024, maxPartSize: 2048, unit: 'studs', surfaceMaps: true, tangents: true, ownFolder: true },
     hint: 'Sizes are written in studs (1 stud = 0.28 m). In Studio\'s 3D Importer set File Dimensions → Scale Unit to Stud. Each object becomes its own MeshPart (with .glb its pivot is the object\'s origin); meshes over 20,000 triangles are split into parts so Studio does not simplify them, and textures are limited to 1024 px. SurfaceAppearance maps (color, normal, roughness, metalness PNGs per material) go in a "<name> textures" folder next to the file, with a README saying which part uses which.',
   },
 };
@@ -62,6 +62,12 @@ export function prepare(objects, opts) {
 export async function exportObjects(objects, filePath, format, opts, native) {
   if (!objects.length) throw new Error('Nothing to export');
   const o = { ...DEFAULT_OPT, ...opts };
+  // ownFolder: <picked folder>/<name>/<name>.<ext>, so the model and its maps stay together.
+  // Not again when the picked folder already has the model's name (exporting over an earlier export).
+  if (o.ownFolder) {
+    const parent = filePath.replace(/[\\/][^\\/]*$/, ''), stem = stripExt(basename(filePath));
+    if (basename(parent).toLowerCase() !== stem.toLowerCase()) filePath = parent + '/' + stem + '/' + basename(filePath);
+  }
   if (format === 'glb' || format === 'gltf') o.upAxis = 'Y'; // glTF is Y-up by spec; importers convert
   if (format === 'gltf' || format === 'glb') o.applyTransforms = opts.applyTransforms ?? false;
   const prepared = prepare(objects, o);
@@ -385,7 +391,7 @@ export async function surfaceMaps(mm, { flipGreen = false } = {}) {
 
 /** Write SurfaceAppearance PNGs for every material used, plus a README with which part uses which maps. */
 async function writeSurfaceMaps(meshes, filePath, o, native, format) {
-  const dir = stripExt(filePath) + ' textures', files = [], byKey = new Map(), names = new Set();
+  const dir = o.ownFolder ? filePath.replace(/[\\/][^\\/]*$/, '') + '/textures' : stripExt(filePath) + ' textures', files = [], byKey = new Map(), names = new Set();
   for (const m of meshes) {
     const mats = m.mats || [m.mat];
     const used = [...new Set((m.groups?.length ? m.groups : [{ mat: 0 }]).map((g) => g.mat))];

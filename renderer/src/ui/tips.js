@@ -178,6 +178,7 @@ const T = {
   'roblox': 'Roblox tools: export to Roblox Studio, triangle and size check, stud grid.',
   'roblox part': 'Roblox\'s basic parts, 1 × 1 × 1 stud: Block, Wedge, Corner Wedge, Cylinder, Sphere.',
   'add part': 'Roblox\'s basic parts, 1 × 1 × 1 stud: Block, Wedge, Corner Wedge, Cylinder, Sphere.',
+  'own folder': 'Puts the model and its textures in a new folder named after the model, inside the folder you pick.',
   'export to roblox studio…': 'Export with the Roblox Studio preset: studs, one MeshPart per object, big meshes split.',
   'check triangles & sizes': 'Lists objects over 20,000 triangles or 2048 studs.',
   'grid in studs': 'Floor grid and grid snapping in studs (1 stud = 0.28 m).',
