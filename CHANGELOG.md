@@ -13,6 +13,7 @@
 - View → Grid in Studs (also Settings → Grid squares): the floor grid is drawn in Roblox studs and grid snapping moves in studs.
 
 ### Fixed
+- `.glb` / `.gltf` export: textures were upside down (mirrored top to bottom) compared with Vertex Forge. Normal-map bumps were already the right way. The Roblox SurfaceAppearance PNGs of a `.glb` export are now turned the same way as the images inside it, so maps you set by hand match the ones Studio fills in.
 - Export with Scale and Apply transforms off (e.g. .glb) scaled the objects but not their positions.
 
 ## 0.9.0-beta.6

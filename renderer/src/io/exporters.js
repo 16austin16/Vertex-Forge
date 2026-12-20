@@ -264,7 +264,8 @@ async function writeGLTF(meshes, binary, opts = {}) {
   const loadTex = async (url, srgb) => {
     const tex = await texLoader.loadAsync(url);
     tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    tex.flipY = false;
+    // as in the viewport (flipY true); GLTFExporter then flips the image so it reads right with glTF's top-left UV origin
+    tex.flipY = true;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     return tex;
   };
@@ -367,6 +368,14 @@ function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++)
 const matKey = (mm) => [mm.name, mm.color, mm.roughness, mm.metalness, mm.opacity, mm.map && hashStr(mm.map), mm.normalMap && hashStr(mm.normalMap), mm.specMap && hashStr(mm.specMap)].join('|');
 const loadImage = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read a texture')); i.src = url; });
 
+/** PNG base64 turned upside down. */
+async function flipV(b64) {
+  const img = await loadImage('data:image/png;base64,' + b64);
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext('2d'); g.translate(0, c.height); g.scale(1, -1); g.drawImage(img, 0, 0);
+  return c.toDataURL('image/png').split(',')[1];
+}
+
 /** Draw an image (or nothing) into w × h pixels, let fn(r,g,b,a,i) change each pixel, return PNG base64. */
 function pixels(w, h, img, fn) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -439,8 +448,11 @@ async function writeSurfaceMaps(meshes, filePath, o, native, format) {
   for (const e of byKey.values()) {
     const maps = await surfaceMaps(e.mm, { flipGreen: !!o.flipNormalGreen });
     const list = [];
-    for (const [k, b64] of Object.entries(maps)) {
+    for (let [k, b64] of Object.entries(maps)) {
       if (!b64) continue;
+      // glTF's UVs start at the image's top-left, so the glb holds its images upside down compared with
+      // .obj (and the viewport). Write the PNGs the way the glb has them, so hand-set maps match Studio's.
+      if (format === 'glb' || format === 'gltf') b64 = await flipV(b64);
       const f = dir + '/' + e.name + '_' + k + '.png';
       await native.writeFile(f, b64, 'base64'); files.push(f); list.push(k + ': ' + basename(f));
     }
