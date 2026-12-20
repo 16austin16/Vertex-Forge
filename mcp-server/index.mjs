@@ -260,13 +260,15 @@ server.registerTool('screenshot', {
 
 // ----- files
 command('export',
-  'Export to a file (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj | glb | gltf | stl | ply (defaults to the path extension). up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0.',
+  'Export to a file (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj | glb | gltf | stl | ply (defaults to the path extension). up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset roblox = Roblox Studio export.',
   {
     path: z.string().describe('Absolute output file path'),
     format: z.enum(['obj', 'glb', 'gltf', 'stl', 'ply']).optional(),
     objects: ObjRefs.optional(), selected_only: z.boolean().optional(),
     up_axis: z.enum(['Y', 'Z']).optional(), apply_transforms: z.boolean().optional(),
     origin: Vec3('[x,y,z]').optional(), weld_distance: z.number().optional(), scale: z.number().optional(),
+    preset: z.enum(['roblox']).optional().describe('roblox: Roblox Studio (studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px); other parameters override it'),
+    split_tris: z.number().int().optional().describe('Split meshes over this many triangles into parts (0 = never)'),
   });
 command('import', 'Import a model file (obj, glb, gltf, fbx, stl, ply), GTA model XML (.ydr/.yft/.ydd .xml) or a GTA map (.ymap.xml). up_axis is the SOURCE file\'s up axis (Z for Blender / GTA OBJ exports; default Y).', {
   path: z.string().describe('Absolute file path'), up_axis: z.enum(['Y', 'Z']).optional(), scale: z.number().optional(),

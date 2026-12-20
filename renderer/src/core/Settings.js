@@ -9,6 +9,7 @@ const DEFAULTS = {
   flyMode: 'free',          // 'free' (fly where you look) | 'horizontal'
   smoothing: true,
   gridSize: 1,              // snap / grid cell (m)
+  gridUnit: 'm',            // floor grid squares: 'm' (1 m) | 'stud' (Roblox, 0.28 m)
   gridHeight: 0,            // height (Y) of the floor grid / ground plane for placing objects
   snapOn: false,            // magnet: snap while moving (Ctrl flips it)
   snapTo: 'grid',           // grid | auto | vertex | edge | midpoint | face
@@ -20,10 +21,12 @@ const DEFAULTS = {
   showWireframe: false,
   backfaceHighlight: false,
   fivemMode: false,         // optional FiveM / GTA V toolset
+  robloxMode: false,        // optional Roblox toolset (stud grid, Roblox export); never on with fivemMode
   fivemPrefix: 'mlo',
   exportUpAxis: 'Z',        // 'Y' | 'Z'
   exportWeldDistance: 0.0001,
   exportFormat: 'obj',
+  exportPreset: '',         // '' (own settings) | a key of EXPORT_PRESETS
   recentFiles: [],
   favProps: [],             // library favorites: prop names
   favTextures: [],          // and texture ids (ytd|name)

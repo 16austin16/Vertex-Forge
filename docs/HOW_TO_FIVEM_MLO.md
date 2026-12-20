@@ -9,7 +9,7 @@ This guide takes you from an empty scene to an interior (MLO) you can walk into 
 ## 0. One-time setup
 
 1. **Install and run** Vertex Forge (see the [README](../README.md)): `npm install`, then `npm start`.
-2. **Turn on FiveM mode** with the **FiveM Mode** toggle in the top-right corner. This adds a **FiveM** menu, a **FiveM** tab in the properties panel, and object badges in the outliner (ROOM, PORTAL, COL, ENT, LOD, EXT).
+2. **Turn on FiveM mode**: click **Game Tools ▾** in the top-right corner and pick **FiveM / GTA V**. This adds a **FiveM** menu, a **FiveM** tab in the properties panel, and object badges in the outliner (ROOM, PORTAL, COL, ENT, LOD, EXT).
 3. **Install the converter** so exports come out as binary game files:
    1. On GitHub, open **Releases → gta-tool-latest** (or **Actions → Build GTA helper**) and download `vf-gtatex-win-x64.zip`.
    2. In Vertex Forge, choose **File → Settings → GTA tools → Install converter from zip…**.

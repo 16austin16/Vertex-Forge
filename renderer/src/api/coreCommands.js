@@ -6,7 +6,7 @@ import { remapFaceData } from '../edit/EditMode.js';
 import * as THREE from 'three';
 import { EditMesh } from '../core/EditMesh.js';
 import { PRIMITIVES } from '../core/primitives.js';
-import { EXPORT_FORMATS } from '../io/exporters.js';
+import { EXPORT_FORMATS, EXPORT_PRESETS, presetOptions } from '../io/exporters.js';
 
 const deg = THREE.MathUtils.radToDeg, rad = THREE.MathUtils.degToRad;
 
@@ -267,11 +267,13 @@ export function registerCoreCommands(app) {
     run: (a, p) => renderView(a, p) });
 
   // ----- files -----
-  R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0.`,
-    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?' },
+  R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: ${Object.keys(EXPORT_PRESETS).join('|')} (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px); other parameters override it.`,
+    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?', preset: 'string?', split_tris: 'number?' },
     run: async (a, p) => {
-      const format = p.format || p.path.split('.').pop().toLowerCase();
-      const opts = { objects: p.objects, selectedOnly: p.selected_only };
+      let format = p.format || (p.preset && !/\.(glb|obj|gltf|stl|ply)$/i.test(p.path) ? null : p.path.split('.').pop().toLowerCase());
+      let opts = { objects: p.objects, selectedOnly: p.selected_only };
+      if (p.preset) { const r = presetOptions(p.preset, format); format = r.format; opts = { ...r.opts, ...opts }; }
+      if (p.split_tris != null) opts.splitTris = p.split_tris;
       if (p.up_axis) opts.upAxis = p.up_axis;
       if (p.apply_transforms != null) opts.applyTransforms = p.apply_transforms;
       if (p.origin) opts.origin = p.origin;

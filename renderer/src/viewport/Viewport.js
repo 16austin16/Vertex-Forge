@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { FlyCamera } from './FlyCamera.js';
+import { STUD } from '../io/exporters.js';
 
 const SEL_COLOR = 0xf29a1f, ACTIVE_COLOR = 0xffd27a;
 
@@ -94,17 +95,21 @@ export class Viewport {
     this.grid.visible = this.app.settings.get('showGrid');
     this.app.settings.on('change:showGrid', (v) => { this.grid.visible = v; this.requestRender(); });
     this.app.settings.on('change:gridHeight', () => this.requestRender());
+    this.app.settings.on('change:gridUnit', () => { this._updateGrid(); this.requestRender(); });
   }
 
   /** Ground plane at the grid height (for placing objects). */
   groundPlane() { return new THREE.Plane(new THREE.Vector3(0, 1, 0), -(+this.app.settings.get('gridHeight') || 0)); }
 
-  /** Keep the grid under the camera; cell size 1 m near the ground, 10 m / 100 m … higher up. */
+  /** Grid square size in metres: 1 m, or 1 stud (0.28 m) for Roblox. */
+  gridUnit() { return this.app.settings.get('gridUnit') === 'stud' ? STUD : 1; }
+
+  /** Keep the grid under the camera; cell size 1 unit (m or stud) near the ground, 10 / 100 … higher up. */
   _updateGrid() {
     const c = this.camera.position;
     const gy = +this.app.settings.get('gridHeight') || 0;
-    const h = Math.abs(c.y - gy);
-    const scale = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, h / 25)))));
+    const h = Math.abs(c.y - gy), u = this.gridUnit();
+    const scale = u * Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, h / 25 / u)))));
     const step = 10 * scale; // major cell
     this.gridMove.scale.setScalar(scale);
     this.gridMove.position.set(Math.round(c.x / step) * step, gy, Math.round(c.z / step) * step);

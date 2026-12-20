@@ -11,6 +11,33 @@ export const EXPORT_FORMATS = {
   ply: { label: 'PLY (binary)', ext: 'ply' },
 };
 
+/** Roblox: 1 stud = 0.28 m (Roblox's own avatar scale). */
+export const STUD = 0.28;
+
+/**
+ * Ready-made export settings. Each preset fills the export dialog / `export` command options.
+ * Roblox Studio's 3D Importer simplifies (and can distort) any mesh over about 20,000 triangles, and parts can't be
+ * bigger than 2048 studs, so the preset splits big meshes and warns about oversize parts.
+ */
+export const EXPORT_PRESETS = {
+  roblox: {
+    label: 'Roblox Studio',
+    format: 'glb',
+    formats: ['glb', 'obj'],
+    opts: { upAxis: 'Y', applyTransforms: false, scale: 1 / STUD, splitTris: 20000, maxTextureSize: 1024, maxPartSize: 2048, unit: 'studs' },
+    hint: 'Sizes are written in studs (1 stud = 0.28 m). In Studio\'s 3D Importer set File Dimensions → Scale Unit to Stud. Each object becomes its own MeshPart (with .glb its pivot is the object\'s origin); meshes over 20,000 triangles are split into parts so Studio does not simplify them, and textures are limited to 1024 px.',
+  },
+};
+
+/** Options for a preset and format. OBJ has no object transforms, so its points are always written in place. */
+export function presetOptions(name, format) {
+  const p = EXPORT_PRESETS[name];
+  if (!p) throw new Error('Unknown export preset: ' + name + ' (known: ' + Object.keys(EXPORT_PRESETS).join(', ') + ')');
+  const f = format || p.format;
+  if (!p.formats.includes(f)) throw new Error(`The ${p.label} preset exports ${p.formats.join(' or ')}, not ${f}`);
+  return { format: f, opts: { ...p.opts, ...(f === 'obj' ? { applyTransforms: true } : {}) } };
+}
+
 const sanitize = (s) => String(s).replace(/[^\w.-]+/g, '_');
 const basename = (p) => p.replace(/^.*[\\/]/, '');
 const dirname = (p) => p.replace(/[\\/][^\\/]*$/, '');
@@ -37,7 +64,28 @@ export async function exportObjects(objects, filePath, format, opts, native) {
   const o = { ...DEFAULT_OPT, ...opts };
   if (format === 'glb' || format === 'gltf') o.upAxis = 'Y'; // glTF is Y-up by spec; importers convert
   if (format === 'gltf' || format === 'glb') o.applyTransforms = opts.applyTransforms ?? false;
-  const { meshes, total } = prepare(objects, o);
+  const prepared = prepare(objects, o);
+  const { total } = prepared;
+  let meshes = prepared.meshes;
+  const warnings = [];
+  if (o.splitTris > 0) {
+    meshes = meshes.flatMap((m) => {
+      const parts = splitMesh(m, o.splitTris);
+      if (parts.length > 1) warnings.push(`${m.name}: ${(m.indices.length / 3).toLocaleString()} triangles, split into ${parts.length} parts (${parts.map((p) => p.name).join(', ')})`);
+      return parts;
+    });
+  }
+  if (o.maxPartSize > 0) {
+    for (const m of meshes) {
+      const s = meshSize(m), big = Math.max(...s);
+      if (big > o.maxPartSize) warnings.push(`${m.name}: ${s.map((x) => Math.round(x)).join(' × ')} ${o.unit || 'units'}, bigger than the ${o.maxPartSize} limit. Split it into smaller objects.`);
+    }
+  }
+  if (o.maxTextureSize > 0) {
+    const done = new Map(); // the same image is shrunk once
+    const cap = (u) => { if (!done.has(u)) done.set(u, capTexture(u, o.maxTextureSize)); return done.get(u); };
+    for (const m of meshes) for (const mm of m.mats || [m.mat]) for (const k of ['map', 'normalMap', 'specMap']) if (typeof mm?.[k] === 'string' && mm[k].startsWith('data:image/')) mm[k] = await cap(mm[k]);
+  }
   const files = [];
   if (format === 'obj') {
     const { obj, mtl, textures } = writeOBJ(meshes, basename(stripExt(filePath)) + '.mtl');
@@ -61,7 +109,83 @@ export async function exportObjects(objects, filePath, format, opts, native) {
     await native.writeFile(filePath, arrayBufferToBase64(writePLY(meshes)), 'base64');
     files.push(filePath);
   } else throw new Error('Unknown export format: ' + format);
-  return { files, report: { ...total, perObject: meshes.map((m) => m.report) } };
+  return { files, report: { ...total, perObject: meshes.map((m) => m.report), warnings } };
+}
+
+/** Size of a mesh's own points (x, y, z extent) in file units, including the object's own scale. */
+function meshSize(m) {
+  const P = m.positions, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const sc = new THREE.Vector3(); m.matrix.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
+  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], P[i + k]); hi[k] = Math.max(hi[k], P[i + k]); }
+  if (!P.length) return [0, 0, 0];
+  const s = [Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z)];
+  return hi.map((h, k) => (h - lo[k]) * s[k]);
+}
+
+/**
+ * Split an export mesh into parts of at most maxTris triangles. Parts are cut in half along the longest side
+ * again and again, so each part is a compact piece of the model; triangles stay sorted by material.
+ */
+export function splitMesh(m, maxTris) {
+  const triCount = m.indices.length / 3;
+  if (triCount <= maxTris) return [m];
+  const I = m.indices, P = m.positions;
+  const triMat = new Int32Array(triCount);
+  for (const g of m.groups || []) triMat.fill(g.mat, g.start / 3, (g.start + g.count) / 3);
+  const cen = new Float32Array(triCount * 3);
+  for (let t = 0; t < triCount; t++) for (let k = 0; k < 3; k++) cen[3 * t + k] = (P[3 * I[3 * t] + k] + P[3 * I[3 * t + 1] + k] + P[3 * I[3 * t + 2] + k]) / 3;
+  const pieces = [];
+  const cut = (tris) => {
+    if (tris.length <= maxTris) return pieces.push(tris);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const t of tris) for (let k = 0; k < 3; k++) { const v = cen[3 * t + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    const ax = [0, 1, 2].reduce((b, k) => (hi[k] - lo[k] > hi[b] - lo[b] ? k : b), 0);
+    const sorted = Array.from(tris).sort((a, b) => cen[3 * a + ax] - cen[3 * b + ax]);
+    const half = sorted.length >> 1;
+    cut(sorted.slice(0, half)); cut(sorted.slice(half));
+  };
+  cut(Array.from({ length: triCount }, (_, i) => i));
+  const pad = String(pieces.length).length;
+  return pieces.map((tris, pi) => {
+    tris.sort((a, b) => triMat[a] - triMat[b] || a - b);
+    const remap = new Map(), idx = new Uint32Array(tris.length * 3), groups = [];
+    const pos = [], nor = [], uv = [], cols = m.colours ? Object.fromEntries(Object.keys(m.colours).map((c) => [c, []])) : null;
+    tris.forEach((t, j) => {
+      const mat = triMat[t];
+      if (!groups.length || groups[groups.length - 1].mat !== mat) groups.push({ mat, start: j * 3, count: 0 });
+      groups[groups.length - 1].count += 3;
+      for (let c = 0; c < 3; c++) {
+        const v = I[3 * t + c];
+        let n = remap.get(v);
+        if (n === undefined) {
+          n = remap.size; remap.set(v, n);
+          pos.push(P[3 * v], P[3 * v + 1], P[3 * v + 2]);
+          nor.push(m.normals[3 * v], m.normals[3 * v + 1], m.normals[3 * v + 2]);
+          uv.push(m.uvs[2 * v], m.uvs[2 * v + 1]);
+          if (cols) for (const ch in cols) for (let q = 0; q < 4; q++) cols[ch].push(m.colours[ch][4 * v + q]);
+        }
+        idx[3 * j + c] = n;
+      }
+    });
+    const name = `${m.name}_${String(pi + 1).padStart(pad, '0')}`;
+    const colours = cols ? Object.fromEntries(Object.entries(cols).map(([c, a]) => [c, new Uint8Array(a)])) : null;
+    return {
+      ...m, name, positions: new Float32Array(pos), normals: new Float32Array(nor), uvs: new Float32Array(uv), indices: idx, groups, colours,
+      report: { ...m.report, name, before: { ...m.report.before }, after: { verts: remap.size, tris: tris.length, materials: groups.length } },
+    };
+  });
+}
+
+/** A texture no bigger than max px on its longest side (as a data URL); smaller ones are returned unchanged. */
+async function capTexture(url, max) {
+  if (!max) return url;
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read a texture')); i.src = url; });
+  const big = Math.max(img.naturalWidth, img.naturalHeight);
+  if (big <= max) return url;
+  const k = max / big, c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
 }
 
 // ---------- OBJ ----------

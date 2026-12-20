@@ -47,6 +47,7 @@ export default {
   },
 
   onEnable(app) {
+    if (app.settings.get('robloxMode')) app.settings.set('robloxMode', false); // one game mode at a time
     const g = app.settings.get('gridSize');
     if (g !== 1) { state.savedGrid = g; app.settings.set('gridSize', 1); }
     sceneData(app);

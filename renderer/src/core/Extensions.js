@@ -20,7 +20,7 @@ export class Extensions {
   }
 
   async loadBuiltins() {
-    const mods = await Promise.allSettled([import('../fivem/index.js')]);
+    const mods = await Promise.allSettled([import('../fivem/index.js'), import('../roblox/index.js')]);
     for (const m of mods) {
       if (m.status === 'fulfilled' && m.value?.default) this.register(m.value.default);
       else if (m.status === 'rejected') console.warn('[extensions] failed to load', m.reason);

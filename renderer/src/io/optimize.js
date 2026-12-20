@@ -106,7 +106,11 @@ export function buildExportMesh(obj, opts = {}) {
       arr[i + 1] = -z; arr[i + 2] = y; // Y-up → Z-up (rotate +90° about X)
     }
   }
-  if (o.scale !== 1) for (let i = 0; i < positions.length; i++) positions[i] *= o.scale;
+  if (o.scale !== 1) {
+    for (let i = 0; i < positions.length; i++) positions[i] *= o.scale;
+    // kept transforms: local points are scaled, so the placement must be too (S·M·S⁻¹ = M with the translation scaled)
+    if (!o.applyTransforms) for (const k of [12, 13, 14]) matrix.elements[k] *= o.scale;
+  }
 
   // vertex-cache optimisation per material group
   let indices = idx;

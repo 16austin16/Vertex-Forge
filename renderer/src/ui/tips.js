@@ -173,6 +173,12 @@ const T = {
   'tools': 'Helpers such as Pull Textures and Check Mesh.',
   'fivem mode': 'Turns the FiveM / GTA V tools on or off: rooms, portals, collision, props, validation and resource export.',
   'enable fivem mode': 'Turns the FiveM / GTA V tools on or off.',
+  'enable roblox mode': 'Turns the Roblox tools on or off: stud grid, Roblox Studio export preset, triangle check. FiveM mode turns off.',
+  'game tools': 'Choose a game toolset: FiveM / GTA V, Roblox, or off. Only one is on at a time.',
+  'roblox': 'Roblox tools: export to Roblox Studio, triangle and size check, stud grid.',
+  'export to roblox studio…': 'Export with the Roblox Studio preset: studs, one MeshPart per object, big meshes split.',
+  'check triangles & sizes': 'Lists objects over 20,000 triangles or 2048 studs.',
+  'grid in studs': 'Floor grid and grid snapping in studs (1 stud = 0.28 m).',
 
   // ---- settings ----
   'fly speed': 'Camera speed in metres per second. Scroll while looking to change it.',
@@ -184,6 +190,8 @@ const T = {
   'fly mode': 'Free flies where you look. Horizontal keeps W and S level.',
   'smooth motion': 'Eases the camera in and out instead of stopping instantly.',
   'grid size m': 'Size of a grid square, and the step for grid snapping.',
+  'grid squares': 'Draw the floor grid in metres, or in Roblox studs (1 stud = 0.28 m). Grid snapping follows it.',
+  'grid in studs (roblox)': 'Draws the floor grid in Roblox studs (1 stud = 0.28 m) and snaps in studs. Click again for metres.',
   'grid height m': 'Height of the floor grid, where new objects are placed.',
   'rotate snap': 'Step for rotating with snapping on.',
   'every minutes': 'How often unsaved work is copied to a recovery file. 0 turns it off. Your own file only changes when you save.',
@@ -194,6 +202,8 @@ const T = {
   // ---- export / import ----
   'format/format': 'The kind of file to write.',
   'format': 'The kind of file to write.',
+  'preset': 'Ready-made settings for a program. Roblox Studio: sizes in studs, Y up, one MeshPart per object, big meshes split, textures at most 1024 px.',
+  'split big meshes': 'Cuts meshes over the program\'s triangle limit (Roblox: 20,000) into several parts, so the importer does not simplify them.',
   'objects': 'Export everything visible, or only the selection.',
   'scale': 'Size multiplier.',
   'source/from': 'Import a file, or a GTA V prop straight from your game.',

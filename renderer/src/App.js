@@ -9,7 +9,7 @@ import { PRIMITIVES } from './core/primitives.js';
 import { Viewport } from './viewport/Viewport.js';
 import { isTyping } from './viewport/FlyCamera.js';
 import { EditMode } from './edit/EditMode.js';
-import { exportObjects, EXPORT_FORMATS } from './io/exporters.js';
+import { exportObjects, EXPORT_FORMATS, STUD } from './io/exporters.js';
 import { importFile } from './io/importers.js';
 import { isYbnXml, parseYbnXml } from './io/ybnImport.js';
 import { dirOf, baseOf } from './io/texturePull.js';
@@ -460,6 +460,8 @@ export class App {
     this.sm.on('material', () => { this.viewport.requestRender(); this.events.emit('scene'); });
     this.sm.on('render', () => this.viewport.requestRender());
     this.settings.on('change:showWireframe', (v) => this.viewport.setWireframeOverlay(v));
+    // grid squares in studs (Roblox) or metres: snapping follows the squares
+    this.settings.on('change:gridUnit', (u) => this.settings.set('gridSize', u === 'stud' ? STUD : 1));
     this.viewport.fly.allowQE = () => this.mode === 'object';
   }
 

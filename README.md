@@ -22,7 +22,8 @@ A Blender-style 3D modeler built with Electron and Three.js. Its camera works li
   - reorders triangles for the GPU vertex cache (Forsyth's algorithm)
   - optionally converts Y-up to Z-up (for Blender, GTA V and CodeWalker) and bakes transforms
   - shows a before/after report
-- **FiveM mode (optional).** Toggle it in the top-right corner. It adds rooms, portals, collision objects with per-face materials, entity markers, LOD generation, poly-budget validation and a CodeWalker XML resource export (`.ydr.xml`, `.ybn.xml`, `.ytyp.xml`, `.ymap.xml`, `fxmanifest.lua`). When it is off, the app is a general-purpose modeler. See [docs/FIVEM_WISHLIST.md](docs/FIVEM_WISHLIST.md).
+- **Roblox mode (optional).** Pick it under **Game Tools ▾** in the top-right corner: stud grid, a Roblox Studio export preset (studs, one MeshPart per object, meshes over 20,000 triangles split, textures at most 1024 px) and a triangle/size check.
+- **FiveM mode (optional).** Pick it under **Game Tools ▾** in the top-right corner. It adds rooms, portals, collision objects with per-face materials, entity markers, LOD generation, poly-budget validation and a CodeWalker XML resource export (`.ydr.xml`, `.ybn.xml`, `.ytyp.xml`, `.ymap.xml`, `fxmanifest.lua`). When it is off, the app is a general-purpose modeler. See [docs/FIVEM_WISHLIST.md](docs/FIVEM_WISHLIST.md).
 - **MCP server.** Structured tools for creating and editing geometry, mesh checks, raycasts, rendering views as images, import/export and running scripts. See [mcp-server/README.md](mcp-server/README.md).
 
 ## Getting started
@@ -107,7 +108,7 @@ You don't have to memorise these: every shortcut also has an on-screen button. T
 
 📘 **Step-by-step guide: [How to make a FiveM MLO](docs/HOW_TO_FIVEM_MLO.md)**
 
-Turn it on with the **FiveM Mode** toggle in the top-right corner. It adds a **FiveM** menu, a **FiveM** properties tab and outliner badges (ROOM, PORTAL, COL, ENT, LOD):
+Turn it on with **Game Tools ▾ → FiveM / GTA V** in the top-right corner. It adds a **FiveM** menu, a **FiveM** properties tab and outliner badges (ROOM, PORTAL, COL, ENT, LOD):
 
 - **Object types:** drawable, collision (per-face materials such as CONCRETE or METAL_SOLID_SMALL), room, portal, entity (prop marker with archetype and flags) and LOD.
 - **MLO tools:** rooms fitted to geometry, portals with automatic winding checks, entity placement with snap-to-ground, walls with door/window openings, collision from selection, LOD generation.
@@ -123,6 +124,14 @@ Turn it on with the **FiveM Mode** toggle in the top-right corner. It adds a **F
 - **GTA V libraries:** the Library panel has tabs for the **GTA V Textures** catalog (298k textures, sorted into Brick, Concrete, Wood, Glass…) and the **GTA V Props** catalog (24k props). Link your game folder to pull textures straight from the game files, or click a prop to place it.
 
 FiveM commands use GTA coordinates (Z up). With FiveM mode off, its helper objects are never included in normal exports.
+
+## Roblox mode
+
+Turn it on with **Game Tools ▾ → Roblox** in the top-right corner (FiveM mode turns off). It:
+
+- draws the floor grid in **studs** (1 stud = 0.28 m) and snaps in studs. View → Grid in Studs does this on its own too;
+- makes **Export** (Ctrl+E) use the **Roblox Studio** preset: sizes in studs, Y up, `.glb` (each object becomes a MeshPart with its pivot at the object's origin) or `.obj`; meshes over 20,000 triangles are split into parts so Studio doesn't simplify them; textures are limited to 1024 px; parts bigger than 2048 studs are reported. In Studio's 3D Importer set **File Dimensions → Scale Unit** to **Stud**;
+- adds a **Roblox** menu with **Check Triangles & Sizes**. MCP: `roblox_check`, and `export` with `preset: "roblox"`.
 
 > The XML formats follow CodeWalker and Sollumz sources but have not yet been converted in CodeWalker and loaded in game. Please report anything that fails to import.
 

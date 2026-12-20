@@ -18,6 +18,7 @@ html, body { margin: 0; height: 100%; background: var(--bg0); overflow: hidden; 
 #menubar .fivem-toggle { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 12px; background: var(--bg2); cursor: pointer; }
 #menubar .fivem-toggle.on { background: #3b2a10; color: var(--accent); }
 #menubar .fivem-toggle .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-dim); }
+#menubar .fivem-toggle .caret { color: var(--fg-dim); font-size: 10px; margin-left: 2px; }
 #menubar .fivem-toggle.on .dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .dropdown { position: absolute; top: 100%; left: 0; min-width: 230px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px #0008; padding: 4px; z-index: 100; }
 .dropdown .item { display: flex; justify-content: space-between; gap: 20px; padding: 5px 10px; border-radius: 3px; white-space: nowrap; position: relative; }

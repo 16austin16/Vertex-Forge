@@ -6,7 +6,7 @@ import { tipTarget, tipFor } from './tips.js';
 import { SNAP_MODES } from '../viewport/Snapper.js';
 import * as THREE from 'three';
 import { el, vec3Input, numInput, row, section, btn, KEEP_OPEN } from './dom.js';
-import { EXPORT_FORMATS } from '../io/exporters.js';
+import { EXPORT_FORMATS, EXPORT_PRESETS, presetOptions } from '../io/exporters.js';
 import { ActionBar } from './ActionBar.js';
 import { showCollabDialog, collabChip } from '../collab/CollabUI.js';
 import { LibraryPanel } from './LibraryPanel.js';
@@ -196,6 +196,7 @@ export class UI {
         { label: 'Grid to Selection', action: () => a.gridToSelection() },
         { label: 'Grid Height…', action: async () => { const v = await this.prompt('Grid height (m, world Y)', String(a.settings.get('gridHeight') || 0)); if (v != null && isFinite(+v)) a.settings.set('gridHeight', +v); } },
         { label: 'Reset Grid Height', action: () => a.settings.set('gridHeight', 0) },
+        { label: (a.settings.get('gridUnit') === 'stud' ? '✓ ' : '') + 'Grid in Studs (Roblox)', action: () => { a.settings.set('gridUnit', a.settings.get('gridUnit') === 'stud' ? 'm' : 'stud'); this._buildMenubar(); this.toast(a.settings.get('gridUnit') === 'stud' ? 'Grid squares are 1 stud (0.28 m); grid snapping moves in studs' : 'Grid squares are 1 m again', 'info'); } },
         { label: (a.settings.get('showWireframe') ? '✓ ' : '') + 'Wireframe Overlay', action: () => { a.settings.set('showWireframe', !a.settings.get('showWireframe')); this._buildMenubar(); } },
         { label: 'X-ray (edit mode)', sc: 'Alt+Z', action: () => { a.edit.xray = !a.edit.xray; a.edit.rebuildOverlay(); } },
         { separator: true },
@@ -242,9 +243,18 @@ export class UI {
     this.actionBar?.mountQuickBar(bar);
     const up = this.app.updates?.button();
     if (up) bar.append(up);
-    const on = this.app.settings.get('fivemMode');
-    const t = el('div', { class: 'fivem-toggle' + (on ? ' on' : ''), title: 'Toggle the FiveM / GTA V toolset' }, el('span', { class: 'dot' }), 'FiveM Mode');
-    t.addEventListener('click', () => { this.app.settings.set('fivemMode', !this.app.settings.get('fivemMode')); });
+    // Game Tools: one optional toolset at a time (FiveM / GTA V or Roblox)
+    const S = this.app.settings;
+    const modes = [['', 'Off', 'Plain modelling, no game tools.'], ['fivemMode', 'FiveM / GTA V', 'MLO tools: rooms, portals, collision, props, checks and resource export (GTA coordinates, Z up).'], ['robloxMode', 'Roblox', 'Stud grid, Roblox Studio export preset (MeshParts, big meshes split) and a triangle check.']];
+    const cur = modes.find(([k]) => k && S.get(k)) || modes[0];
+    const t = el('div', { class: 'fivem-toggle' + (cur[0] ? ' on' : ''), 'data-tip': 'Game Tools: turn on the FiveM / GTA V or the Roblox toolset.' }, el('span', { class: 'dot' }), cur[0] ? `Game Tools: ${cur[1]}` : 'Game Tools', el('span', { class: 'caret' }, '▾'));
+    t.addEventListener('click', () => {
+      const r = t.getBoundingClientRect();
+      this._popup({ clientX: r.left - 8, clientY: r.bottom + 12 }, modes.map(([k, label, tip]) => ({
+        label: (k === cur[0] ? '✓ ' : '') + label, tip,
+        action: () => { for (const [o] of modes) if (o && o !== k && S.get(o)) S.set(o, false); if (k) S.set(k, true); },
+      })), 'Game Tools');
+    });
     bar.append(t);
   }
 
@@ -1078,7 +1088,7 @@ export class UI {
     let left = `${a.mode === 'edit' ? 'EDIT' : 'OBJECT'} · ${a.sm.selection.length} selected`;
     if (a.mode === 'edit' && a.edit.obj) left += ` · ${a.edit.selectedVertSet().size} verts / ${a.edit.selectedFaceSet().size} faces`;
     document.getElementById('status-left').textContent = left;
-    document.getElementById('status-right').textContent = `Objects ${st.objects} · Verts ${st.verts.toLocaleString()} · Faces ${st.faces.toLocaleString()} · Tris ${st.tris.toLocaleString()}${a.settings.get('fivemMode') ? ' · FiveM' : ''}`;
+    document.getElementById('status-right').textContent = `Objects ${st.objects} · Verts ${st.verts.toLocaleString()} · Faces ${st.faces.toLocaleString()} · Tris ${st.tris.toLocaleString()}${a.settings.get('fivemMode') ? ' · FiveM' : ''}${a.settings.get('robloxMode') ? ' · Roblox' : ''}`;
   }
 
   setStatus(msg) { document.getElementById('status-msg').textContent = msg || ''; }
@@ -1129,15 +1139,30 @@ export class UI {
 
   async showExportDialog() {
     const a = this.app;
+    const preset = el('select', { class: 'vf-select' }, el('option', { value: '' }, 'None (my settings below)'),
+      ...Object.entries(EXPORT_PRESETS).map(([k, p]) => el('option', { value: k, selected: k === a.settings.get('exportPreset') }, p.label)));
     const fmt = el('select', { class: 'vf-select' }, ...Object.entries(EXPORT_FORMATS).map(([k, f]) => el('option', { value: k, selected: k === a.settings.get('exportFormat') }, f.label)));
     const scope = el('select', { class: 'vf-select' }, el('option', { value: 'all' }, 'All visible objects'), el('option', { value: 'sel', selected: a.sm.selection.length > 0 }, `Selected (${a.sm.selection.length})`));
     const up = el('select', { class: 'vf-select' }, el('option', { value: 'Z', selected: a.settings.get('exportUpAxis') === 'Z' }, 'Z up (Blender, GTA V, CodeWalker)'), el('option', { value: 'Y', selected: a.settings.get('exportUpAxis') === 'Y' }, 'Y up (Unity, three.js, glTF)'));
     const apply = el('input', { type: 'checkbox', class: 'vf-check', checked: true });
     const weld = el('input', { class: 'vf-input', value: a.settings.get('exportWeldDistance') });
     const scale = el('input', { class: 'vf-input', value: '1' });
+    const split = el('input', { type: 'checkbox', class: 'vf-check', checked: true });
+    const presetHint = el('div', { class: 'vf-hint' });
+    const space = section('Space', row('Up axis', up), row('Apply transforms', apply), row('Scale', scale), el('div', { class: 'vf-hint' }, 'glTF is always Y-up by specification (importers convert). Apply transforms bakes world space into the vertices.'));
+    const presetBox = section('Preset settings', row('Split big meshes', split), presetHint);
+    const showPreset = () => {
+      const p = EXPORT_PRESETS[preset.value];
+      space.style.display = p ? 'none' : '';
+      presetBox.style.display = p ? '' : 'none';
+      for (const o of fmt.options) o.disabled = !!p && !p.formats.includes(o.value);
+      if (p && !p.formats.includes(fmt.value)) fmt.value = p.format;
+      if (p) presetHint.textContent = p.hint;
+    };
+    preset.addEventListener('change', () => { const p = EXPORT_PRESETS[preset.value]; if (p) fmt.value = p.format; showPreset(); });
     const body = el('div', { style: 'min-width:460px' },
-      section('Format', row('Format', fmt), row('Objects', scope)),
-      section('Space', row('Up axis', up), row('Apply transforms', apply), row('Scale', scale), el('div', { class: 'vf-hint' }, 'glTF is always Y-up by specification (importers convert). Apply transforms bakes world space into the vertices.')),
+      section('Format', row('Preset', preset), row('Format', fmt), row('Objects', scope)),
+      space, presetBox,
       section('Automatic optimisation (always on)', row('Weld distance', weld),
         el('ul', { class: 'vf-list vf-hint' },
           el('li', {}, '✔ Triangulate all quads and n-gons (ear clipping, concave-safe)'),
@@ -1145,11 +1170,13 @@ export class UI {
           el('li', {}, '✔ Remove degenerate (zero-area) and duplicate faces'),
           el('li', {}, '✔ Remove unused vertices and de-duplicate vertex data'),
           el('li', {}, '✔ Reorder triangles for the GPU vertex cache (Forsyth)'))));
+    showPreset();
     const ok = await this.dialog({ title: 'Export', body, buttons: [{ label: 'Cancel', value: false }, { label: 'Export…', value: true, primary: true }] });
     if (!ok) return;
     const format = fmt.value;
+    a.settings.set('exportPreset', preset.value);
     a.settings.set('exportFormat', format);
-    a.settings.set('exportUpAxis', up.value);
+    if (!preset.value) a.settings.set('exportUpAxis', up.value);
     const wd = parseFloat(weld.value);
     if (wd >= 0) a.settings.set('exportWeldDistance', wd);
     const ext = EXPORT_FORMATS[format].ext;
@@ -1157,7 +1184,10 @@ export class UI {
     const p = await a.native.saveDialog({ title: 'Export', defaultPath: `${base}.${ext}`, filters: [{ name: EXPORT_FORMATS[format].label, extensions: [ext] }] });
     if (!p) return;
     try {
-      const res = await a.exportTo(p, format, { selectedOnly: scope.value === 'sel', upAxis: up.value, applyTransforms: apply.checked, weldDistance: wd, scale: parseFloat(scale.value) || 1 });
+      const opts = preset.value
+        ? { ...presetOptions(preset.value, format).opts, ...(split.checked ? {} : { splitTris: 0 }), selectedOnly: scope.value === 'sel', weldDistance: wd }
+        : { selectedOnly: scope.value === 'sel', upAxis: up.value, applyTransforms: apply.checked, weldDistance: wd, scale: parseFloat(scale.value) || 1 };
+      const res = await a.exportTo(p, format, opts);
       this.showExportReport(res);
     } catch (e) { this.toast('Export failed: ' + e.message, 'error', 8000); console.error(e); }
   }
@@ -1167,7 +1197,8 @@ export class UI {
     const tbl = el('table', { style: 'border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums' },
       el('tr', {}, ...['Object', 'Faces', '→ Tris', 'Verts', '→ Verts', 'Welded', 'Removed'].map((h) => el('th', { style: 'text-align:left;padding:3px 8px;color:var(--fg-dim)' }, h))),
       ...t.perObject.map((r) => el('tr', {}, ...[r.name, r.before.faces, r.after.tris, r.before.verts, r.after.verts, r.welded, r.degenerate + r.duplicates].map((v) => el('td', { style: 'padding:3px 8px;border-top:1px solid var(--bg3)' }, String(v))))));
-    this.dialog({ title: 'Export complete', body: el('div', {}, el('div', { class: 'vf-hint', style: 'margin-bottom:8px' }, res.files.join('\n')), tbl) });
+    const warn = t.warnings?.length ? el('div', { style: 'margin-top:8px;color:var(--warn, #e0b050)' }, el('b', {}, 'Notes'), el('ul', { class: 'vf-list' }, ...t.warnings.map((w) => el('li', {}, w)))) : null;
+    this.dialog({ title: 'Export complete', body: el('div', {}, el('div', { class: 'vf-hint', style: 'margin-bottom:8px' }, res.files.join('\n')), tbl, warn) });
   }
 
   async showCheckMesh() {
@@ -1185,6 +1216,8 @@ export class UI {
     const chk = (k) => { const c = el('input', { type: 'checkbox', class: 'vf-check', checked: S.get(k) }); c.addEventListener('change', () => S.set(k, c.checked)); return c; };
     const num = (k, step, min = -Infinity) => numInput(S.get(k), (v) => S.set(k, Math.max(min, v)), step);
     const sel = (k, opts) => { const s = el('select', { class: 'vf-select' }, ...opts.map(([v, l]) => el('option', { value: v, selected: S.get(k) === v }, l))); s.addEventListener('change', () => S.set(k, s.value)); return s; };
+    const gridSizeIn = num('gridSize', 0.05, 0.001);
+    const offGrid = S.on('change:gridSize', (v) => { if (document.activeElement !== gridSizeIn) gridSizeIn.value = String(+(+v).toFixed(4)); });
     const prefix = el('input', { class: 'vf-input', value: S.get('fivemPrefix') });
     prefix.addEventListener('change', () => S.set('fivemPrefix', prefix.value.toLowerCase().replace(/[^a-z0-9_]/g, '').replace(/_+$/, '')));
     const body = el('div', { style: 'min-width:480px' },
@@ -1197,7 +1230,8 @@ export class UI {
         row('Smooth motion', chk('smoothing')),
         el('div', { class: 'vf-hint' }, 'Hold the mouse wheel (middle button) or right button and drag to look around. While holding, scroll changes fly speed.')),
       section('Grid & snapping',
-        row('Grid size m', num('gridSize', 0.05, 0.001)),
+        row('Grid squares', sel('gridUnit', [['m', '1 metre'], ['stud', '1 stud (Roblox, 0.28 m)']])),
+        row('Grid size m', gridSizeIn),
         row('Grid height m', num('gridHeight', 0.5)),
         row('Rotate snap °', num('rotateSnap', 1, 0.1)),
         el('div', { class: 'vf-hint' }, 'Turn on the magnet above the viewport (Shift+Tab) to snap while moving, and choose what to snap to: grid, vertex, edge, midpoint or face. Hold Ctrl to flip it.')),
@@ -1212,9 +1246,10 @@ export class UI {
         row('Weld distance', num('exportWeldDistance', 0.0001, 0))),
       section('FiveM / GTA V',
         row('Enable FiveM mode', chk('fivemMode')),
+        row('Enable Roblox mode', chk('robloxMode')),
         row('Resource prefix', prefix)),
       this._gtaToolsSection());
-    this.dialog({ title: 'Settings', body, buttons: [{ label: 'Close', value: true, primary: true }] });
+    this.dialog({ title: 'Settings', body, buttons: [{ label: 'Close', value: true, primary: true }] }).finally(offGrid);
   }
 
   /** Settings → GTA tools: the CodeWalker-based converter / texture helper. */
@@ -1296,7 +1331,9 @@ export class UI {
     K('Alt+Z', 'X-ray (select through)');
     H('File');
     K('Ctrl+S | Ctrl+O | Ctrl+N', 'Save / open / new');
-    K('Ctrl+I | Ctrl+E', 'Import / export (auto-triangulated + optimised)');
+    K('Ctrl+I | Ctrl+E', 'Import / export (auto-triangulated + optimised); Preset → Roblox Studio for Roblox');
+    K('Game Tools ▾', 'Top right: turn on FiveM / GTA V or Roblox tools (one at a time)');
+    K('View → Grid in Studs', 'Floor grid and grid snapping in Roblox studs (1 stud = 0.28 m)');
     K('Ctrl+Z | Ctrl+Y', 'Undo / redo');
     this.dialog({ title: 'Controls & Shortcuts', body: g });
   }

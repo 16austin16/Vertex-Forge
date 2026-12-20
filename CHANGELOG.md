@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Roblox mode: the top-right button is now **Game Tools ▾**, where you pick FiveM / GTA V, Roblox or Off (one at a time). Roblox mode puts the floor grid in studs, makes the Roblox Studio export preset the default, and adds a **Roblox** menu: Export to Roblox Studio, Check Triangles & Sizes (objects over 20,000 triangles or 2048 studs) and Grid in Studs. MCP: `roblox_check`.
+- Export presets: **Preset → Roblox Studio** in the Export window (MCP: `export` with `preset: "roblox"`). Sizes are written in studs (1 stud = 0.28 m; set Scale Unit to Stud in Studio's 3D Importer), Y up, .glb (each object a MeshPart with its own pivot) or .obj. Meshes over 20,000 triangles are split into compact parts so Studio doesn't simplify them, textures are limited to 1024 px, and the report warns about parts bigger than 2048 studs.
+- View → Grid in Studs (also Settings → Grid squares): the floor grid is drawn in Roblox studs and grid snapping moves in studs.
+
+### Fixed
+- Export with Scale and Apply transforms off (e.g. .glb) scaled the objects but not their positions.
+
 ## 0.9.0-beta.6
 
 ### Added
