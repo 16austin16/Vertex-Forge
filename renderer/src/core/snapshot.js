@@ -47,7 +47,7 @@ export function packMesh(m, prev = null) {
     }
     return { has, val };
   };
-  const out = { packed: true, pos, len, idx, mat: Uint16Array.from(m.faceMat, (x) => x | 0), uv: layer(m.uvs, 2, Float64Array), col: {}, smooth: m.smooth, autoSmoothAngle: m.autoSmoothAngle, weighted: m.weighted || 0 };
+  const out = { packed: true, pos, len, idx, mat: Uint16Array.from(m.faceMat, (x) => x | 0), uv: layer(m.uvs, 2, Float64Array), col: {}, smooth: m.smooth, autoSmoothAngle: m.autoSmoothAngle, weighted: m.weighted || 0, ...(m.sharp?.length && { sharp: m.sharp.map((e) => e.slice()) }) };
   for (const ch in m.colors) out.col[ch] = layer(m.colors[ch], 4, Float32Array);
   if (!prev) return out;
   // keep whatever did not change
@@ -75,7 +75,7 @@ export function unpackMesh(p) {
   };
   const colors = {};
   for (const ch in p.col) colors[ch] = layer(p.col[ch], 4);
-  return { positions, faces, uvs: layer(p.uv, 2), faceMat: Array.from(p.mat), colors, smooth: p.smooth, autoSmoothAngle: p.autoSmoothAngle, weighted: p.weighted };
+  return { positions, faces, uvs: layer(p.uv, 2), faceMat: Array.from(p.mat), colors, smooth: p.smooth, autoSmoothAngle: p.autoSmoothAngle, weighted: p.weighted, sharp: p.sharp };
 }
 
 /** Buffers used by a snapshot, for the undo memory limit. */

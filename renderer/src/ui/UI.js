@@ -758,7 +758,7 @@ export class UI {
     const refocus = inBody && act.matches('select') ? [...body.querySelectorAll('select')].indexOf(act) : -1;
     this._selPicked = null;
     const list = [['object', 'Object'], ['mesh', 'Mesh'], ['modifiers', 'Modifiers'], ['material', 'Material'], ['scene', 'Scene']];
-    for (const ext of a.extensions.enabled()) if (ext.panel) list.push(['ext:' + ext.id, ext.panel.title || ext.name, true]);
+    for (const ext of a.extensions.enabled()) if (ext.panel && ext.panel.show?.(a) !== false) list.push(['ext:' + ext.id, ext.panel.title || ext.name, true]);
     if (!list.some(([id]) => id === this.propTab)) this.propTab = 'object';
     tabs.innerHTML = '';
     for (const [id, label, isExt] of list) {
@@ -1360,6 +1360,13 @@ export class UI {
     K('Shift+N', 'Recalculate normals');
     K('Ctrl+L', 'Select linked');
     K('Alt+Z', 'X-ray (select through)');
+    H('Car bodies');
+    K('Car → New Car…', 'Enter the real dimensions (length, width, height, wheelbase, front overhang, wheels)');
+    K('Car → Load Blueprint Sheet…', 'One picture with side, top, front and rear views: found, cropped and scaled; reference planes are never exported');
+    K('Car → Extract Curves', 'Trace the silhouette curves (edit them with G in Edit mode), or Curve Template for a generic body');
+    K('Car → Loft Body', 'Closed, symmetric low-poly body with wheel arches (stations and ring points in the Car tab)');
+    K('Car → Cut Panels', 'Hood, doors, fenders, bumpers, trunk, roof and glass with a small gap; doors pivot at the hinge');
+    K('Car → Check Fit…', 'Body against the blueprints: max / mean error per view and an overlay picture');
     H('File');
     K('Ctrl+S | Ctrl+O | Ctrl+N', 'Save / open / new');
     K('Ctrl+I | Ctrl+E', 'Import / export (auto-triangulated + optimised); Preset → Roblox Studio for Roblox');

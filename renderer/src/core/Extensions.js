@@ -7,7 +7,7 @@
 //   init(app) {},                          // once, at startup (register commands here: app.commands.register(...))
 //   onEnable(app) {}, onDisable(app) {},
 //   menu(app) => [{ label, action|submenu, shortcut }]   // top-level menu shown while enabled
-//   panel: { title, render(app, el) }      // Properties-panel tab shown while enabled (re-rendered on selection/scene change)
+//   panel: { title, render(app, el), show?(app) }  // Properties-panel tab shown while enabled (and show() is not false; re-rendered on selection/scene change)
 //   handleKey(app, e) => bool              // return true when the key was handled
 //   filterExport(app, obj, opts) => bool   // return false to exclude an object from a generic export
 //   decorateOutliner(app, obj) => string|null  // small badge text in the outliner
@@ -20,7 +20,7 @@ export class Extensions {
   }
 
   async loadBuiltins() {
-    const mods = await Promise.allSettled([import('../fivem/index.js'), import('../roblox/index.js')]);
+    const mods = await Promise.allSettled([import('../fivem/index.js'), import('../roblox/index.js'), import('../car/index.js')]);
     for (const m of mods) {
       if (m.status === 'fulfilled' && m.value?.default) this.register(m.value.default);
       else if (m.status === 'rejected') console.warn('[extensions] failed to load', m.reason);

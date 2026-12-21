@@ -74,10 +74,11 @@ async function guarded(fn) {
 function imageResult(r, label) {
   if (!r || typeof r.base64 !== 'string' || !r.base64) throw new Error('render_view returned no image data: ' + JSON.stringify(r).slice(0, 300));
   const bytes = Math.floor((r.base64.length * 3) / 4);
+  const { base64, mimeType, ...rest } = r; // anything else (e.g. car_check_fit's report) goes along as JSON
   return {
     content: [
-      { type: 'image', data: r.base64, mimeType: r.mimeType || 'image/png' },
-      { type: 'text', text: `${label} (${r.mimeType || 'image/png'}, ~${Math.round(bytes / 1024)} KB)` },
+      { type: 'image', data: base64, mimeType: mimeType || 'image/png' },
+      { type: 'text', text: `${label} (${mimeType || 'image/png'}, ~${Math.round(bytes / 1024)} KB)` + (Object.keys(rest).length ? '\n' + JSON.stringify(rest, null, 1) : '') },
     ],
   };
 }

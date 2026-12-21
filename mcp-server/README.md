@@ -76,6 +76,7 @@ lists that its schema lacks.
 - **Objects and organising:** `collection_create`, `collection_delete`, `collection_list`, `collection_move`, `collection_set`, `copy_objects`, `isolate`, `link_objects`, `list_links`, `paste_objects`, `unlink_objects`
 - **Library:** `library_delete`, `library_insert`, `library_list`, `library_save`
 - **GTA V / FiveM:** `gta_locate`, `gta_place_at_map_location`, `gta_prop_import`, `gta_prop_place`, `gta_texture_apply`, `gta_texture_search`, `gta_textures_status`, `interior_proxies`; FiveM mode: `fivem_assign_rooms`, `fivem_check_mesh`, `fivem_clear`, `fivem_create_portal`, `fivem_create_room`, `fivem_door`, `fivem_export_resource`, `fivem_fix_names`, `fivem_fix_portals`, `fivem_generate_lod`, `fivem_get_object`, `fivem_info`, `fivem_list_mlo`, `fivem_make_collision`, `fivem_make_exterior_shell`, `fivem_place_entity`, `fivem_raycast_down`, `fivem_set_collision_material`, `fivem_set_scene`, `fivem_set_transform`, `fivem_set_type`, `fivem_show_models`, `fivem_validate`, `fivem_wall_with_openings`
+- **Car bodies:** `car_setup`, `car_blueprint_load`, `car_blueprint_set_view`, `car_curves_extract`, `car_curve_get`, `car_curve_set`, `car_loft`, `car_character_line`, `car_cut_panels`, `car_check_fit` (report + overlay image), `car_info`; see the workflow below
 - **Roblox:** `roblox_check`, `roblox_avatar_body`, `roblox_set_accessory`, `roblox_check_accessory`, `roblox_set_material`, `roblox_set_collision`, `roblox_show_collision`, `roblox_live_link`, `roblox_install_plugin`, `export` with `preset: "roblox"`
 - **Working together:** `collab_accept`, `collab_host`, `collab_invite`, `collab_join`, `collab_leave`, `collab_status`
 - **Camera and images:** `get_camera`, `set_camera`, `frame`, `render_view` (returns an image), `screenshot` (returns an image)
@@ -83,3 +84,29 @@ lists that its schema lacks.
 - **App state:** `undo`, `redo`, `get_settings`, `set_setting`, `set_mode`
 - **Generic:** `list_commands`, `run_command` (any command, including `fivem_*` extension commands),
   `execute_js` (async JS body with `app`, `THREE`, `log` in scope; returns `{value, logs}`)
+
+## Car bodies from blueprints (workflow for agents)
+
+Low-poly car bodies that match a blueprint, measured instead of eyeballed. Use your own tab (`instance_create`) and pass
+its `instance_id` to every call. Car space: metres, **Y up, front = −Z** (like Roblox), +X = the car's right side,
+ground at y = 0, z = 0 halfway along the length.
+
+1. `car_setup {car, length, width, height, wheelbase, front_overhang, wheel_radius, wheel_width}`: real dimensions
+   (width without mirrors; front_overhang = nose to front axle).
+2. `car_blueprint_load {path}`: one sheet with the four views. The drawings are found and assigned by shape; check the
+   returned `box_m` against the real size (side ≈ length × height). If a view is wrong, pass `views {side:[x,y,w,h], …}`
+   (sheet pixels) or fix one with `car_blueprint_set_view {view, rect | nose | fit "axles" + axle_px | offset}`.
+   Separate pictures: one call per view with `view: "side"` etc. No blueprint: skip to step 3 with a template.
+3. `car_curves_extract {}` (or `{template: "coupe"|"sedan"|"hatchback"|"suv"}`): curves side_top, side_bottom,
+   plan_half, front_half, rear_half. Read them with `car_curve_get`.
+4. `car_loft {stations: 22, ring: 12}`: one closed, symmetric body with wheel arches (`wheels: true` adds tyres).
+5. `car_check_fit {}`: max/mean outline error per view (metres and % of length), worst spot, verdict, and a picture of
+   every view over its blueprint (cyan = blueprint, red = mesh). Fix the worst spots with
+   `car_curve_set {curve, adjust: [{at, value, radius}]}` (or `points`), then loft and check again. Aim for verdict
+   "good" (max ≤ 1 % of length, mean ≤ 0.3 %); blueprint artefacts (mirrors, tyres) can keep the max a little higher.
+6. Optional: `car_character_line {name, view: "side", points: [[z, y], …]}` for creases (shoulder line);
+   `car_cut_panels {doors: 2|4}` for hood, doors (pivot at the hinge), fenders, bumpers, trunk, roof and glass as
+   separate objects with a 6 mm gap; returned `keys` (belt_y, hood_end_z, …) can be overridden with `keys`.
+7. `export {path, preset: "roblox"}` (the blueprints, curves and rig are never exported), `save_project`.
+
+Every later `car_loft` redoes the panels and lines from the stored settings, so the steps can be repeated in any order.

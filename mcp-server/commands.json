@@ -38,6 +38,170 @@
   "extension": null
  },
  {
+  "name": "car_blueprint_load",
+  "description": "Load blueprint pictures (line art, dark lines on light background) as reference planes for a car (run car_setup first, or pass the dimensions here). Either one sheet with several views (view \"sheet\", default): the drawings are found automatically and guessed as side/top/front/rear by shape, or give views {side:[x,y,w,h], top:[…], front:[…], rear:[…]} crop rects in sheet pixels (omit a view to skip it); or one picture per call with view side|top|front|rear. Each view is scaled from the real dimensions (fit bbox: the drawing's bounding box = length × height for side, length for top, height for front/rear; labels and dimension lines apart from the drawing are ignored). nose: \"left\"|\"right\" = which way the car points in the side/top pictures (default left). Planes are locked, not exported, saved with the project, and fade out unless you look along their view (side from +X, top from above, front from -Z, rear from +Z). Returns per view crop, pixels per metre, drawing box (check box_m against the real size) and the blobs found on the sheet.",
+  "params": {
+   "car": "string?",
+   "path": "string? image file",
+   "data_url": "string? data:image/… instead of path",
+   "view": "\"sheet\"|\"side\"|\"top\"|\"front\"|\"rear\"? (default sheet)",
+   "views": "{side?: [x,y,w,h], top?, front?, rear?}? crop rects on the sheet (default: detected)",
+   "nose": "\"left\"|\"right\"? side/top (default left)",
+   "threshold": "number? 0-255 darkness of lines (default 140)",
+   "opacity": "number? 0-1 (default 0.8)",
+   "dimensions": "{length,width,height,wheelbase,front_overhang,wheel_radius,wheel_width}? same as car_setup"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_blueprint_set_view",
+  "description": "Adjust one blueprint view: rect [x,y,w,h] re-crops it from the loaded sheet, path loads a new picture for it, nose \"left\"|\"right\" flips which way the car points (side/top), fit \"bbox\" (default) | \"axles\" (side only: axle_px [[u,v] front wheel centre, [u,v] rear wheel centre] in the cropped view's pixels: scale from the wheelbase) | \"manual\" (scale px per metre + origin_px [u,v] = pixel of car a=0,b=0, i.e. side: z=0 on the ground; front/rear: centre line on the ground; top: z=0 on the centre line). offset [da, db] metres shifts it (side: [dz, dy], top: [dz, dx], front/rear: [dx, dy]). Also opacity 0-1, visible, locked, fade (fade out when not looking along the view), threshold, remove.",
+  "params": {
+   "car": "string?",
+   "view": "\"side\"|\"top\"|\"front\"|\"rear\"",
+   "rect": "[x,y,w,h]?",
+   "path": "string?",
+   "nose": "\"left\"|\"right\"?",
+   "fit": "\"bbox\"|\"axles\"|\"manual\"?",
+   "axle_px": "[[u,v],[u,v]]?",
+   "scale": "number? px per metre",
+   "origin_px": "[u,v]?",
+   "offset": "[da,db]? metres",
+   "threshold": "number?",
+   "opacity": "number?",
+   "visible": "bool?",
+   "locked": "bool?",
+   "fade": "bool?",
+   "remove": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_character_line",
+  "description": "Add, replace or remove a character line (crease) that the loft keeps as a hard edge: one row of vertices is pulled onto the line on every station it spans, both sides, and its edges are marked sharp. view \"side\": points [[z, y]] = a height along the length (shoulder line, belt line, sill); view \"top\": points [[z, half width]] = the edge of the hood/trunk lid seen from above. The line only affects stations between its first and last z. sharp false = just a row of edges (for a cut). Re-lofts the body if there is one (reloft false to skip). remove true deletes it by name.",
+  "params": {
+   "car": "string?",
+   "name": "string",
+   "view": "\"side\"|\"top\"?",
+   "points": "[[z, value],…]?",
+   "sharp": "bool? (default true)",
+   "remove": "bool?",
+   "reloft": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_check_fit",
+  "description": "Measure how well the body (and panels) matches the blueprints: each orthographic view of the mesh is compared with the blueprint's outline (or with the curves where there is no blueprint, or always with against \"curves\"). Returns per view the max and mean outline error in metres and as % of the length (side: top and bottom lines, the bottom skipping the wheel arches; top: half width; front/rear: half width per height), where the worst spot is, the overall max/mean and a verdict (good ≤1 % max and ≤0.3 % mean). Also returns one picture: every view overlaid on its blueprint (cyan = reference outline, red = mesh outline, yellow ring = worst spot) unless images \"none\"; save_dir also writes one PNG per view there. Use it after every loft and fix the curves at the worst spots (car_curve_set adjust).",
+  "params": {
+   "car": "string?",
+   "views": "string[]?",
+   "against": "\"blueprint\"|\"curves\"?",
+   "images": "\"sheet\"|\"none\"?",
+   "width": "number? picture width px (default 900)",
+   "save_dir": "string? folder for PNGs"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_curve_get",
+  "description": "The car's silhouette curves as point lists (car space metres): side_top | side_bottom | plan_half | front_half | rear_half. side_*: [z, y]; plan_half: [z, half width]; front_half / rear_half: [y, half width].",
+  "params": {
+   "car": "string?",
+   "curve": "string? (default all)"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_curve_set",
+  "description": "Set or correct one silhouette curve (side_top | side_bottom | plan_half | front_half | rear_half). points [[a, b], …] replaces it (side_*: [z, y]; plan_half: [z, half width]; front_half/rear_half: [y, half width]; any order, sorted by a). adjust [{at, value, radius?}] moves the curve locally to pass through (at, value) with a smooth falloff over radius metres (default 0.15; a point is added at 'at' if needed), e.g. lower the roof at z=0.4 to 1.36. scale multiplies every value, offset adds to every value, shift adds to every a. remove_range [a0, a1] deletes points in that range. Re-run car_loft afterwards.",
+  "params": {
+   "car": "string?",
+   "curve": "string",
+   "points": "[[a,b],…]?",
+   "adjust": "[{at, value, radius?}]?",
+   "scale": "number?",
+   "offset": "number?",
+   "shift": "number?",
+   "remove_range": "[a0,a1]?"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_curves_extract",
+  "description": "Make the silhouette curves from the blueprints: threshold → the car's own drawing → outermost pixel per column/row → simplified to control points (tolerance metres, default 0.006). Curves: side_top and side_bottom (side view, [z, y]; the bottom line skips the wheels), plan_half (top view, [z, half width]), front_half / rear_half (front/rear view, [y, half width]). despike (default true) bridges narrow outward bumps such as mirrors in the widths (bumps shorter than despike_window, default 0.3 m). Or template \"coupe\"|\"sedan\"|\"hatchback\"|\"suv\" makes generic curves from the dimensions alone (no blueprint needed). Replaces the curves of the views done. Curves are line objects named <car>_curve_<id> lying on the blueprint planes: drag their points in Edit mode or use car_curve_set to correct them.",
+  "params": {
+   "car": "string?",
+   "views": "string[]? (default all loaded)",
+   "tolerance": "number? m",
+   "threshold": "number?",
+   "despike": "bool?",
+   "despike_window": "number? m: bumps shorter than this are removed (default 0.3)",
+   "template": "\"coupe\"|\"sedan\"|\"hatchback\"|\"suv\"?"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_cut_panels",
+  "description": "Cut the body into named panels with a small gap (separate objects, car-space coordinates): preset \"standard\" (default) makes windshield, rear_window, side_window_L/R (glass), roof, hood, trunk, bumper_front, bumper_rear, door_L/R (doors 2) or door_front_L/R + door_rear_L/R (doors 4), fender_front_L/R, quarter_rear_L/R and body (sills, floor, arch linings). The cut lines come from the curves (keys returned: belt_y, hood_end_z = windscreen base, roof_start_z, roof_end_z, trunk_start_z, bumper_front_z/bumper_rear_z, bumper_front_y/bumper_rear_y, sill_y, door_front_z, door_rear_z, b_pillar_z, hood_edge = hood edge as fraction of half width, rail_angle = the roof rail where the greenhouse gets steeper than this many degrees, default 40); override any of them in keys. The loft is redone with stations and rows on every cut so cuts follow edges. Pivots: doors at the front (hinge) edge, hood at its rear edge, trunk at its front edge, others centred. custom: extra panels tried before the standard ones (or the only ones with preset \"custom\"): [{name, z:[z0,z1], y:[y0,y1], x:[|x|0,|x|1], facing:[\"side\"|\"top\"|\"bottom\"|\"front\"|\"rear\"], mirror (makes _L/_R), side \"L\"|\"R\", inside: character line name (top view), material \"body\"|\"glass\"|\"trim\"|#hex, hinge \"front\"|\"rear\"|\"front_top\"|\"center\"|[x,y,z]}]. gap metres (default 0.006). shell (default true) adds <car>_shell, a dark inner body seen through the gaps. preset \"none\" removes the panels again (one body).",
+  "params": {
+   "car": "string?",
+   "preset": "\"standard\"|\"custom\"|\"none\"?",
+   "doors": "2|4?",
+   "keys": "object? overrides",
+   "custom": "object[]?",
+   "gap": "number? m",
+   "shell": "bool?",
+   "glass_color": "#hex?"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_info",
+  "description": "Everything about a car: dimensions, axle positions, loaded blueprint views (crop, fit, pixels per metre), curves (point counts and ranges), character lines, loft settings, panels and the parts made, and the last fit result. No car given: lists the cars in the scene.",
+  "params": {
+   "car": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_loft",
+  "description": "Build the car body from the curves: one closed, watertight, mirror-symmetric low-poly mesh <car>_body (flat-shaded quads). stations = cross sections along the length (default 22; 14-18 very low poly, 30+ smoother), ring = points on each half section including the two centre points (default 12; a full ring has 2·ring-2 vertices), spacing \"adaptive\" (default: stations and rows go where they cut the outline error most) | \"uniform\". arches (default true) cuts wheel arches: radius = wheel_radius + arch_clearance (default 0.04), depth arch_depth (default wheel_width + 0.06) in from the side, arch_segments (default 14). wheels true adds 4 simple tyres <car>_wheel_FL/FR/RL/RR (pivot at the hub). shading \"flat\" (default) | \"smooth\" (smooth with character lines kept sharp). color = paint. Character lines (car_character_line) become rows of edges; if panels were cut (car_cut_panels) they are cut again. Settings are remembered for the next loft. Replaces the previous body, panels and wheels.",
+  "params": {
+   "car": "string?",
+   "stations": "number?",
+   "ring": "number?",
+   "spacing": "\"adaptive\"|\"uniform\"?",
+   "arches": "bool?",
+   "arch_clearance": "number? m",
+   "arch_depth": "number? m",
+   "arch_segments": "number?",
+   "wheels": "bool?",
+   "shading": "\"flat\"|\"smooth\"?",
+   "smooth_angle": "number? degrees",
+   "color": "#hex?",
+   "panels": "bool? false = loft without cutting panels this time"
+  },
+  "extension": null
+ },
+ {
+  "name": "car_setup",
+  "description": "Start (or resize) a car for the car-body tools. Car space: metres, Y up, front = -Z, +X = the car's right, ground at y=0, z=0 halfway along the length. Give the real dimensions: length, width (body, no mirrors), height, wheelbase, front_overhang (nose to front axle; or rear_overhang, or front_axle_z), wheel_radius (tyre radius), wheel_width. Creates <car>_rig (wire guide box with axles/wheels, not exported) in collection \"Car: <car>\". Changing dimensions later moves the blueprint planes and curves with them; re-run car_blueprint_set_view to refit pictures.",
+  "params": {
+   "car": "string? (default \"Car\")",
+   "length": "number m",
+   "width": "number m",
+   "height": "number m",
+   "wheelbase": "number m",
+   "front_overhang": "number? m",
+   "rear_overhang": "number? m",
+   "front_axle_z": "number?",
+   "wheel_radius": "number? m (default 0.32)",
+   "wheel_width": "number? m (default 0.22)"
+  },
+  "extension": null
+ },
+ {
   "name": "check_mesh",
   "description": "Mesh problems with WORLD coordinates (Y-up): open/boundary edges, non-manifold edges, T-junctions, flipped neighbours (inconsistent winding), degenerate faces, duplicate vertices and coplanar overlapping faces (z-fighting). against_scene also tests coplanar overlaps / T-junctions against other visible objects.",
   "params": {

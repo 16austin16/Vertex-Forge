@@ -152,6 +152,38 @@ Turn it on with **Game Tools ▾ → Roblox** in the top-right corner (FiveM mod
 
 > The XML formats follow CodeWalker and Sollumz sources but have not yet been converted in CodeWalker and loaded in game. Please report anything that fails to import.
 
+## Car bodies from blueprints
+
+**Car** menu (and the **Car** tab in Properties): build a low-poly car body that matches a blueprint, repeatably.
+
+1. **Car → New Car…**: the real length, width (no mirrors), height, wheelbase, front overhang (nose to front axle) and
+   wheel size. Car space: metres, Y up, the car points to −Z (like Roblox), +X is its right side, the ground is y = 0.
+   A grey wire box (the rig) shows the size, axles and wheels.
+2. **Car → Load Blueprint Sheet…**: one picture with the side, top, front and rear views (dark lines on a light
+   background). The views are found, cropped and scaled from the dimensions, and shown as see-through reference planes
+   around the car; each fades out unless you look along its view, so they never block the others. They are locked,
+   never exported and saved with the project. The Car tab has opacity, show, lock and fade per view, and **Flip** when
+   the car points right in the picture. **Load View Image** loads one view from its own file.
+3. **Car → Extract Curves**: traces the outline of each view (labels and dimension lines beside the drawing are
+   ignored, mirrors are removed from the widths) into five curves: the side top and bottom lines, the half width from
+   above, and the half width per height from the front and the rear. They are coloured lines on the blueprint planes:
+   select one (or **Edit** in the Car tab), press Tab and move its points with G to correct it. **Curve Template**
+   makes generic coupe, sedan, hatchback or SUV curves when there is no blueprint.
+4. **Car → Loft Body**: one closed, watertight, mirror-symmetric low-poly body (flat-shaded quads) with wheel arches
+   cut out. Stations (along the length) and ring points (around a section) set the detail; they are placed where they
+   reduce the error most. **Wheels** adds four simple tyres.
+5. **Character Lines** (Car tab): a crease such as the shoulder or belt line keeps a row of edges on it, marked sharp
+   (it stays hard with smooth shading too).
+6. **Car → Cut Panels**: hood, trunk, roof, doors (2 or 4, pivot at the hinge), front fenders, rear quarters,
+   bumpers, windscreen, rear and side windows as separate objects with a small gap, and a dark inner shell seen
+   through the gaps. **One Body** joins them again.
+7. **Car → Check Fit…**: every view of the body over its blueprint (cyan = blueprint outline, red = mesh outline,
+   yellow ring = worst spot), with the maximum and mean error in millimetres and as % of the length.
+
+Export as usual (the Roblox preset works). MCP: `car_setup`, `car_blueprint_load`, `car_blueprint_set_view`,
+`car_curves_extract`, `car_curve_get`, `car_curve_set`, `car_loft`, `car_character_line`, `car_cut_panels`,
+`car_check_fit`, `car_info` (workflow in `mcp-server/README.md`).
+
 ## MCP server (AI access)
 
 While the app is open, it serves a local-only bridge on `127.0.0.1:7878`. The MCP server in `mcp-server/` connects to it over stdio. To register it with Claude Code:

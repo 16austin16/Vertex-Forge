@@ -19,6 +19,7 @@ export class EditMesh {
     this.smooth = false;
     this.autoSmoothAngle = 30; // degrees, used when smooth = true
     this.weighted = 0;         // smooth: how much more large faces count (0 = by area)
+    this.sharp = null;         // smooth: edges kept hard, [[a, b], ...] vertex pairs (car body creases); null = none
   }
 
   clone() {
@@ -32,6 +33,7 @@ export class EditMesh {
     m.smooth = this.smooth;
     m.autoSmoothAngle = this.autoSmoothAngle;
     m.weighted = this.weighted;
+    if (this.sharp) m.sharp = this.sharp.map((e) => e.slice());
     return m;
   }
 
@@ -40,6 +42,7 @@ export class EditMesh {
     const j = { positions: this.positions, faces: this.faces, uvs: this.uvs, smooth: this.smooth, autoSmoothAngle: this.autoSmoothAngle };
     if (this.faceMat.some((m) => m)) j.faceMat = this.faceMat;
     if (this.weighted) j.weighted = this.weighted;
+    if (this.sharp?.length) j.sharp = this.sharp;
     if (Object.keys(this.colors).length) j.colors = this.colors;
     return j;
   }
@@ -49,6 +52,7 @@ export class EditMesh {
     m._sync();
     m.smooth = !!j.smooth;
     m.weighted = j.weighted || 0;
+    if (j.sharp?.length) m.sharp = j.sharp.map((e) => [e[0] | 0, e[1] | 0]);
     if (j.autoSmoothAngle != null) m.autoSmoothAngle = j.autoSmoothAngle;
     return m;
   }
@@ -294,13 +298,15 @@ export class EditMesh {
     const adj = new Int32Array(start[nv]), at = start.slice(0, nv);
     for (let fi = 0; fi < nf; fi++) for (const vi of F[fi]) adj[at[vi]++] = fi;
     const lim = cosT - 1e-6, out = new Float64Array(off[nf] * 3);
+    const fan = this._sharpFans(start, adj, nv);
     for (let fi = 0; fi < nf; fi++) {
       const f = F[fi], nx = fx[fi], ny = fy[fi], nz = fz[fi];
       for (let c = 0; c < f.length; c++) {
-        const vi = f[c];
+        const vi = f[c], side = fan?.get(vi), mine = side?.get(fi);
         let x = 0, y = 0, z = 0;
         for (let k = start[vi]; k < start[vi + 1]; k++) {
           const oj = adj[k];
+          if (side && oj !== fi && side.get(oj) !== mine) continue; // on the other side of a sharp edge
           if (oj === fi || fx[oj] * nx + fy[oj] * ny + fz[oj] * nz >= lim) { const s = wt[oj]; x += fx[oj] * s; y += fy[oj] * s; z += fz[oj] * s; }
         }
         const o = (off[fi] + c) * 3, l2 = x * x + y * y + z * z;
@@ -308,6 +314,27 @@ export class EditMesh {
       }
     }
     return { off, n: out };
+  }
+
+  /** For vertices on sharp edges: vertex → Map(face → group); faces around a vertex are in one group when they meet across a non-sharp edge. */
+  _sharpFans(start, adj, nv) {
+    if (!this.sharp?.length) return null;
+    const key = (a, b) => (a < b ? a + '_' + b : b + '_' + a), sharp = new Set(), touched = new Set();
+    for (const [a, b] of this.sharp) if (a < nv && b < nv) { sharp.add(key(a, b)); touched.add(a); touched.add(b); }
+    const out = new Map();
+    for (const vi of touched) {
+      const par = new Map(), find = (k) => { while (par.get(k) !== k) { par.set(k, par.get(par.get(k))); k = par.get(k); } return k; };
+      const add = (k) => { if (!par.has(k)) par.set(k, k); }, join = (a, b) => { add(a); add(b); par.set(find(a), find(b)); };
+      for (let k = start[vi]; k < start[vi + 1]; k++) {
+        const fi = adj[k], f = this.faces[fi], c = f.indexOf(vi);
+        add('f' + fi);
+        for (const w of [f[(c + 1) % f.length], f[(c - 1 + f.length) % f.length]]) if (!sharp.has(key(vi, w))) join('f' + fi, 'v' + w);
+      }
+      const m = new Map();
+      for (let k = start[vi]; k < start[vi + 1]; k++) m.set(adj[k], find('f' + adj[k]));
+      out.set(vi, m);
+    }
+    return out;
   }
 
   _trueArea(fi) { // also right for concave faces
