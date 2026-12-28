@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0-beta.7
 
 ### Added
 - **Car bodies from blueprints** (**Car** menu, **Car** tab in Properties): enter a car's real dimensions, load a blueprint sheet (views found, cropped and scaled automatically; shown as locked, never-exported reference planes that fade unless you look along them), extract the silhouette curves from the line art (or start from a coupe / sedan / hatchback / SUV template), loft one closed, mirror-symmetric low-poly body with wheel arches, add character lines that stay sharp, cut it into hood, doors (pivot at the hinge), fenders, bumpers, trunk, roof and glass with a small gap, and check the fit: every view overlaid on its blueprint with the max and mean error in mm and % of length. MCP: `car_setup`, `car_blueprint_load`, `car_blueprint_set_view`, `car_curves_extract`, `car_curve_get`, `car_curve_set`, `car_loft`, `car_character_line`, `car_cut_panels`, `car_check_fit`, `car_info`.
@@ -15,7 +15,7 @@
 - Studio plugin **Keep** button: uploads the selected linked meshes and their textures to Roblox and keeps them in the place as real MeshParts. They stay linked to Vertex Forge: moves apply straight away, and the next Keep swaps a new version of the shape and textures into the same MeshPart, keeping its name, scripts, children and attributes. It needs Studio's **Allow Local Plugins To Create Assets** setting, and says so if it is off. Live previews are no longer saved with the place as empty meshes, and reopening a place picks up its kept meshes and Roblox parts again.
 - Studio plugin toolbar icons for Live Link, Keep and Flip Faces. They are copied into Studio's content folder when the plugin is installed and each time the live link turns on (Studio updates replace that folder).
 - Roblox collision preview: a **Collision** choice per object (Default, Hull, Box, Precise) and **Roblox → Show Collision**, which draws roughly the convex shapes Studio builds. MCP: `roblox_set_collision`, `roblox_show_collision`.
-- MCP: every app command is now its own tool (128 tools, was 52), with typed parameters: modifiers, materials, lights, links, collections, online and GTA textures, UV and vertex colour tools, working together, all FiveM commands and `roblox_check`. They come from `mcp-server/commands.json`, the app's command list; `node mcp-server/sync-commands.mjs` refreshes it after a change. `create_primitive` takes `line` and the Roblox parts, `mesh_edit` takes `loop_cut`, `extrude_edges` and `slice`.
+- MCP: every app command is now its own tool, with typed parameters: modifiers, materials, lights, links, collections, online and GTA textures, UV and vertex colour tools, working together, all FiveM commands and `roblox_check`. They come from `mcp-server/commands.json`, the app's command list; `node mcp-server/sync-commands.mjs` refreshes it after a change. `create_primitive` takes `line` and the Roblox parts, `mesh_edit` takes `loop_cut`, `extrude_edges` and `slice`.
 - Roblox `.glb` export carries the roughness and metalness maps too (and a flipped normal map when **Flip normal map green** is ticked), so Studio's importer can fill all four SurfaceAppearance maps by itself. The PNGs are still written for setting them up by hand.
 - Roblox export goes into its own folder: saving `Chair.glb` in a folder writes `Chair\Chair.glb` with the SurfaceAppearance maps in `Chair\textures`. Exporting over an earlier export reuses that folder. Turn it off with **Own folder** in the export dialog (MCP: `own_folder: false`).
 - Roblox parts: in Roblox mode, **Add → Roblox Part** (also the Roblox menu → Add Part) adds a Block, Wedge, Corner Wedge, Cylinder or Sphere of exactly 1 × 1 × 1 stud in Roblox's grey and Roblox's orientation (the Wedge slopes down to the front, the Cylinder lies along X). New shapes are placed with their corner on a grid line, so a 1-stud part fills one grid square. MCP: `create_primitive` with `rb_block`, `rb_wedge`, `rb_cornerwedge`, `rb_cylinder`, `rb_sphere` (`size` in studs).
@@ -32,6 +32,11 @@
 - Studio live link: the plugin could not connect ("Request to private/reserved IP addresses is not allowed"). It now asks for `localhost`, and Vertex Forge answers on both local addresses (IPv4 and IPv6), still only on this computer.
 - `.glb` / `.gltf` export: textures were upside down (mirrored top to bottom) compared with Vertex Forge. Normal-map bumps were already the right way. The Roblox SurfaceAppearance PNGs of a `.glb` export are now turned the same way as the images inside it, so maps you set by hand match the ones Studio fills in.
 - Export with Scale and Apply transforms off (e.g. .glb) scaled the objects but not their positions.
+
+### Known issues
+- Studio plugin **Keep**: turning an accessory into a Roblox Accessory has not been tried in Studio with the Accessory Fitting Tool yet.
+- Car bodies: blueprints have only been tested with clean line art, not with scans or photos.
+- Custom doors open but make no sound yet.
 
 ## 0.9.0-beta.6
 
