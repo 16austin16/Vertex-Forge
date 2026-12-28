@@ -93,6 +93,6 @@ export class Updates {
       if (s === 'save' && !(await a.saveProject())) return;
       if (s === 'drop') await a._autosave(); // still offered after the restart
     }
-    try { a.toast('Restarting to finish the update…'); await this.native.apply(a.filePath || null); } catch (e) { a.toast('Update failed: ' + plain(e), 'error', 10000); }
+    try { a.toast('Restarting to finish the update…'); if ((await this.native.apply(a.filePath || null)) === false) a.toast('Not updated. The download is kept: click Update to install it later.'); } catch (e) { a.toast('Update failed: ' + plain(e), 'error', 10000); }
   }
 }

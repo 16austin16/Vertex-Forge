@@ -294,7 +294,20 @@ ipcMain.handle('roblox:installPlugin', async () => {
   const icons = await installStudioIcons();
   return { file, port: STUDIO_PORT, icons };
 });
-updater.register(ipcMain, app, () => instances.get(DEFAULT_ID)?.view); // updates are the user's tab's business
+updater.register(ipcMain, app, {
+  getWin: () => instances.get(DEFAULT_ID)?.view, // updates are the user's tab's business
+  // The user's own tab has asked about its changes already; other tabs are asked about here, before the installer starts.
+  mayQuit: async () => {
+    const dirty = [...instances.values()].filter((i) => i.dirty && !i.isDefault);
+    if (!dirty.length) return true;
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', title: 'Vertex Forge', buttons: ['Cancel', 'Update without saving them'], defaultId: 0, cancelId: 0,
+      message: `Other tabs have unsaved changes: ${dirty.map((i) => `"${tabLabel(i)}"`).join(', ')}.`, detail: 'Vertex Forge restarts to install the update. Their changes would be lost.',
+    });
+    return response === 1;
+  },
+  quit: () => { allowClose = true; app.quit(); }, // no second question: the installer is already waiting for the app to close
+});
 ipcMain.handle('win:title', async (e, t, meta) => {
   const inst = byContents(e.sender);
   if (!inst) return;

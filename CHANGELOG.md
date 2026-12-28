@@ -28,6 +28,7 @@
 ### Fixed
 - Roblox export: tinted textured materials (a red valve cover on a shared plastic texture) came into Studio untinted, because Roblox ignores glTF's colour factor when there is a texture. The tint is now baked into the colour texture (in linear space, as the viewport shows it).
 - glb/gltf export embedded a full copy of every texture for every material slot using it (a 19-object engine was 264 MB). Each distinct image is now stored once.
+- Updating with unsaved changes in another tab asks before the installer starts, and the restart no longer asks a second time.
 - Roblox collision preview: right after it was turned on, renders and screenshots could show shapes at the wrong place and size until the next frame.
 - Studio live link: the plugin could not connect ("Request to private/reserved IP addresses is not allowed"). It now asks for `localhost`, and Vertex Forge answers on both local addresses (IPv4 and IPv6), still only on this computer.
 - `.glb` / `.gltf` export: textures were upside down (mirrored top to bottom) compared with Vertex Forge. Normal-map bumps were already the right way. The Roblox SurfaceAppearance PNGs of a `.glb` export are now turned the same way as the images inside it, so maps you set by hand match the ones Studio fills in.

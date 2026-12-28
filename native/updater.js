@@ -71,7 +71,7 @@ foreach ($v in 'VF_SCRIPT','VF_APP','VF_PID','VF_RESULT','VF_ARGS') { Remove-Ite
 Start-Process @s
 `;
 
-function register(ipcMain, app, getWin) {
+function register(ipcMain, app, { getWin, mayQuit, quit }) {
   const appDir = path.dirname(app.getPath('exe'));
   const work = path.join(appDir, '.vf-update');
   const resultFile = path.join(app.getPath('userData'), 'update-result.txt');
@@ -151,6 +151,7 @@ function register(ipcMain, app, getWin) {
   ipcMain.handle('update:cancel', () => { abort?.abort(); });
   ipcMain.handle('update:apply', async (_e, openFile) => {
     if (!ready) throw new Error('The update is not downloaded yet');
+    if (!(await mayQuit())) return false;
     const script = path.join(app.getPath('userData'), 'update-apply.ps1');
     await fs.promises.writeFile(script, '\ufeff' + SCRIPT, 'utf8');
     await fs.promises.rm(resultFile, { force: true });
@@ -163,7 +164,8 @@ function register(ipcMain, app, getWin) {
     });
     const code = await new Promise((ok, fail) => { child.once('close', ok); child.once('error', fail); });
     if (code !== 0) throw new Error('Could not start the installer');
-    setTimeout(() => app.quit(), 200);
+    setTimeout(quit, 200);
+    return true;
   });
   /** How the last update ended ('ok', 'failed: …'), once. Clears what it left behind. */
   ipcMain.handle('update:result', async () => {
