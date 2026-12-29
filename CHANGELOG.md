@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.9.0-beta.8
 
 ### Added
 - **Runs in the background for AI agents**: when an MCP client uses a tool and Vertex Forge isn't open, it now starts by itself without a window, with an icon in the system tray (click = open the window, right-click = quit). It quits by itself after 30 minutes without agents, unless there is unsaved work. Unsaved work of your own from an earlier session is kept and offered when you open the window. **File → Run in Background** hides the window yourself, and **Settings → AI agents** has **Start in the background** (on) and **Keep running when closed** (off: closing the window quits, as before). MCP: `app_window`. Restart Claude (or its MCP server) after updating.
+
+### Known issues
+- Studio plugin **Keep**: turning an accessory into a Roblox Accessory has not been tried in Studio with the Accessory Fitting Tool yet.
+- Custom doors open but make no sound yet.
 
 ## 0.9.0-beta.7
 
