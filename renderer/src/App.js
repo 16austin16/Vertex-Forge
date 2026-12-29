@@ -650,7 +650,7 @@ export class App {
   }
 
   // ---------- crash recovery: unsaved work is written to a recovery file every few minutes ----------
-  async startRecovery() {
+  async startRecovery(hidden = false) {
     if (!this.native?.info) return;
     const dir = (await this.native.info()).userData;
     const sep = dir.includes('\\') ? '\\' : '/';
@@ -658,6 +658,19 @@ export class App {
     if (!this.instance.isDefault) await this.native.mkdir(`${dir}${sep}tabs`).catch(() => {});
     this._recoveryPath = this.instance.isDefault ? `${dir}${sep}recovery.vforge` : `${dir}${sep}tabs${sep}recovery-${this.instance.id}.vforge`;
     this._lastSessionPath = `${dir}${sep}last-session.vforge`;
+    if (this.instance.isDefault) {
+      // Started without a window: the user hasn't been offered their own unsaved work yet, so it must not be overwritten.
+      // Until the window opens, this session's auto-save goes to a file of its own.
+      this._userRecovery = this._recoveryPath;
+      const own = `${dir}${sep}recovery-background.vforge`;
+      try { // left by a background session that ended with unsaved work: offered like any other
+        if (await this.native.exists(own) && !(await this.native.exists(this._userRecovery))) {
+          await this.native.writeFile(this._userRecovery, await this.native.readFile(own, 'utf8'));
+          await this.native.remove(own);
+        }
+      } catch (e) { console.warn('[recovery]', e); }
+      if (hidden) this._recoveryPath = own;
+    }
     this._autosavedAt = Date.now();
     setInterval(() => {
       const min = +this.settings.get('autosaveMinutes');
@@ -681,8 +694,27 @@ export class App {
 
   _dropRecovery() { if (this._recoveryPath) { this._recoveryState = null; this.native.remove(this._recoveryPath).catch(() => {}); } }
 
+  /** The window of a session started in the background was opened: now offer what a normal start offers. */
+  async backgroundShown() {
+    if (!this._recoveryPath) return;
+    const own = this._recoveryPath, dirty = this.sm.history.dirty || !!this.filePath || !!this.sm.history.undoStack?.length;
+    this._recoveryPath = this._userRecovery;
+    this._recoveryState = null;
+    await this.offerRecovery(dirty);
+    if (this.sm.history.dirty) await this._autosave();
+    await this.native.remove(own).catch(() => {});
+  }
+
+  /** The main process keeps the app in the tray and tells the MCP server whether it may start it. */
+  syncBackground() {
+    const send = () => this.native?.background?.options({ autoStart: !!this.settings.get('agentAutoStart'), keepOnClose: !!this.settings.get('agentKeepOnClose') });
+    send();
+    this.settings.on('change:agentAutoStart', send);
+    this.settings.on('change:agentKeepOnClose', send);
+  }
+
   /** At startup: offer unsaved work from a crash (or from closing without saving). Returns true if restored. */
-  async offerRecovery() {
+  async offerRecovery(inUse = false) {
     this._prevSession = this.settings.get('lastSession') || null;
     if (!this._recoveryPath || !this.instance.isDefault) return false;
     const lastPath = this._lastSessionPath;
@@ -697,6 +729,11 @@ export class App {
       data = JSON.parse(text);
       await this.native.writeFile(lastPath, text);
     } catch (e) { console.warn('[recovery]', e); if (!data) { this.toast('The recovery file could not be read', 'warn'); return false; } }
+    if (inUse) { // an agent has been working in this scene: don't offer to replace it
+      this._dropRecovery();
+      this.toast(`Unsaved work on ${this._recoveryName(data)} from an earlier session was kept: File → Recover Last Session`, 'warn', 12000);
+      return false;
+    }
     const ok = await this.ui.dialog({ title: 'Recover last session?', body: `Vertex Forge closed with unsaved changes to ${this._recoveryName(data)}. The auto-save from ${new Date(data.recovery?.time || 0).toLocaleString()} (${(data.objects || []).length} objects) can be recovered. You can also do this later with File → Recover Last Session.`, buttons: [{ label: 'Not now', value: false }, { label: 'Recover', value: true, primary: true }] });
     if (ok) this._restore(data); else this._dropRecovery();
     return !!ok;

@@ -27,6 +27,12 @@ contextBridge.exposeInMainWorld('vfNative', {
   onOpenFile: (handler) => ipcRenderer.on('file:open', (_e, p) => handler(p)),
   onRpc: (handler) => ipcRenderer.on('rpc:call', (_e, msg) => handler(msg)),
   rpcResult: (msg) => ipcRenderer.send('rpc:result', msg),
+  background: { // running without a window
+    hidden: () => ipcRenderer.invoke('bg:hidden'),
+    hide: () => ipcRenderer.invoke('bg:hide'),
+    options: (o) => ipcRenderer.invoke('bg:options', o),
+    onShown: (handler) => ipcRenderer.on('bg:shown', () => handler()),
+  },
   update: {
     check: () => ipcRenderer.invoke('update:check'),
     download: () => ipcRenderer.invoke('update:download'),

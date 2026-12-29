@@ -5,8 +5,16 @@ window.app = app;
 app.init().then(async () => {
   app.native?.onOpenFile?.((p) => app.openFromSystem(p));
   const file = await app.native?.startupFile?.();
-  await app.startRecovery();
+  const hidden = !!(app.instance.isDefault && await app.native?.background?.hidden());
+  await app.startRecovery(hidden);
   if (!app.instance.isDefault) return; // a tab opened by an MCP client starts empty; recovery and updates are the user's tab's
+  app.syncBackground();
+  if (hidden) { // running for MCP clients: anything that asks the user waits until the window is opened
+    await new Promise((resolve) => app.native.background.onShown(resolve));
+    await app.backgroundShown();
+    app.updates.start();
+    return;
+  }
   if (!(await app.offerRecovery())) await app.openFromSystem(file);
   app.updates.start();
 }).catch((e) => {

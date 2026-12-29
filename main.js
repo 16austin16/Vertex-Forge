@@ -10,8 +10,9 @@ const os = require('os');
 const gtaTextures = require('./native/gtaTextures.js');
 const updater = require('./native/updater.js');
 const ssh = require('./native/ssh.js');
+const background = require('./native/background.js');
 
-const BRIDGE_PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
+const BRIDGE_PORT = parseInt(background.arg('bridge-port') || process.env.VF_BRIDGE_PORT || '7878', 10);
 let win = null;
 const pending = new Map(); // rpc id -> {resolve, reject, timer, inst}
 
@@ -23,16 +24,42 @@ const TAB_H = 30; // the tab strip, shown only while there is more than one tab
 const instances = new Map(); // id -> {id, name, view, isDefault, ready, waiters, title, dirty, file, busy, lastCrash}
 let activeId = DEFAULT_ID;
 let allowClose = false;
+let quitting = false; // Quit was chosen: close even if closing the window keeps the app in the tray
 const byContents = (wc) => { for (const i of instances.values()) if (i.view.webContents === wc) return i; return null; };
 const instOf = (e) => byContents(e.sender) || instances.get(DEFAULT_ID);
 const active = () => instances.get(activeId) || instances.get(DEFAULT_ID);
 const baseName = (f) => (f ? String(f).replace(/^.*[\\/]/, '') : '');
 const tabLabel = (i) => (i.isDefault ? baseName(i.file) || 'Untitled' : i.name);
 
+// ---------- running without a window (native/background.js) ----------
+const bg = background.create({
+  port: BRIDGE_PORT,
+  getWin: () => win,
+  tabCount: () => instances.size,
+  dirty: () => [...instances.values()].filter((i) => i.dirty),
+  busy: () => [...instances.values()].some((i) => i.busy > 0),
+  saveRecovery: () => { for (const i of instances.values()) if (i.dirty) callRenderer('execute_js', { code: 'await app._autosave()' }, 60000, i.id).catch((e) => console.warn('[background]', e.message)); },
+  onShown: () => {
+    // nothing is drawn while the window is hidden: draw every tab once under the active one, so it can be captured
+    for (const i of instances.values()) i.warm = i.id !== activeId;
+    layout();
+    setTimeout(() => { for (const i of instances.values()) if (i.ready) i.warm = false; layout(); }, 1000);
+    instances.get(DEFAULT_ID)?.view.webContents.send('bg:shown');
+  },
+  quit: () => {
+    quitting = true;
+    if ([...instances.values()].some((i) => i.dirty)) bg.show(); // the question about unsaved work needs the window
+    win?.close();
+  },
+});
+// A native file window can't be answered while nobody sees the app.
+const needWindow = () => { if (bg.hidden) throw new Error('Vertex Forge is running in the background, so it cannot ask for a file. Give the full path.'); };
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1600,
     height: 950,
+    show: !bg.hidden,
     backgroundColor: '#1d1d1d',
     title: 'Vertex Forge',
     icon: path.join(__dirname, 'assets', 'icon.ico'),
@@ -45,6 +72,7 @@ function createWindow() {
   win.on('resize', layout);
   win.on('close', (e) => {
     if (allowClose) return;
+    if (!quitting && bg.opts.keepOnClose && bg.recent()) { e.preventDefault(); bg.hide(true); return; } // agents are using it
     const dirty = [...instances.values()].filter((i) => i.dirty);
     if (!dirty.length) return;
     e.preventDefault();
@@ -53,11 +81,13 @@ function createWindow() {
       message: dirty.length === 1 ? `"${tabLabel(dirty[0])}" has unsaved changes.` : `${dirty.length} tabs have unsaved changes: ${dirty.map((i) => `"${tabLabel(i)}"`).join(', ')}.`,
       detail: dirty.some((i) => i.isDefault) ? 'Quit anyway? Your own tab can be brought back from its last auto-save with File → Recover Last Session.' : 'Quit anyway? Their changes are lost.',
     }).then(({ response }) => {
+      quitting = false;
       if (response !== 1) { if (dirty[0] && instances.has(dirty[0].id)) activate(dirty[0].id); return; }
       allowClose = true;
       win?.close();
     });
   });
+  win.on('session-end', () => { allowClose = true; });
   win.on('closed', () => { win = null; });
   createInstance({ id: DEFAULT_ID, name: 'My scene', isDefault: true });
 }
@@ -96,6 +126,7 @@ function createInstance({ id, name, isDefault = false }) {
     if (studioOwner === id) closeStudio();
     const again = Date.now() - inst.lastCrash < 30000; // don't loop if it can't start
     inst.lastCrash = Date.now();
+    if (again) bg.show();
     if (again) await dialog.showMessageBox(win, { type: 'error', title: 'Vertex Forge', message: d.reason === 'oom' ? `Vertex Forge${isDefault ? '' : ` (tab "${name}")`} ran out of memory.` : `${isDefault ? 'The window' : `The tab "${name}"`} stopped working.`, detail: `It will restart now. ${isDefault ? 'Unsaved work can be brought back with File → Recover Last Session.' : 'Its unsaved work is in its auto-save file (tabs folder of the app data).'}`, buttons: ['Restart'] });
     if (win && instances.has(id)) wc.reload();
   });
@@ -126,7 +157,7 @@ function activate(id) {
   win.contentView.addChildView(inst.view); // on top of any tab still being drawn for the first time
   layout();
   win.setTitle(inst.title);
-  inst.view.webContents.focus();
+  if (!bg.hidden) inst.view.webContents.focus();
   pushTabs();
 }
 function cycle(step) {
@@ -172,10 +203,12 @@ ipcMain.on('tabs:close', async (e, id) => {
 
 // ---------- native helpers for the renderer ----------
 ipcMain.handle('dialog:save', async (_e, opts) => {
+  needWindow();
   const r = await dialog.showSaveDialog(win, opts || {});
   return r.canceled ? null : r.filePath;
 });
 ipcMain.handle('dialog:open', async (_e, opts) => {
+  needWindow();
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], ...(opts || {}) });
   return r.canceled ? null : r.filePaths;
 });
@@ -220,6 +253,7 @@ ipcMain.handle('fs:delete', async (_e, filePath) => { await fs.promises.rm(fileP
 ipcMain.handle('fs:mkdir', async (_e, dir) => { await fs.promises.mkdir(dir, { recursive: true }); return true; });
 ipcMain.handle('shell:open', async (_e, p) => shell.openPath(p));
 ipcMain.handle('dialog:folder', async (_e, opts) => {
+  needWindow();
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], ...(opts || {}) });
   return r.canceled ? null : r.filePaths[0];
 });
@@ -251,6 +285,7 @@ ipcMain.handle('roblox:link', async (e, on) => {
     if (!/^(localhost|127\.0\.0\.1|\[::1\]):\d+$/i.test(req.headers.host || '')) return send(403, { error: 'forbidden host' });
     const u = new URL(req.url, 'http://127.0.0.1');
     if (!['/vf/hello', '/vf/state', '/vf/mesh', '/vf/image'].includes(u.pathname)) return send(404, { error: 'not found' });
+    bg.touch(); // Studio is reading the scene: in use
     const query = {};
     for (const k of ['rev', 'key', 'size']) { const v = u.searchParams.get(k); if (v != null) query[k] = String(v).slice(0, 200); }
     callRenderer('roblox_link', { path: u.pathname, query }, 60000, studioOwner || DEFAULT_ID)
@@ -306,7 +341,7 @@ updater.register(ipcMain, app, {
     });
     return response === 1;
   },
-  quit: () => { allowClose = true; app.quit(); }, // no second question: the installer is already waiting for the app to close
+  quit: () => { allowClose = true; bg.markUpdating(); app.quit(); }, // no second question: the installer is already waiting for the app to close
 });
 ipcMain.handle('win:title', async (e, t, meta) => {
   const inst = byContents(e.sender);
@@ -351,6 +386,7 @@ function getInstance(id) {
 // A tab in the background can be captured once it has been drawn: new tabs are drawn under the active one while
 // they start (see createInstance), so a tab that was never shown still has a picture.
 async function captureTab(inst) {
+  if (bg.hidden) throw new Error('Vertex Forge is running in the background: its window cannot be captured. render_view and screenshot work.');
   for (let i = 0; ; i++) {
     try { const img = await inst.view.webContents.capturePage(); if (!img.isEmpty() || i >= 10) return img; } catch (err) { if (i >= 10) throw err; }
     await new Promise((r) => setTimeout(r, 200)); // still starting
@@ -378,6 +414,7 @@ async function instanceMethod(method, params) {
     if (inst.isDefault) throw new Error("The user's own tab cannot be closed.");
     if (inst.busy > 0) throw new Error(`The tab "${inst.name}" is still running a call.`);
     if (inst.dirty) {
+      if (bg.hidden) throw new Error(`The tab "${inst.name}" has unsaved changes and Vertex Forge runs in the background, so nobody can be asked. Save it with save_project first.`);
       const { response } = await dialog.showMessageBox(win, {
         type: 'question', title: 'Vertex Forge', buttons: ['Keep it open', 'Close without saving'], defaultId: 0, cancelId: 0,
         message: `An MCP client wants to close the tab "${inst.name}", which has unsaved changes.`, detail: 'Close it and lose them?',
@@ -387,7 +424,11 @@ async function instanceMethod(method, params) {
     if (instances.has(inst.id)) closeInstance(inst);
     return { closed: inst.id };
   }
-  if (method === 'instance_show') { const inst = getInstance(params.instance_id); activate(inst.id); return { active: inst.id }; }
+  if (method === 'instance_show') { const inst = getInstance(params.instance_id); activate(inst.id); return { active: inst.id, window_visible: !bg.hidden }; }
+  if (method === 'app_window') {
+    if (params.show === true) bg.show(); else if (params.show === false && !bg.hidden) bg.hide(true);
+    return { visible: !bg.hidden };
+  }
   return undefined;
 }
 
@@ -427,7 +468,8 @@ function startBridge() {
         const { method, params, instance_id: instanceId } = JSON.parse(body || '{}');
         if (!method) return send(400, { error: 'missing method' });
         let result;
-        if (/^instance_/.test(method)) { result = await instanceMethod(method, params || {}); return send(200, { result: result ?? null }); }
+        bg.touch();
+        if (/^(instance_|app_window$)/.test(method)) { result = await instanceMethod(method, params || {}); return send(200, { result: result ?? null }); }
         if (!win) throw new Error('Vertex Forge window is not open');
         const inst = getInstance(instanceId); // without instance_id: the user's own tab, as before tabs existed
         inst.busy++; pushTabs();
@@ -442,7 +484,7 @@ function startBridge() {
             inst.view.webContents.reloadIgnoringCache();
             result = { ok: true };
           } else result = await callRenderer(method, params, 120000, inst.id);
-        } finally { inst.busy--; pushTabs(); }
+        } finally { inst.busy--; bg.touch(); pushTabs(); }
         send(200, { result });
       } catch (err) {
         send(200, { error: String(err && err.message ? err.message : err) });
@@ -478,13 +520,12 @@ else {
     const file = projectArg(argv, cwd);
     const main = instances.get(DEFAULT_ID);
     if (file) { if (win && main?.ready) { main.view.webContents.send('file:open', file); activate(DEFAULT_ID); } else openOnStart = file; }
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
+    if (!argv.includes('--background')) bg.show(); // two MCP servers may start it at the same moment
   });
   app.whenReady().then(() => {
     createWindow();
     startBridge();
+    bg.start();
     // auto-saves of tabs that were never closed (app crashed): kept a week, then removed
     const tabsDir = path.dirname(tabRecovery('x'));
     fs.promises.readdir(tabsDir).then((names) => Promise.all(names.map(async (n) => { const p = path.join(tabsDir, n); if (Date.now() - (await fs.promises.stat(p)).mtimeMs > 7 * 864e5) await fs.promises.rm(p, { force: true }); }))).catch(() => {});

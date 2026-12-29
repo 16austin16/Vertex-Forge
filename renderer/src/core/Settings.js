@@ -41,6 +41,8 @@ const DEFAULTS = {
   favTextures: [],          // and texture ids (ytd|name)
   autosaveMinutes: 2,       // crash-recovery copy of unsaved work (0 = off)
   autoUpdate: true,         // look for a newer version at startup
+  agentAutoStart: true,     // the MCP server may start the app without a window
+  agentKeepOnClose: false,  // closing the window while agents use the app keeps it in the tray
   skipUpdate: null,         // version the user chose to skip
   lastSession: null,        // { file } opened or saved last
   libraryDir: null,          // asset library folder (default: Documents/Vertex Forge Library)

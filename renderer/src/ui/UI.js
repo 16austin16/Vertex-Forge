@@ -144,6 +144,7 @@ export class UI {
         { label: 'Save Selection to Library…', action: () => this.library.saveSelection() },
         { separator: true },
         { label: 'Settings…', action: () => this.showSettings() },
+        ...(a.native?.background ? [{ label: 'Run in Background', action: () => a.native.background.hide() }] : []),
       ] },
       { label: 'Edit', items: [
         { label: 'Undo', sc: 'Ctrl+Z', action: () => a.undo() },
@@ -1271,6 +1272,10 @@ export class UI {
       section('Updates',
         row('Check automatically', chk('autoUpdate')),
         el('div', { class: 'vf-hint' }, 'Looks for a newer version on GitHub at startup. Nothing is installed until you click Update. Also Help → Check for Updates.')),
+      section('AI agents',
+        row('Start in the background', chk('agentAutoStart')),
+        row('Keep running when closed', chk('agentKeepOnClose')),
+        el('div', { class: 'vf-hint' }, 'Start in the background: when an AI agent (MCP) needs Vertex Forge and it isn\'t open, it starts without a window, with an icon in the system tray. Keep running when closed: closing the window while agents are using it hides it in the tray instead of quitting. Either way it quits by itself after 30 minutes without agents, unless there is unsaved work. File → Run in Background hides it until you open or quit it from the tray icon.')),
       section('Export defaults',
         row('Up axis', sel('exportUpAxis', [['Z', 'Z up'], ['Y', 'Y up']])),
         row('Weld distance', num('exportWeldDistance', 0.0001, 0))),
@@ -1343,6 +1348,7 @@ export class UI {
     K('U', 'Texture placement: move, scale, rotate the texture on the selected faces, or put them on one part of an atlas');
     K('Shift+H | Shift+click 👁', 'Hide everything else. Again: show what was shown before');
     K('Tab', 'Toggle Edit mode');
+    K('File → Run in Background', 'Hide the window and keep working for AI agents (MCP). Click the tray icon to open it again, right-click it to quit. Agents also start Vertex Forge this way when it isn\'t open (Settings → AI agents)');
     K('Ctrl+Tab | Ctrl+Shift+Tab', 'Next / previous tab, when AI agents (MCP) have opened their own tabs (click a tab in the strip at the top; × or middle-click closes an agent\'s tab)');
     K('M', 'Move selected objects to a collection (Object mode)');
     K('L', 'Open / close the asset library (click or drag an asset to place it); 🌐 Online Textures tab: free Poly Haven / ambientCG textures');
@@ -1389,7 +1395,7 @@ export class UI {
   async showMcpInfo() {
     const info = await this.app.native.info();
     const pre = el('pre', { style: 'user-select:text;white-space:pre-wrap' },
-      `Bridge: http://127.0.0.1:${info.bridgePort}/rpc (local only)\n\nRegister with Claude Code:\n  claude mcp add vertex-forge -- node "<install dir>/mcp-server/index.mjs"\n\nThe MCP server talks to this window while it is open.`);
+      `Bridge: http://127.0.0.1:${info.bridgePort}/rpc (local only)\n\nRegister with Claude Code:\n  claude mcp add vertex-forge -- node "<install dir>/mcp-server/index.mjs"\n\nWhen Vertex Forge isn't open, the MCP server starts it in the background (tray icon, no window). Turn that off in Settings → AI agents.`);
     this.dialog({ title: 'MCP server', body: pre });
   }
 }

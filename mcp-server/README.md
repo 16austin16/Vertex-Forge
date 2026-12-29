@@ -6,8 +6,11 @@ import/export and run extension (FiveM) commands.
 
 It talks to the app's local HTTP bridge (`main.js`): `POST http://127.0.0.1:<port>/rpc` with
 `{method, params}` and the header `X-VF-Token`, read from `~/.vertex-forge/bridge-<port>.token` (the app writes a new one at every
-start; only your Windows account can read it). The app must be running (`npm start` in `F:\3D Model Software`); if it is not,
-every tool returns an error saying so.
+start; only your Windows account can read it). If the app is not running, the first
+tool call starts it in the background (`launch.mjs`: no window, a tray icon) and then goes through. It starts the copy that ran
+last (`~/.vertex-forge/app-<port>.json`), else the one this server belongs to. Turn that off in the app (Settings → AI agents)
+or with `VF_AUTOSTART=0`; tools then return an error saying the app is closed. `app_window {show?}` tells whether the window is
+visible, opens it or hides it.
 
 Coordinates are Y-up metres; rotations are degrees (XYZ Euler).
 
@@ -38,6 +41,7 @@ Or in `.mcp.json` (already present at the project root):
 | Var | Default | Meaning |
 | --- | --- | --- |
 | `VF_BRIDGE_PORT` | `7878` | Port of the app's HTTP bridge (must match the app's `VF_BRIDGE_PORT`). |
+| `VF_AUTOSTART` | | `0` = never start the app by itself. |
 
 Each call times out after ~130 s.
 
@@ -53,7 +57,7 @@ The Roblox Studio live link belongs to one tab at a time.
 
 ## Tools
 
-Every app command is a tool (140 tools, with the four `instance_*` tab tools). The hand-written ones in `index.mjs` have the most detailed
+Every app command is a tool, next to the `instance_*` tab tools and `app_window`. The hand-written ones in `index.mjs` have the most detailed
 descriptions; every other command gets a typed tool from `commands.json`, the app's own command list. After adding or
 changing a command in the app, refresh that file with the app open:
 

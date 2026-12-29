@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { ensureApp } from './launch.mjs';
 
 const PORT = parseInt(process.env.VF_BRIDGE_PORT || '7878', 10);
 const BRIDGE = `http://127.0.0.1:${PORT}`;
@@ -18,7 +19,6 @@ const TIMEOUT_MS = 130_000;
 // the app writes a new token at every start; only this Windows user can read it
 const TOKEN_FILE = join(homedir(), '.vertex-forge', `bridge-${PORT}.token`);
 const token = () => { try { return readFileSync(TOKEN_FILE, 'utf8').trim(); } catch { return ''; } };
-const APP_DIR = 'F:\\3D Model Software';
 
 const log = (...a) => console.error('[vertex-forge-mcp]', ...a);
 
@@ -29,7 +29,7 @@ class BridgeUnreachable extends Error {}
 const CALL = new AsyncLocalStorage();
 
 // ---------------------------------------------------------------- bridge
-async function rpc(method, params = {}) {
+async function rpc(method, params = {}, started = false) {
   let res;
   try {
     // No Origin header is sent by Node's fetch; the bridge rejects requests that carry one.
@@ -43,9 +43,14 @@ async function rpc(method, params = {}) {
     if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
       throw new Error(`Vertex Forge did not answer "${method}" within ${TIMEOUT_MS / 1000}s.`);
     }
+    let why = err?.cause?.code || err?.message || err;
+    if (err?.cause?.code === 'ECONNREFUSED' && !started) { // not running: start it without a window, then try again
+      const problem = await ensureApp(PORT, log);
+      if (!problem) return rpc(method, params, true);
+      why = problem;
+    }
     throw new BridgeUnreachable(
-      `Cannot reach the Vertex Forge app at ${BRIDGE} (${err?.cause?.code || err?.message || err}). ` +
-      `Start the app first: run \`npm start\` in "${APP_DIR}" and wait for the window to open, then retry. ` +
+      `Cannot reach the Vertex Forge app at ${BRIDGE}. ${why} ` +
       `(If the app uses a different bridge port, set VF_BRIDGE_PORT for this MCP server.)`);
   }
   let body;
@@ -126,7 +131,7 @@ const server = new McpServer({ name: 'vertex-forge', version: '0.1.0' });
 
 // Every tool (hand-written and generated) gets an optional instance_id and runs in that tab.
 const InstanceId = z.string().optional().describe('Tab (editor instance) to run in, from instance_create or instance_list. Leave out for the user\'s own tab. Use your own tab so parallel agents do not share one scene.');
-const NO_INSTANCE = new Set(['instance_create', 'instance_list']);
+const NO_INSTANCE = new Set(['instance_create', 'instance_list', 'app_window']);
 {
   const register = server.registerTool.bind(server);
   server.registerTool = (name, config, handler) => {
@@ -413,7 +418,7 @@ command('set_mode', 'Switch mode: object | edit (edit mode on the given or activ
 
 // ---------------------------------------------------------------- generated
 // every other app command, typed from its own parameter list
-for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'execute_js', 'instance_create', 'instance_list', 'instance_close', 'instance_show']) REGISTERED.add(n);
+for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'execute_js', 'instance_create', 'instance_list', 'instance_close', 'instance_show', 'app_window']) REGISTERED.add(n);
 for (const c of APP_COMMANDS) {
   if (REGISTERED.has(c.name)) continue;
   REGISTERED.add(c.name);
@@ -451,6 +456,11 @@ server.registerTool('instance_show', {
   if (!id) throw new Error('instance_id is required');
   return textResult(await CALL.run({}, () => rpc('instance_show', { instance_id: id })));
 }));
+
+server.registerTool('app_window', {
+  description: 'Vertex Forge can run in the background without a window (it starts that way by itself when a tool is called and it is not open). Without show: tells whether the window is visible. show true opens the window for the user, show false hides it into the tray: only when the user asked for it. All tools, screenshots included, work without a window.',
+  inputSchema: { show: z.boolean().optional().describe('true = open the window, false = hide it; leave out to only ask') },
+}, async ({ show }) => guarded(async () => textResult(await rpc('app_window', clean({ show })))));
 
 // ---------------------------------------------------------------- generic
 server.registerTool('list_commands', {
