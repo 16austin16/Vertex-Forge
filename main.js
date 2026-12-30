@@ -174,16 +174,56 @@ function whenReady(inst, ms = 60000) {
   });
 }
 
+// Agent tabs that were open when the app ended (update, quit, crash) are remembered, so an agent that still uses its
+// instance_id gets the tab back with its last auto-save or saved project instead of "no such tab".
+const tabsFile = () => path.join(app.getPath('userData'), 'tabs', 'tabs.json');
+let knownTabs = null;
+function tabBook() {
+  if (!knownTabs) {
+    try { knownTabs = JSON.parse(fs.readFileSync(tabsFile(), 'utf8')); } catch { knownTabs = {}; }
+    if (!knownTabs || typeof knownTabs !== 'object' || Array.isArray(knownTabs)) knownTabs = {};
+    for (const [id, t] of Object.entries(knownTabs)) if (!/^t[0-9a-f]{6}$/.test(id) || !(Date.now() - t?.time < 7 * 864e5)) { delete knownTabs[id]; if (/^t[0-9a-f]{6}$/.test(id)) fs.promises.rm(tabRecovery(id), { force: true }).catch(() => {}); }
+  }
+  return knownTabs;
+}
+function saveTabBook() {
+  try { fs.mkdirSync(path.dirname(tabsFile()), { recursive: true }); fs.writeFileSync(tabsFile(), JSON.stringify(tabBook())); } catch (e) { console.warn('[tabs]', e.message); }
+}
+function rememberTab(inst) {
+  if (inst.isDefault) return;
+  const t = tabBook()[inst.id], file = inst.file && !/^ssh:/.test(inst.file) ? inst.file : null;
+  if (t && t.name === inst.name && t.file === file && Date.now() - t.time < 36e5) return;
+  tabBook()[inst.id] = { name: inst.name, file, time: Date.now() };
+  saveTabBook();
+}
+const reopening = new Map();
+/** Brings a remembered tab back; always throws, because the agent must look at what is in it before going on. */
+async function reopenTab(id) {
+  const t = tabBook()[id];
+  if (!t || !win || instances.size >= 12) return;
+  if (!reopening.has(id)) reopening.set(id, (async () => {
+    const inst = createInstance({ id, name: t.name });
+    layout();
+    try {
+      await whenReady(inst, 90000);
+      const r = await callRenderer('restore_tab', { recovery: tabRecovery(id), file: t.file }, 120000, id);
+      return `Vertex Forge was restarted, so the tab "${t.name}" was opened again with ${r.from === 'recovery' ? `its last auto-save (${r.age}, ${r.objects} objects)` : r.from === 'file' ? `its saved project ${t.file} (${r.objects} objects)` : 'an empty scene: nothing of it had been saved'}. Anything done after that is missing. Look at the scene (get_scene_info), then go on with the same instance_id. This call was not carried out.`;
+    } catch (e) { if (instances.has(id)) closeInstance(inst, { keep: true }); throw e; }
+  })().finally(() => reopening.delete(id)));
+  throw new Error(await reopening.get(id));
+}
+
 const tabRecovery = (id) => path.join(app.getPath('userData'), 'tabs', `recovery-${id}.vforge`);
-function closeInstance(inst) {
+function closeInstance(inst, { keep = false } = {}) {
   if (inst.isDefault) return;
   instances.delete(inst.id);
+  if (!keep && tabBook()[inst.id]) { delete tabBook()[inst.id]; saveTabBook(); }
   for (const [rid, p] of pending) if (p.inst === inst.id) { clearTimeout(p.timer); pending.delete(rid); p.reject(new Error(`The tab "${inst.name}" was closed`)); }
   for (const w of inst.waiters) w(new Error(`The tab "${inst.name}" was closed`));
   if (studioOwner === inst.id) closeStudio();
   if (win) win.contentView.removeChildView(inst.view);
   inst.view.webContents.close();
-  fs.promises.rm(tabRecovery(inst.id), { force: true }).catch(() => {});
+  if (!keep) fs.promises.rm(tabRecovery(inst.id), { force: true }).catch(() => {});
   if (activeId === inst.id) activate(DEFAULT_ID); else { layout(); pushTabs(); }
 }
 
@@ -347,7 +387,7 @@ ipcMain.handle('win:title', async (e, t, meta) => {
   const inst = byContents(e.sender);
   if (!inst) return;
   inst.title = inst.isDefault || instances.size < 2 ? String(t) : `[${inst.name}] ${t}`;
-  if (meta && typeof meta === 'object') { inst.dirty = !!meta.dirty; inst.file = meta.file || null; }
+  if (meta && typeof meta === 'object') { inst.dirty = !!meta.dirty; inst.file = meta.file || null; if (!reopening.has(inst.id) && tabBook()[inst.id]) rememberTab(inst); }
   if (win && inst.id === activeId) win.setTitle(inst.title);
   pushTabs();
 });
@@ -406,6 +446,7 @@ async function instanceMethod(method, params) {
     const inst = createInstance({ id, name });
     layout(); // the tab strip appears with the second tab
     await whenReady(inst, 90000);
+    rememberTab(inst);
     if (params.show) activate(id);
     return { instance_id: id, name };
   }
@@ -471,6 +512,7 @@ function startBridge() {
         bg.touch();
         if (/^(instance_|app_window$)/.test(method)) { result = await instanceMethod(method, params || {}); return send(200, { result: result ?? null }); }
         if (!win) throw new Error('Vertex Forge window is not open');
+        if (instanceId && (reopening.has(String(instanceId)) || !instances.has(String(instanceId)))) await reopenTab(String(instanceId));
         const inst = getInstance(instanceId); // without instance_id: the user's own tab, as before tabs existed
         inst.busy++; pushTabs();
         try {

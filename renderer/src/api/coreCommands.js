@@ -268,7 +268,7 @@ export function registerCoreCommands(app) {
 
   // ----- files -----
   R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: ${Object.keys(EXPORT_PRESETS).join('|')} (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps. max_texture_size caps textures (px; roblox default 1024, 512 makes much smaller files). jpeg_textures stores opaque textures as JPEG (roblox default on). glb/gltf always store each distinct image once; the roblox preset also bakes material tints into the colour textures (Roblox ignores the tint otherwise) and warns when the .glb is over Roblox\'s 20 MB upload limit.`,
-    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?', preset: 'string?', split_tris: 'number?', surface_maps: 'bool?', flip_normal_green: 'bool?', own_folder: 'bool?', max_texture_size: 'number?', jpeg_textures: 'bool?' },
+    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?', preset: 'string?', split_tris: 'number?', surface_maps: 'bool?', flip_normal_green: 'bool?', own_folder: 'bool?', max_texture_size: 'number?', jpeg_textures: 'bool?', groups: 'string? center|bottom (glb/gltf): collections become groups with their own centre point there' },
     run: async (a, p) => {
       let format = p.format || (p.preset && !/\.(glb|obj|gltf|stl|ply)$/i.test(p.path) ? null : p.path.split('.').pop().toLowerCase());
       let opts = { objects: p.objects, selectedOnly: p.selected_only };
@@ -278,6 +278,7 @@ export function registerCoreCommands(app) {
       if (p.flip_normal_green != null) opts.flipNormalGreen = p.flip_normal_green;
       if (p.own_folder != null) opts.ownFolder = p.own_folder;
       if (p.max_texture_size != null) opts.maxTextureSize = p.max_texture_size;
+      if (p.groups) { if (!['center', 'bottom'].includes(p.groups)) throw new Error('groups: center | bottom'); if (!/^gl/.test(format)) throw new Error('groups needs glb or gltf'); opts.groups = p.groups; }
       if (p.jpeg_textures != null) opts.jpeg = p.jpeg_textures;
       if (p.up_axis) opts.upAxis = p.up_axis;
       if (p.apply_transforms != null) opts.applyTransforms = p.apply_transforms;

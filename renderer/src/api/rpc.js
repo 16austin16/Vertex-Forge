@@ -2,15 +2,26 @@
 // Methods:  ping | list_commands | run {command, params} | execute_js {code}
 export function startRpc(app) {
   if (!app.native?.onRpc) return;
+  // while a batch runs, other calls to this tab wait, so they can't change things between its steps
+  let gate = Promise.resolve();
+  const turn = async () => { for (let g; g !== gate;) { g = gate; await g; } };
+  const run = async (name, params) => {
+    await turn();
+    if (name !== 'batch') return app.commands.run(name, params);
+    let open;
+    gate = new Promise((r) => { open = r; });
+    try { return await app.commands.run(name, params); } finally { open(); }
+  };
   app.native.onRpc(async ({ id, method, params }) => {
     try {
       let result;
       if (method === 'ping') result = { ok: true, app: 'vertex-forge' };
       else if (method === 'list_commands') result = app.commands.list();
-      else if (method === 'run') result = await app.commands.run(params.command, params.params || {});
-      else if (method === 'execute_js') result = await executeJs(app, params.code);
+      else if (method === 'run') result = await run(params.command, params.params || {});
+      else if (method === 'execute_js') { await turn(); result = await executeJs(app, params.code); }
+      else if (method === 'restore_tab') result = await app.restoreTab(params); // main.js only: a tab from before a restart
       else if (method === 'roblox_link') { if (!app.robloxLink?.active) throw new Error('The Studio link is off'); result = await app.robloxLink.handle(params); }
-      else result = await app.commands.run(method, params); // direct command name
+      else result = await run(method, params); // direct command name
       app.native.rpcResult({ id, result: toJSONSafe(result) });
     } catch (err) {
       app.native.rpcResult({ id, error: String(err?.stack || err?.message || err) });

@@ -21,8 +21,8 @@ export async function importFile(filePath, native, opts = {}) {
     const ab = base64ToArrayBuffer(await native.readFile(filePath, 'base64'));
     if (ext === 'glb' || ext === 'gltf') {
       const gltf = await new GLTFLoader().parseAsync(ab, '');
-      items = fromObject3D(gltf.scene);
-    } else if (ext === 'fbx') items = fromObject3D(new FBXLoader().parse(ab, ''), 0.01); // FBX usually in cm
+      items = await fromObject3D(gltf.scene, 1, true);
+    } else if (ext === 'fbx') items = await fromObject3D(new FBXLoader().parse(ab, ''), 0.01); // FBX usually in cm
     else if (ext === 'stl') items = [{ name: 'STL', editMesh: EditMesh.fromBufferGeometry(new STLLoader().parse(ab)) }];
     else if (ext === 'ply') items = [{ name: 'PLY', editMesh: EditMesh.fromBufferGeometry(new PLYLoader().parse(ab)) }];
     else throw new Error('Unsupported import format: ' + ext);
@@ -38,19 +38,74 @@ export async function importFile(filePath, native, opts = {}) {
   return items.filter((i) => i.editMesh.faces.length);
 }
 
-function fromObject3D(root, unitScale = 1) {
+/** A loaded texture as a data URL (each image once). glTF images start at the top: with its UVs turned over they are stored the usual way up. */
+async function dataUrl(tex, done) {
+  const im = tex?.image;
+  if (!im) return null;
+  if (!done.has(im)) done.set(im, (async () => {
+    if (im.decode && !im.complete) await new Promise((ok) => { im.onload = im.onerror = ok; setTimeout(ok, 8000); });
+    const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+    if (!w || !h) return null;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    try { c.getContext('2d').drawImage(im, 0, 0); return c.toDataURL('image/png'); } catch (e) { console.warn('[import] texture', e); return null; }
+  })());
+  return done.get(im);
+}
+
+/** Models coloured by their vertices only: the viewport shows material colours, so each colour becomes a slot (up to 32, then the average). */
+function colourSlots(em, mats, list) {
+  const cols = em.colors[0];
+  if (!cols) return;
+  list.forEach((m, slot) => {
+    if (!m?.vertexColors || mats[slot]?.map) return;
+    const by = new Map(), all = [0, 0, 0], base = m.color || new THREE.Color(1, 1, 1);
+    let n = 0;
+    em.faceMat.forEach((s, fi) => {
+      if (s !== slot || !cols[fi]) return;
+      const c = [0, 1, 2].map((k) => cols[fi].reduce((a, x) => a + x[k], 0) / cols[fi].length);
+      c.forEach((x, k) => { all[k] += x; }); n++;
+      const hex = new THREE.Color(...c.map((x) => Math.round(x / 4) * 4 / 255)).multiply(base).getHexString();
+      if (!by.has(hex)) by.set(hex, []);
+      by.get(hex).push(fi);
+    });
+    if (!n) return;
+    if (by.size > 32) { mats[slot].color = '#' + new THREE.Color(...all.map((x) => x / n / 255)).multiply(base).getHexString(); return; }
+    [...by].forEach(([hex, faces], i) => {
+      if (!i) { mats[slot].color = '#' + hex; return; }
+      mats.push({ ...mats[slot], name: `${mats[slot].name} ${i + 1}`, color: '#' + hex });
+      for (const fi of faces) em.faceMat[fi] = mats.length - 1;
+    });
+  });
+}
+
+async function fromObject3D(root, unitScale = 1, gltf = false) {
   root.updateMatrixWorld(true);
-  const out = [];
-  root.traverse((o) => {
-    if (!o.isMesh) return;
+  const out = [], done = new Map(), meshes = [];
+  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  for (const o of meshes) {
     const g = o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
     if (unitScale !== 1) g.scale(unitScale, unitScale, unitScale);
     const em = EditMesh.fromBufferGeometry(g);
     const list = Array.isArray(o.material) ? o.material : [o.material];
-    const mats = list.map((m, i) => (m && m.color ? { name: m.name || 'Material.' + i, color: '#' + m.color.getHexString(), roughness: m.roughness ?? 0.6, metalness: m.metalness ?? 0 } : { name: 'Material.' + i }));
+    // texture placement: shift, scale and turn are worked into the UVs; glTF counts V from the top
+    em.uvs = em.uvs.map((f, fi) => {
+      const t = list[em.faceMat[fi]]?.map;
+      if (!f) return f;
+      if (t?.matrixAutoUpdate) t.updateMatrix();
+      return f.map(([u, v]) => { const p = new THREE.Vector2(u, v); if (t) p.applyMatrix3(t.matrix); return [p.x, gltf ? 1 - p.y : p.y]; });
+    });
+    const mats = [];
+    for (const [i, m] of list.entries()) {
+      if (!m?.color) { mats.push({ name: 'Material.' + i }); continue; }
+      const glow = m.emissive && m.emissive.getHex() && (m.emissiveIntensity ?? 1) > 0 && !m.emissiveMap;
+      const map = await dataUrl(m.map, done), normalMap = await dataUrl(m.normalMap, done);
+      mats.push({ name: m.name || 'Material.' + i, color: '#' + (glow && !m.color.getHex() ? m.emissive : m.color).getHexString(), roughness: m.roughness ?? 0.6, metalness: m.metalness ?? 0, opacity: m.transparent ? m.opacity : 1, doubleSided: m.side === THREE.DoubleSide,
+        ...(map && { map }), ...(normalMap && { normalMap }), ...(glow && { emissive: Math.max(1, m.emissiveIntensity ?? 1) }), uv: { mode: 'stored', scale: 1 } });
+    }
+    colourSlots(em, mats, list);
     out.push({ name: o.name || 'Mesh', editMesh: em, mats });
-  });
+  }
   return out;
 }
 

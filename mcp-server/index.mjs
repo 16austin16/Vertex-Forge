@@ -72,6 +72,21 @@ const errorResult = (err) => ({
   isError: true,
 });
 
+const isImage = (r) => r && typeof r === 'object' && typeof r.base64 === 'string' && /^image\//.test(r.mimeType || '');
+/** A result as MCP content: pictures anywhere in it (render_views, batch) become images, the rest compact text. */
+function resultWithImages(value) {
+  const images = [];
+  const strip = (v) => {
+    if (Array.isArray(v)) return v.map(strip);
+    if (!v || typeof v !== 'object') return v;
+    if (isImage(v)) { const { base64, mimeType, ...rest } = v; images.push({ type: 'image', data: base64, mimeType }); return { ...rest, picture: images.length }; }
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, strip(x)]));
+  };
+  const rest = strip(value);
+  return { content: [...images, { type: 'text', text: JSON.stringify(rest) }] };
+}
+const COMPACT = new Set(['batch', 'measure', 'check_model', 'render_views']); // long results: no line per number
+
 async function guarded(fn) {
   try { return await fn(); } catch (err) { log(err?.message || err); return errorResult(err); }
 }
@@ -120,6 +135,8 @@ function specToZod(spec) {
   else if (t === 'number[]' || t === 'int[]') z0 = z.array(z.number());
   else if (/^\[(deg )?[xX],[yY],[zZ]\]$|^\[r,g,b,a\]$|^\[w,x,y,z\]$|^\[[a-z]+,[a-z]+(,[a-z0-9]+)*\]$/.test(t)) z0 = z.array(z.number());
   else if (t === 'object') z0 = z.record(z.string(), z.any());
+  else if (t === 'object[]') z0 = z.array(z.record(z.string(), z.any()));
+  else if (t === 'array') z0 = z.array(z.any());
   else z0 = z.any();
   z0 = z0.describe(text);
   return optional ? z0.optional() : z0;
@@ -175,7 +192,7 @@ command('check_mesh',
   {
     object: ObjRef,
     coplanar_tolerance: z.number().optional().describe('Distance tolerance for coplanar / overlapping-face checks (metres)'),
-    max_results: z.number().int().positive().optional().describe('Max issues listed per category'),
+    max_results: z.number().int().nonnegative().optional().describe('Max issues listed per category; 0 = counts only'),
   }, { annotations: RO });
 
 // ----- creation
@@ -422,11 +439,12 @@ for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'e
 for (const c of APP_COMMANDS) {
   if (REGISTERED.has(c.name)) continue;
   REGISTERED.add(c.name);
-  const ro = /^(get|list|find|check)_|_(list|status|info|search|check|types)$|^raycast/.test(c.name);
+  const ro = /^(get|list|find|check)_|_(list|status|info|search|check|types)$|^raycast|^measure$/.test(c.name);
   const desc = (c.description || c.name) + (c.extension ? ` (Needs ${c.extension === 'fivem' ? 'FiveM' : c.extension} mode on: set_setting ${c.extension}Mode true.)` : '');
   server.registerTool(c.name, { description: desc, inputSchema: shapeFromApp(c.name), annotations: ro ? RO : undefined }, async (args) => guarded(async () => {
     const r = await rpc('run', { command: c.name, params: clean(args) });
-    if (r && typeof r === 'object' && typeof r.base64 === 'string' && /^image\//.test(r.mimeType || '')) return imageResult(r, `${c.name} image`);
+    if (COMPACT.has(c.name)) { const out = resultWithImages(r); if (c.name === 'batch' && r?.ok === false) out.isError = true; return out; }
+    if (isImage(r)) return imageResult(r, `${c.name} image`);
     return textResult(r);
   }));
 }
@@ -473,7 +491,8 @@ server.registerTool('run_command', {
   inputSchema: { command: z.string(), params: z.record(z.string(), z.any()).optional() },
 }, async ({ command: name, params }) => guarded(async () => {
   const r = await rpc('run', { command: name, params: params || {} });
-  if (r && typeof r === 'object' && typeof r.base64 === 'string' && /^image\//.test(r.mimeType || '')) return imageResult(r, `${name} image`);
+  if (COMPACT.has(name)) return resultWithImages(r);
+  if (isImage(r)) return imageResult(r, `${name} image`);
   return textResult(r);
 }));
 

@@ -194,6 +194,7 @@ export class UI {
         { label: 'Top', sc: 'Num7', action: () => a.viewFrom('top') },
         { label: 'Front', sc: 'Num1', action: () => a.viewFrom('front') },
         { label: 'Right', sc: 'Num3', action: () => a.viewFrom('right') },
+        ...(a.views?.list.length ? [{ label: 'Saved Views', submenu: a.views.list.map((v) => ({ label: v.name, action: () => a.views.show(v.name) })) }] : []),
         { separator: true },
         { label: (a.settings.get('nightView') ? '✓ ' : '') + 'Night View', action: () => a.settings.set('nightView', !a.settings.get('nightView')) },
         { label: (a.settings.get('showGrid') ? '✓ ' : '') + 'Grid', action: () => { a.settings.set('showGrid', !a.settings.get('showGrid')); this._buildMenubar(); } },
@@ -1174,6 +1175,8 @@ export class UI {
     const scale = el('input', { class: 'vf-input', value: '1' });
     const split = el('input', { type: 'checkbox', class: 'vf-check', checked: true });
     const smaps = el('input', { type: 'checkbox', class: 'vf-check', checked: true });
+    const grp = el('input', { type: 'checkbox', class: 'vf-check', checked: false });
+    const grpRow = section('Groups', row('Keep collections as groups', grp));
     const ownDir = el('input', { type: 'checkbox', class: 'vf-check', checked: true, title: 'Put the model and its textures in a new folder named after it, inside the folder you pick' });
     const flipG = el('input', { type: 'checkbox', class: 'vf-check', checked: !!a.settings.get('exportFlipNormalGreen') });
     const maxTex = el('select', { class: 'vf-select', title: 'Textures bigger than this are shrunk. 512 is plenty for most game props and keeps files small.' }, ...[256, 512, 1024, 2048].map((n) => el('option', { value: n, selected: n === (a.settings.get('exportMaxTexture') || 1024) }, n + ' px')));
@@ -1185,6 +1188,7 @@ export class UI {
       const p = EXPORT_PRESETS[preset.value];
       space.style.display = p ? 'none' : '';
       presetBox.style.display = p ? '' : 'none';
+      grpRow.style.display = /^gl/.test(p && !p.formats.includes(fmt.value) ? p.format : fmt.value) ? '' : 'none';
       for (const o of fmt.options) o.disabled = !!p && !p.formats.includes(o.value);
       if (p && !p.formats.includes(fmt.value)) fmt.value = p.format;
       if (p) presetHint.textContent = p.hint;
@@ -1192,7 +1196,7 @@ export class UI {
     preset.addEventListener('change', () => { const p = EXPORT_PRESETS[preset.value]; if (p) fmt.value = p.format; showPreset(); });
     const body = el('div', { style: 'min-width:460px' },
       section('Format', row('Preset', preset), row('Format', fmt), row('Objects', scope)),
-      space, presetBox,
+      space, presetBox, grpRow,
       section('Automatic optimisation (always on)', row('Weld distance', weld),
         el('ul', { class: 'vf-list vf-hint' },
           el('li', {}, '✔ Triangulate all quads and n-gons (ear clipping, concave-safe)'),
@@ -1200,6 +1204,7 @@ export class UI {
           el('li', {}, '✔ Remove degenerate (zero-area) and duplicate faces'),
           el('li', {}, '✔ Remove unused vertices and de-duplicate vertex data'),
           el('li', {}, '✔ Reorder triangles for the GPU vertex cache (Forsyth)'))));
+    fmt.addEventListener('change', showPreset);
     showPreset();
     const ok = await this.dialog({ title: 'Export', body, buttons: [{ label: 'Cancel', value: false }, { label: 'Export…', value: true, primary: true }] });
     if (!ok) return;
@@ -1218,6 +1223,7 @@ export class UI {
       const opts = preset.value
         ? { ...presetOptions(preset.value, format).opts, ...(split.checked ? {} : { splitTris: 0 }), ...(smaps.checked ? {} : { surfaceMaps: false }), ...(ownDir.checked ? {} : { ownFolder: false }), flipNormalGreen: flipG.checked, maxTextureSize: +maxTex.value, jpeg: jpeg.checked, selectedOnly: scope.value === 'sel', weldDistance: wd }
         : { selectedOnly: scope.value === 'sel', upAxis: up.value, applyTransforms: apply.checked, weldDistance: wd, scale: parseFloat(scale.value) || 1 };
+      if (grp.checked) opts.groups = 'center';
       const res = await a.exportTo(p, format, opts);
       this.showExportReport(res);
     } catch (e) { this.toast('Export failed: ' + e.message, 'error', 8000); console.error(e); }
@@ -1382,6 +1388,8 @@ export class UI {
     K('Roblox → Show Collision', 'Preview Roblox collision (set Default / Hull / Box / Precise per object in the Object tab)');
     K('Roblox → Avatar', 'Reference body, Make Accessory (Hat, Hair, Face, Back…), Move to Attachment, Check Accessories');
     K('Material tab → Roblox material', 'Plastic, Wood, Brick, Neon… previewed in the viewport and sent by the live link');
+    K('Export → Keep collections as groups', '.glb / .gltf: each collection becomes a group with its own center point (a Model in Roblox Studio)');
+    K('View → Saved Views', 'Go to a camera saved in the project (shown when there is one; AI agents save them with view_save)');
     K('View → Grid in Studs', 'Floor grid and grid snapping in Roblox studs (1 stud = 0.28 m)');
     K('Ctrl+Z | Ctrl+Y', 'Undo / redo');
     this.dialog({ title: 'Controls & Shortcuts', body: g });

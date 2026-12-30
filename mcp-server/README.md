@@ -55,6 +55,10 @@ asks the user if the tab has unsaved changes and fails if they keep it); `instan
 front. Bridge: `POST /rpc {method, params, instance_id}`; the `instance_*` methods are handled by the main process.
 The Roblox Studio live link belongs to one tab at a time.
 
+After a restart of Vertex Forge (an update, for example), the first call with an old `instance_id` opens that tab again with
+its last auto-save, or its saved project, and returns an error that says so; that call is not carried out. Look at the scene
+and go on with the same `instance_id`. Tabs are remembered for 7 days, until they are closed.
+
 ## Tools
 
 Every app command is a tool, next to the `instance_*` tab tools and `app_window`. The hand-written ones in `index.mjs` have the most detailed
@@ -68,13 +72,14 @@ node mcp-server/sync-commands.mjs        # or: node mcp-server/sync-commands.mjs
 and restart the MCP server (in Claude Code: `/mcp` → reconnect). A hand-written tool also gets any parameter the app
 lists that its schema lacks.
 
-- **Scene queries:** `get_scene_info`, `get_object`, `get_mesh_data`, `check_mesh`, `find_faces`, `raycast`, `raycast_down`
+- **Scene queries:** `get_scene_info`, `get_object`, `get_mesh_data`, `check_mesh`, `check_model` (every fault, whole scene), `measure` (rays, a line or a grid in one call), `find_faces`, `raycast`, `raycast_down`
+- **Many steps in one call:** `batch`; see below
 - **Creation:** `create_primitive` (cube, plane, grid, cylinder, cone, sphere, torus, line; Roblox parts rb_block, rb_wedge, rb_cornerwedge, rb_cylinder, rb_sphere), `create_box`, `create_mesh`, `create_light`, `set_light`, `list_lights`, `make_decal`
 - **Object edits:** `delete_objects`, `duplicate_object`, `set_transform`, `rename_object`, `set_visibility`,
   `set_material`, `set_props`, `select`, `join_objects`, `apply_transforms`, `origin_to_geometry`, `set_shading`
 - **Mesh editing:** `mesh_edit` (extrude, inset, delete_faces, delete_verts, subdivide, flip, recalc_normals,
   merge_by_distance, fill, merge, translate, merge_faces, triangulate, separate, loop_cut, extrude_edges, slice),
-  `boolean`, `nudge_coplanar`, `snap_boundary`, `recompute_normals_region`, `uv_place`, `uv_bake`, `vertex_color_paint`, `vertex_color_view`
+  `boolean`, `nudge_coplanar`, `snap_boundary`, `recompute_normals_region`, `edit_vertices`, `smooth_area`, `mirror_half`, `uv_place` (one part, or many with `placements`), `uv_bake`, `vertex_color_paint`, `vertex_color_view`
 - **Modifiers:** `add_modifier`, `apply_modifiers`, `list_modifiers`, `make_lattice_cage`, `move_modifier`, `remove_modifier`, `set_modifier`
 - **Materials and textures:** `external_libraries_list`, `external_library_search`, `gta_texture_apply`, `gta_texture_search`, `gta_textures_status`, `material_add`, `material_assign`, `material_library_apply`, `material_library_list`, `material_library_save`, `material_list`, `material_remove`, `material_set`, `material_types`, `online_texture_apply`, `online_textures_search`, `pull_textures`
 - **Objects and organising:** `collection_create`, `collection_delete`, `collection_list`, `collection_move`, `collection_set`, `copy_objects`, `isolate`, `link_objects`, `list_links`, `paste_objects`, `unlink_objects`
@@ -83,11 +88,31 @@ lists that its schema lacks.
 - **Car bodies:** `car_setup`, `car_blueprint_load`, `car_blueprint_set_view`, `car_curves_extract`, `car_curve_get`, `car_curve_set`, `car_loft`, `car_character_line`, `car_cut_panels`, `car_check_fit` (report + overlay image), `car_info`; see the workflow below
 - **Roblox:** `roblox_check`, `roblox_avatar_body`, `roblox_set_accessory`, `roblox_check_accessory`, `roblox_set_material`, `roblox_set_collision`, `roblox_show_collision`, `roblox_live_link`, `roblox_install_plugin`, `export` with `preset: "roblox"`
 - **Working together:** `collab_accept`, `collab_host`, `collab_invite`, `collab_join`, `collab_leave`, `collab_status`
-- **Camera and images:** `get_camera`, `set_camera`, `frame`, `render_view` (returns an image), `screenshot` (returns an image)
-- **Files:** `export` (obj/glb/gltf/stl/ply), `import`, `save_project`, `open_project`, `new_scene`
+- **Camera and images:** `get_camera`, `set_camera`, `frame`, `render_view` (returns an image), `render_views` (several images or one sheet), `view_save`, `view_list`, `view_delete`, `screenshot` (returns an image)
+- **Files:** `export` (obj/glb/gltf/stl/ply; `groups` keeps collections as groups in glb/gltf), `import`, `save_project`, `open_project`, `new_scene`
 - **App state:** `undo`, `redo`, `get_settings`, `set_setting`, `set_mode`
 - **Generic:** `list_commands`, `run_command` (any command, including `fivem_*` extension commands),
   `execute_js` (async JS body with `app`, `THREE`, `log` in scope; returns `{value, logs}`)
+
+## Many steps in one call (`batch`)
+
+```json
+{ "label": "Box with a raised top", "steps": [
+  { "id": "box", "tool": "create_primitive", "params": { "type": "cube", "name": "Box", "size": 2 } },
+  { "id": "top", "tool": "find_faces", "params": { "object": "$box.name", "normal": [0, 1, 0] } },
+  { "tool": "mesh_edit", "params": { "object": "$box.name", "op": "extrude", "faces": "$top[].face", "distance": 0.5 } },
+  { "tool": "render_views", "params": { "views": ["-z", "+x+y-z"], "sheet": true } }
+] }
+```
+
+- `$1.name` is a field of step 1's result, `$box.name` of the step with that id, `$top[].face` that field of every item.
+- All steps are checked before the first one runs. If one fails while running, the batch stops; what was done stays,
+  or is taken back with `undo_on_error: true`. The whole batch is one undo step.
+- At most 500 steps, 90 seconds and 4 picture steps. Other calls to the same tab wait until the batch is done.
+- Only scene commands are allowed: nothing that reads or writes files, downloads, changes settings or runs scripts. The
+  tool's description has the full list.
+
+`view_save.photo_path` and `render_views.save_dir` take file paths, so they are refused inside a batch.
 
 ## Car bodies from blueprints (workflow for agents)
 

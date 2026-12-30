@@ -25,6 +25,11 @@ import { showImportDialog } from './ui/ImportDialog.js';
 import { toApp as gtaToApp, quatToApp as gtaQuatToApp, headingToQuat, wxyzToThree } from './fivem/coords.js';
 import { CommandRegistry } from './api/commands.js';
 import { registerCoreCommands } from './api/coreCommands.js';
+import { registerBatchCommand } from './api/batch.js';
+import { registerMeasureCommand } from './core/measure.js';
+import { registerModelCheckCommand } from './core/modelCheck.js';
+import { registerShapeCommands } from './core/shape.js';
+import { SavedViews, registerViewCommands } from './viewport/views.js';
 import { startRpc } from './api/rpc.js';
 import { UI } from './ui/UI.js';
 import { Links, registerLinkCommands } from './core/links.js';
@@ -72,6 +77,12 @@ export class App {
     registerCollabCommands(this);
     this.uvEditor = new UVEditor(this);
     registerUVCommands(this);
+    registerBatchCommand(this);
+    registerMeasureCommand(this);
+    registerModelCheckCommand(this);
+    registerShapeCommands(this);
+    this.views = new SavedViews(this);
+    registerViewCommands(this);
     this.modifiers = new Modifiers(this);
     registerModifierCommands(this);
     registerAnalysisCommands(this);
@@ -98,6 +109,7 @@ export class App {
   newScene(withCube = false) {
     if (this.mode === 'edit') this.setMode('object');
     this.sm.clear();
+    this.views.clear();
     if (withCube) this.addPrimitive('cube', { position: [0, 1, 0] }, false);
     this.filePath = null;
     this.sm.history.reset();
@@ -270,12 +282,25 @@ export class App {
     if (this._suspendCommit) return;
     this.links?.sync(true);
     this.modifiers?.sync();
+    if (this._group) { this._group.changed = true; return; } // one undo step for the whole group, see endGroup
     this.sm.history.commit(label);
     this.updateTitle();
   }
 
+  /** Until endGroup, commits count as one undo step. Returns null inside another group (which then covers it). */
+  beginGroup() { return this._group ? null : (this._group = { changed: false }); }
+  /** revert: take back everything done since beginGroup, without leaving an undo or redo step. */
+  endGroup(group, label, revert = false) {
+    if (!group || this._group !== group) return;
+    this._group = null;
+    if (!revert) { if (group.changed) this.commit(label); return; }
+    this.commit(label);
+    this.undo();
+    this.sm.history.redoStack.pop();
+  }
+
   undo() {
-    if (this.edit.modal) return;
+    if (this.edit.modal || this._group) return;
     const wasEdit = this.mode === 'edit' ? this.edit.obj?.userData.vf.id : null;
     const keep = this._editSel();
     if (wasEdit) this.setMode('object', true);
@@ -285,6 +310,7 @@ export class App {
   }
 
   redo() {
+    if (this._group) return;
     const wasEdit = this.mode === 'edit' ? this.edit.obj?.userData.vf.id : null;
     const keep = this._editSel();
     if (wasEdit) this.setMode('object', true);
@@ -646,6 +672,7 @@ export class App {
     data.camera = this.viewport.fly.getPose();
     data.gridHeight = +this.settings.get('gridHeight') || 0;
     data.extensions = this.extensions.serialize();
+    data.views = this.views.serialize();
     return JSON.stringify(extra ? { ...data, ...extra } : data);
   }
 
@@ -673,7 +700,7 @@ export class App {
     }
     this._autosavedAt = Date.now();
     setInterval(() => {
-      const min = +this.settings.get('autosaveMinutes');
+      const min = this.instance.isDefault ? +this.settings.get('autosaveMinutes') : Math.min(1, +this.settings.get('autosaveMinutes')); // agents work fast
       if (min > 0 && Date.now() - this._autosavedAt >= min * 60000) this._autosave();
     }, 10000);
   }
@@ -749,6 +776,20 @@ export class App {
     this.toast(`Recovered ${this._recoveryName(data)}. Save it (Ctrl+S) to keep it.`, 'warn', 8000);
   }
 
+  /** A tab an agent had open before a restart: its auto-save, else its project file. */
+  async restoreTab({ recovery, file }) {
+    if (this.instance.isDefault) throw new Error('Only for tabs of agents');
+    const n = () => this.sm.objects.length;
+    if (await this.native.exists(recovery)) {
+      const data = JSON.parse(await this.native.readFile(recovery, 'utf8')), min = Math.round((Date.now() - (data.recovery?.time || 0)) / 60000);
+      this._restore(data);
+      return { from: 'recovery', age: min < 1 ? 'less than a minute old' : `${min} minute${min === 1 ? '' : 's'} old`, objects: n() };
+    }
+    if (file && await this.native.exists(file)) { await this.openProject(file); return { from: 'file', objects: n() }; }
+    this.newScene(false);
+    return { from: 'nothing', objects: 0 };
+  }
+
   /** File → Recover Last Session: the previous session's auto-save, or the file it had open when everything was saved. */
   async recoverLastSession() {
     const dirty = () => !this.sm.history.dirty || this.ui.confirm('Recover the last session? Unsaved changes in the current scene are lost.');
@@ -772,7 +813,9 @@ export class App {
   _loadProject(data) {
     unpackTextures(data);
     if (this.mode === 'edit') this.setMode('object');
+    checkProject(data); // before the open scene is cleared
     this.sm.deserialize(data);
+    this.views.load(data.views);
     if (data.camera) this.viewport.fly.setPose(data.camera.position, data.camera.yaw, data.camera.pitch);
     this.settings.set('gridHeight', +data.gridHeight || 0);
     this.extensions.deserialize(data.extensions || {});
@@ -1087,6 +1130,19 @@ export class App {
     const together = this.collab?.active ? ` (together with ${[...this.collab.people.values()].map((x) => x.name).join(', ') || '…'})` : '';
     this.native?.setTitle(`${this.sm.history.dirty ? '• ' : ''}${name}${together} — Vertex Forge`, { dirty: !!this.sm.history.dirty, file: this.filePath || null });
   }
+}
+
+/** Throws when a file is not a usable project, and fills in what a hand-made or damaged file may lack. */
+function checkProject(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.objects)) throw new Error('This is not a Vertex Forge project (it has no list of objects)');
+  const nums = (v, n, d) => (Array.isArray(v) && v.length === n && v.every(Number.isFinite) ? v : d);
+  data.objects.forEach((o, i) => {
+    if (!o || typeof o !== 'object' || !o.mesh || !(o.mesh.packed || (Array.isArray(o.mesh.positions) && Array.isArray(o.mesh.faces)))) throw new Error(`The project is damaged: object ${i + 1}${o?.name ? ` (${o.name})` : ''} has no mesh`);
+    if (!o.mesh.packed) { const n = o.mesh.positions.length; if (o.mesh.faces.some((f) => !Array.isArray(f) || f.some((v) => !(v >= 0 && v < n)))) throw new Error(`The project is damaged: ${o.name || `object ${i + 1}`} has faces without vertices`); }
+    o.position = nums(o.position, 3, [0, 0, 0]);
+    o.quaternion = nums(o.quaternion, 4, [0, 0, 0, 1]);
+    o.scale = nums(Array.isArray(o.scale) ? o.scale : [o.scale, o.scale, o.scale], 3, [1, 1, 1]);
+  });
 }
 
 export { EXPORT_FORMATS };

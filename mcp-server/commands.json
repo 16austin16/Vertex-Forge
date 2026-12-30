@@ -27,6 +27,17 @@
   "extension": null
  },
  {
+  "name": "batch",
+  "description": "Run many modelling tools in one call, in order, as one undo step: much faster than one call per step. steps: [{tool, params, id?}]. A param can use an earlier step's result: \"$1.name\" (step 1), \"$body.newVerts\" (the step with id \"body\"), \"$top[].face\" (that field of every item, e.g. find_faces → faces). All steps are checked first; if one fails while running, the batch stops there, keeps what was done (undo_on_error: true takes it all back) and tells which step. results: short (default) | full | none. End with render_view to get a picture back. Not in a batch: files (also texture_path), import/export, downloads, settings, undo, scripts. Tools: get_scene_info, get_object, get_mesh_data, check_mesh, find_faces, raycast, raycast_down, create_primitive, create_box, create_mesh, create_light, set_light, list_lights, make_decal, delete_objects, duplicate_object, set_transform, rename_object, set_visibility, set_material, set_props, select, join_objects, apply_transforms, origin_to_geometry, set_shading, mesh_edit, boolean, nudge_coplanar, snap_boundary, recompute_normals_region, uv_place, uv_bake, vertex_color_paint, add_modifier, apply_modifiers, list_modifiers, make_lattice_cage, move_modifier, remove_modifier, set_modifier, material_add, material_assign, material_library_apply, material_list, material_remove, material_set, material_types, collection_create, collection_delete, collection_list, collection_move, collection_set, link_objects, unlink_objects, list_links, car_character_line, car_curve_get, car_curve_set, car_cut_panels, car_info, car_loft, car_setup, roblox_check, roblox_set_accessory, roblox_check_accessory, roblox_set_collision, roblox_set_material, fivem_assign_rooms, fivem_check_mesh, fivem_create_portal, fivem_create_room, fivem_fix_names, fivem_fix_portals, fivem_generate_lod, fivem_get_object, fivem_info, fivem_list_mlo, fivem_make_collision, fivem_make_exterior_shell, fivem_raycast_down, fivem_set_collision_material, fivem_set_scene, fivem_set_transform, fivem_set_type, fivem_validate, fivem_wall_with_openings, measure, check_model, edit_vertices, smooth_area, mirror_half, view_save, view_list, view_delete, get_camera, set_camera, frame, set_mode, render_view, render_views.",
+  "params": {
+   "steps": "object[] {tool, params, id?}",
+   "label": "string? undo label",
+   "undo_on_error": "bool?",
+   "results": "string? short|full|none"
+  },
+  "extension": null
+ },
+ {
   "name": "boolean",
   "description": "Solid modelling on closed meshes. op: union (one solid, insides removed) | subtract (cut objects out of target) | intersect (keep the overlap). The other objects are removed.",
   "params": {
@@ -207,12 +218,27 @@
   "params": {
    "object": "string",
    "coplanar_tolerance": "number? (m, default 0.002)",
-   "max_results": "number? per category (default 200)",
+   "max_results": "number? per category (default 200; 0 = counts only)",
    "against_scene": "bool?",
    "weld_distance": "number? (default 0.0001)",
    "tjunction_tolerance": "number? (default 0.001)",
    "include_opposite": "bool? report back-to-back coplanar faces",
    "checks": "string[]? subset of open_edges|non_manifold|t_junctions|flipped|degenerate|duplicates|coplanar"
+  },
+  "extension": null
+ },
+ {
+  "name": "check_model",
+  "description": "Every fault of the model in one report, with world positions (only looks). Per object: inside_out (whole pieces facing inwards, also closed pieces inside another object; open pieces are judged by which side looks into the piece, with a certainty), flipped (faces turned against their neighbours), holes, bad_edges (more than two faces on an edge), slivers (needle triangles), folded (faces folded back on each other). Between objects: poking (parts going through each other, with how far each sticks out; overlaps can be meant, so judge them), gaps [{a, b}] (narrowest, widest and typical distance along the edges of a to b, and whether it is uneven). Faces that touch are one entry. summary true: counts only. check_mesh has more detail for one object (T-junctions, z-fighting, duplicate vertices).",
+  "params": {
+   "objects": "string[]? (default: all visible)",
+   "checks": "string[]? inside_out|flipped|holes|bad_edges|slivers|folded|poking|gaps",
+   "pairs": "array? [[a, b], …] poking: only these pairs of objects",
+   "gaps": "object[]? [{a, b, look? m to search (0.03), tolerance? (0.002), min?, max?}]",
+   "summary": "bool? counts only",
+   "max_results": "number? per kind and object (default 10)",
+   "sliver_ratio": "number? length : height (default 50)",
+   "fold_angle": "number? degrees (default 150)"
   },
   "extension": null
  },
@@ -395,6 +421,20 @@
   "extension": null
  },
  {
+  "name": "edit_vertices",
+  "description": "Move, scale, set or snap the vertices that match a rule (world space, metres). where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z], set {x|y|z: value}, snap: {grid: step, axes?: [\"y\"]} | {plane: {point, normal}} | {surface: \"object\", max? (0.05), offset?}. Returns how many matched and moved.",
+  "params": {
+   "object": "string",
+   "where": "object",
+   "move": "[x,y,z]?",
+   "scale": "number|[x,y,z]?",
+   "about": "[x,y,z]?",
+   "set": "object? {x?, y?, z?}",
+   "snap": "object? {grid, axes?} | {plane: {point, normal}} | {surface, max?, offset?}"
+  },
+  "extension": null
+ },
+ {
   "name": "export",
   "description": "Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj|glb|gltf|stl|ply. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: roblox (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps. max_texture_size caps textures (px; roblox default 1024, 512 makes much smaller files). jpeg_textures stores opaque textures as JPEG (roblox default on). glb/gltf always store each distinct image once; the roblox preset also bakes material tints into the colour textures (Roblox ignores the tint otherwise) and warns when the .glb is over Roblox's 20 MB upload limit.",
   "params": {
@@ -413,7 +453,8 @@
    "flip_normal_green": "bool?",
    "own_folder": "bool?",
    "max_texture_size": "number?",
-   "jpeg_textures": "bool?"
+   "jpeg_textures": "bool?",
+   "groups": "string? center|bottom (glb/gltf): collections become groups with their own centre point there"
   },
   "extension": null
  },
@@ -1070,6 +1111,22 @@
   "extension": null
  },
  {
+  "name": "measure",
+  "description": "Many surface measurements in one call (world space, metres, Y up; only looks). rays: [{origin, direction}] → one hit each. line: {from, to, direction, spacing|count} → the surface profile: rays start on the line from→to and go in direction (default down), with the distance to the surface at each point and the roughest spot. grid: {min, max, direction, spacing|count [cols, rows]} → surface coordinates over an area, looking along an axis from the box side. direction: [x,y,z] or \"-y\", \"x\" … mirror \"x\" (plane x = mirror_at, default 0) measures the same rays on the other side too and reports the left/right difference. Hits both sides of faces; inside_of_face = the back of a face was hit (inside-out or open). At most 5000 points.",
+  "params": {
+   "rays": "object[]? [{origin, direction}]",
+   "line": "object? {from, to, direction?, spacing?, count?}",
+   "grid": "object? {min, max, direction?, spacing?, count?}",
+   "objects": "string[]? only these (default: all visible)",
+   "ignore": "string[]?",
+   "mirror": "string? x|y|z",
+   "mirror_at": "number? (default 0)",
+   "tolerance": "number? left/right difference that counts (default 0.001)",
+   "max_distance": "number?"
+  },
+  "extension": null
+ },
+ {
   "name": "mesh_edit",
   "description": "Mesh operation on face/vertex indices. op: extrude(faces,distance) | loop_cut(edges: [[a,b]] one edge, amount 0..1) — cut the ring of quads through it | extrude_edges(edges, offset) — pull edges out into new faces (offset local) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object",
   "params": {
@@ -1085,6 +1142,19 @@
    "normal": "[x,y,z]? (slice)",
    "force": "bool? (merge_faces: also non-flat)",
    "max_angle": "number? (merge_faces, default 5)"
+  },
+  "extension": null
+ },
+ {
+  "name": "mirror_half",
+  "description": "Exact left/right symmetry: keep one side of an object and replace the other with its mirror image, joined on the middle line (materials, texture placement and hard edges included). axis x (default), plane at = 0, keep \"+\" (default) or \"-\": the side that stays. Or into: name → that object becomes the exact mirror image of this one (made when it does not exist), e.g. fender_L from fender_R. measure with mirror checks the result.",
+  "params": {
+   "object": "string",
+   "axis": "string? x|y|z",
+   "at": "number? (default 0)",
+   "keep": "string? \"+\"|\"-\"",
+   "into": "string? other object",
+   "weld": "number? m: vertices this near the plane are put on it (default 0.0005)"
   },
   "extension": null
  },
@@ -1242,6 +1312,25 @@
    "height": "number?",
    "show_grid": "bool?",
    "hide_overlays": "bool?"
+  },
+  "extension": null
+ },
+ {
+  "name": "render_views",
+  "description": "Several pictures in one call (at most 12); the user's own view stays as it is. views: a list of sides the camera stands on (\"-z\", \"+x\", \"+x+y-z\": framed automatically on frame, or on everything shown), names of saved views, or {position, target, fov?, roll?, name?}. sheet true puts them on one labelled picture (cheapest to look at). only: show just these objects. For a saved view with a photo: photo \"side\" (default: photo and model next to each other), \"overlay\" (model see-through on the photo, opacity), \"behind\" (photo as the background) or \"none\". save_dir also writes PNG files.",
+  "params": {
+   "views": "array [\"-z\", \"saved name\", {position, target, fov?, roll?, name?}]",
+   "sheet": "bool?",
+   "columns": "number?",
+   "width": "number? per picture (default 900, sheet 640)",
+   "height": "number?",
+   "only": "string[]?",
+   "frame": "string[]? objects to frame",
+   "fov": "number? degrees (default 40)",
+   "photo": "string? side|overlay|behind|none",
+   "opacity": "number? overlay (default 0.5)",
+   "show_grid": "bool?",
+   "save_dir": "string? folder"
   },
   "extension": null
  },
@@ -1449,6 +1538,21 @@
   "extension": null
  },
  {
+  "name": "smooth_area",
+  "description": "Even out waves and bumps in a chosen area (or the whole mesh). where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}. Open edges, corners and the outer ring of the area stay where they are; sharp edges (marked, or bent more than sharp_angle) stay sharp and are only evened out along themselves. keep_volume (default true) avoids shrinking; off is stronger. Check with measure (roughest) or a picture.",
+  "params": {
+   "object": "string",
+   "where": "object?",
+   "iterations": "number? 1-500 (default 20)",
+   "strength": "number? 0-1 (default 0.5)",
+   "keep_volume": "bool? (default true)",
+   "keep_sharp": "bool? (default true)",
+   "sharp_angle": "number? degrees (default 40)",
+   "smooth_borders": "bool? also even out open edges along themselves"
+  },
+  "extension": null
+ },
+ {
   "name": "snap_boundary",
   "description": "Close seams: snap the object's open-edge vertices to neighbouring meshes' open-edge vertices within max_distance, split edges at neighbour vertices (removes T-junctions) and project leftovers onto neighbour edges.",
   "params": {
@@ -1483,9 +1587,9 @@
  },
  {
   "name": "uv_place",
-  "description": "Texture placement on faces (opens the texture editor in Edit mode). Faces: indices, else the faces of `slot`, else all. Then, in order: grid+cell (atlas part, cell [col,row] from the top left), rect [u0,v0,u1,v1] (v up), fit_whole, flatten, rotate (degrees), flip (\"u\"|\"v\"), move [du,dv], scale [su,sv]. keep: keep proportions when fitting (default true). Returns the UV box of the faces.",
+  "description": "Texture placement on faces (opens the texture editor in Edit mode). Faces: indices, else the faces of `slot`, else all. Then, in order: grid+cell (atlas part, cell [col,row] from the top left), rect [u0,v0,u1,v1] (v up), fit_whole, flatten, rotate (degrees), flip (\"u\"|\"v\"), move [du,dv], scale [su,sv]. keep: keep proportions when fitting (default true). Several face groups or objects: give them all at once in placements: [{faces, cell|rect|…, object?}, …] (one undo step, much faster than a call each; what is given next to placements is the default for all of them). Returns the UV box of the faces (a list with placements).",
   "params": {
-   "object": "string",
+   "object": "string?",
    "faces": "int[]?",
    "slot": "number?",
    "grid": "[cols,rows]?",
@@ -1497,7 +1601,8 @@
    "flip": "string?",
    "move": "[du,dv]?",
    "scale": "[su,sv]?",
-   "keep": "bool?"
+   "keep": "bool?",
+   "placements": "object[]? [{object?, faces?, slot?, grid?, cell?, rect?, …}]"
   },
   "extension": null
  },
@@ -1518,6 +1623,34 @@
   "description": "Viewport inspection of a vertex-colour channel (0, 1, 2) or null to turn off.",
   "params": {
    "channel": "number|null"
+  },
+  "extension": null
+ },
+ {
+  "name": "view_delete",
+  "description": "Delete a saved view.",
+  "params": {
+   "name": "string"
+  },
+  "extension": null
+ },
+ {
+  "name": "view_list",
+  "description": "The saved views of this project, with their cameras and photo sizes.",
+  "params": {},
+  "extension": null
+ },
+ {
+  "name": "view_save",
+  "description": "Save a camera view by name in the project (saving again under the same name changes it), for render_views. Give position + target, or neither for the current view. photo_path adds a photo to compare with. points finds the photo's camera: [{world: [x,y,z] on the model, pixel: [x,y] on the photo from its top left}], at least 5 (4 when fov is given), better 6 or more spread out in depth; the result says how many pixels each point is off.",
+  "params": {
+   "name": "string",
+   "position": "[x,y,z]?",
+   "target": "[x,y,z]?",
+   "fov": "number? degrees, vertical",
+   "roll": "number? degrees",
+   "photo_path": "string? image file",
+   "points": "object[]? [{world, pixel}]"
   },
   "extension": null
  }

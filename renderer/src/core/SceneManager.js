@@ -254,7 +254,7 @@ export class SceneManager extends Events {
     const mat = new THREE.MeshStandardMaterial(params);
     mat.map = this._tex(m.map);
     if (m.normalMap) mat.normalMap = this._tex(m.normalMap, false);
-    if (shader === 'emissivenight' && m.emissive > 0) {
+    if (m.emissive > 0) {
       mat.emissive = new THREE.Color(m.map ? '#ffffff' : m.color);
       mat.emissiveMap = mat.map;
       mat.emissiveIntensity = Math.min(4, m.emissive / 2 + 0.5);
@@ -273,6 +273,7 @@ export class SceneManager extends Events {
       mat.customProgramCacheKey = () => 'vf-terrain4';
     }
     for (const h of VIEW_HOOKS.material) h(mat, m);
+    if (mat.metalness > 0.2) { mat.envMap = metalSky(); mat.envMapIntensity = 0.9; } // metal shows only what it reflects
     mat.userData.vfShader = shader;
     return mat;
   }
@@ -510,6 +511,19 @@ class History {
     this.sm.emit('history', 'Redo ' + e.label);
     return e.label;
   }
+}
+
+let sky = null;
+/** A plain sky, horizon and ground for metals to reflect; without it gold and steel are nearly black. */
+function metalSky() {
+  if (sky) return sky;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const g = c.getContext('2d'), k = g.createLinearGradient(0, 0, 0, 128);
+  for (const [at, col] of [[0, '#ffffff'], [0.3, '#e8eef6'], [0.49, '#c9d2dc'], [0.52, '#8b8782'], [0.75, '#6d6a66'], [1, '#5a5855']]) k.addColorStop(at, col);
+  g.fillStyle = k; g.fillRect(0, 0, 64, 128);
+  sky = new THREE.CanvasTexture(c);
+  sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace;
+  return sky;
 }
 
 function disposeMat(m) { (Array.isArray(m) ? m : [m]).forEach((x) => x?.dispose?.()); }

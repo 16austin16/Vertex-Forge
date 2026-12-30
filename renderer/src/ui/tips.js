@@ -231,6 +231,8 @@ const T = {
   'collision': 'Roblox CollisionFidelity for this object: Default, Hull, Box or Precise.',
   'roblox part': 'Roblox\'s basic parts, 1 × 1 × 1 stud: Block, Wedge, Corner Wedge, Cylinder, Sphere.',
   'add part': 'Roblox\'s basic parts, 1 × 1 × 1 stud: Block, Wedge, Corner Wedge, Cylinder, Sphere.',
+  'keep collections as groups': 'Each collection becomes a group with its own center point (a Model in Roblox Studio). Without it, all objects are side by side.',
+  'saved views': 'Move the camera to a view saved in this project. AI agents save views with view_save, for example to compare the model with a photo.',
   'own folder': 'Puts the model and its textures in a new folder named after the model, inside the folder you pick.',
   'export to roblox studio…': 'Export with the Roblox Studio preset: studs, one MeshPart per object, big meshes split.',
   'check triangles & sizes': 'Lists objects over 20,000 triangles or 2048 studs.',

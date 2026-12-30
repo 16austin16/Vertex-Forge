@@ -141,9 +141,8 @@ export function applyRobloxMaterial(mat, m) {
   if (!def || m.map) return;
   const [, , rough, metal, extra = {}] = def;
   mat.map = robloxTexture(m.robloxMaterial);
-  // the viewport has no reflections to show, so very metallic surfaces would turn black: keep some colour
-  mat.roughness = rough; mat.metalness = Math.min(metal, 0.45);
-  if (extra.neon) { mat.emissive = new THREE.Color(m.color); mat.emissiveIntensity = 1.4; mat.map = null; }
+  mat.roughness = rough; mat.metalness = metal;
+  if (extra.neon) { mat.emissive = new THREE.Color(m.color); mat.color.set(0x000000); mat.emissiveIntensity = 1; mat.toneMapped = false; mat.roughness = 1; mat.map = null; } // Roblox shows neon in its plain colour, whatever the light
   if (extra.glass) { mat.transparent = true; mat.opacity = Math.min(mat.opacity, 0.55); mat.depthWrite = false; }
   if (extra.forcefield) { mat.transparent = true; mat.opacity = Math.min(mat.opacity, 0.35); mat.emissive = new THREE.Color(m.color); mat.emissiveIntensity = 0.6; mat.depthWrite = false; }
   mat.needsUpdate = true;

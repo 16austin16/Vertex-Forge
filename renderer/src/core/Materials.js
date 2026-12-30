@@ -169,7 +169,8 @@ export function registerMaterialCommands(app) {
     run: (a, p) => { const o = need(p.object); const c = a.materials.faceCounts(o); return o.userData.vf.mats.map((m, i) => ({ slot: i, faces: c[i], ...brief(m) })); } });
   R({ name: 'material_assign', description: 'Assign faces to a material slot, or to a material type key (creates the slot). Faces: indices, or all faces facing `normal` (world, Y-up), or all faces.', params: { object: 'string', slot: 'number?', type: 'string? material type key', faces: 'int[]?', normal: '[x,y,z]?', tolerance_deg: 'number?' },
     run: (a, p) => {
-      const o = need(p.object);
+      const o = need(p.object), n = o.userData.vf.mats.length;
+      if (p.type == null && !(Number.isInteger(p.slot ?? 0) && (p.slot ?? 0) >= 0 && (p.slot ?? 0) < n)) throw new Error(`${o.name} has no material slot ${p.slot} (it has ${n}, counted from 0). Add one with material_add.`);
       const slot = a.materials.assign(o, facesOf(o, p), p.type ?? p.slot ?? 0);
       a.commit('Assign material');
       return { slot, material: brief(o.userData.vf.mats[slot]) };

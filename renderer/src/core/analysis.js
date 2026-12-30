@@ -35,7 +35,7 @@ function meshData(obj) {
 }
 
 /** Analysis layer: 'render' for normal geometry, else the FiveM helper type (collision, room, portal, entity, lod). */
-function layerOf(o) {
+export function layerOf(o) {
   const p = o?.userData?.vf?.props;
   const t = p?.analysisLayer || p?.fivem?.type;
   return t && t !== 'drawable' ? t : 'render';
@@ -680,7 +680,7 @@ export function registerAnalysisCommands(app) {
   R({
     name: 'check_mesh',
     description: 'Mesh problems with WORLD coordinates (Y-up): open/boundary edges, non-manifold edges, T-junctions, flipped neighbours (inconsistent winding), degenerate faces, duplicate vertices and coplanar overlapping faces (z-fighting). against_scene also tests coplanar overlaps / T-junctions against other visible objects.',
-    params: { object: 'string', coplanar_tolerance: 'number? (m, default 0.002)', max_results: 'number? per category (default 200)', against_scene: 'bool?', weld_distance: 'number? (default 0.0001)', tjunction_tolerance: 'number? (default 0.001)', include_opposite: 'bool? report back-to-back coplanar faces', checks: 'string[]? subset of open_edges|non_manifold|t_junctions|flipped|degenerate|duplicates|coplanar' },
+    params: { object: 'string', coplanar_tolerance: 'number? (m, default 0.002)', max_results: 'number? per category (default 200; 0 = counts only)', against_scene: 'bool?', weld_distance: 'number? (default 0.0001)', tjunction_tolerance: 'number? (default 0.001)', include_opposite: 'bool? report back-to-back coplanar faces', checks: 'string[]? subset of open_edges|non_manifold|t_junctions|flipped|degenerate|duplicates|coplanar' },
     run: (a, p) => {
       const o = need(p.object);
       return analyzeMesh(o, {

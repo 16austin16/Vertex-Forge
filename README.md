@@ -23,6 +23,7 @@ A Blender-style 3D modeler built with Electron and Three.js. Its camera works li
   - reorders triangles for the GPU vertex cache (Forsyth's algorithm)
   - optionally converts Y-up to Z-up (for Blender, GTA V and CodeWalker) and bakes transforms
   - shows a before/after report
+- **Groups in glTF.** Tick **Keep collections as groups** when exporting `.glb` or `.gltf`: each collection becomes a group with its own center point (a Model in Roblox Studio).
 - **Roblox mode (optional).** Pick it under **Game Tools ▾** in the top-right corner: stud grid, a Roblox Studio export preset (studs, one MeshPart per object, meshes over 20,000 triangles split, textures at most 1024 px) and a triangle/size check.
 - **FiveM mode (optional).** Pick it under **Game Tools ▾** in the top-right corner. It adds rooms, portals, collision objects with per-face materials, entity markers, LOD generation, poly-budget validation and a CodeWalker XML resource export (`.ydr.xml`, `.ybn.xml`, `.ytyp.xml`, `.ymap.xml`, `fxmanifest.lua`). When it is off, the app is a general-purpose modeler. See [docs/FIVEM_WISHLIST.md](docs/FIVEM_WISHLIST.md).
 - **MCP server.** Structured tools for creating and editing geometry, mesh checks, raycasts, rendering views as images, import/export and running scripts. See [mcp-server/README.md](mcp-server/README.md).
@@ -197,6 +198,10 @@ Or use the `.mcp.json` file in the repo root (edit its path to match your checko
 **Running in the background.** Vertex Forge doesn't have to be open: when an agent uses a tool, the MCP server starts it without a window, with an icon in the system tray. Click the icon to open the window and see what the agents made; right-click it to quit. Started this way, it quits by itself after 30 minutes without agents, unless there is unsaved work (which gets a recovery copy). Your own unsaved work from an earlier session is kept and offered when you open the window. **File → Run in Background** hides the window yourself. In **Settings → AI agents** you can turn the automatic start off (**Start in the background**), or have the window's × hide it in the tray while agents are using it (**Keep running when closed**). Screenshots and all other tools work without a window; MCP: `app_window`. It needs you to be signed in to Windows.
 
 **Tabs for parallel agents.** An agent can open its own tab with `instance_create` (a separate copy of the editor: own scene, undo, camera and project) and pass the returned `instance_id` to every other tool, so several agents can build at once without sharing one scene. The tabs appear in a strip at the top of the window (blue dot = busy, • = unsaved); click one to watch it, or press **Ctrl+Tab** / **Ctrl+Shift+Tab**. Tools called without `instance_id` work on your own tab, which agents cannot close. `instance_list` lists the tabs, `instance_close` closes one (asking you first if it has unsaved changes), `instance_show` brings one to the front. Agent tabs start from your settings but never save setting changes.
+
+**Many steps in one call.** `batch` runs a list of modelling steps as one undo step, `measure` takes many measurements, `check_model` lists every fault with its position, and `render_views` makes several pictures at once. See [mcp-server/README.md](mcp-server/README.md).
+
+**Saved views and photos.** `view_save` keeps a camera by name in the project; go there with **View → Saved Views**. A view can hold a photo to compare the model with: mark at least five points on the photo and the same points on the model, and the photo's camera is found from them.
 
 ## Project layout
 

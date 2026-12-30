@@ -71,6 +71,7 @@ export async function exportObjects(objects, filePath, format, opts, native) {
   if (format === 'glb' || format === 'gltf') o.upAxis = 'Y'; // glTF is Y-up by spec; importers convert
   if (format === 'gltf' || format === 'glb') o.applyTransforms = opts.applyTransforms ?? false;
   const prepared = prepare(objects, o);
+  prepared.meshes.forEach((m, i) => { m.group = objects[i].parent?.isCollection ? objects[i].parent : null; });
   const { total } = prepared;
   let meshes = prepared.meshes;
   const warnings = [];
@@ -318,9 +319,34 @@ async function writeGLTF(meshes, binary, opts = {}) {
     mesh.name = m.name;
     m.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
     if (m.props && Object.keys(m.props).length) mesh.userData = { vertexForge: m.props };
+    mesh.userData.vfGroup = m.group;
     scene.add(mesh);
   }
+  if (opts.groups) groupMeshes(scene, opts.groups);
+  scene.traverse((x) => { delete x.userData.vfGroup; });
   return new GLTFExporter().parseAsync(scene, { binary, onlyVisible: false });
+}
+
+/** Collections become groups (Models in Roblox Studio), each with its own centre point; collections inside others stay inside. */
+function groupMeshes(scene, where) {
+  scene.updateMatrixWorld(true);
+  const made = new Map();
+  const nodeOf = (c) => {
+    if (!c?.isCollection) return scene;
+    if (!made.has(c)) { const g = new THREE.Group(); g.name = String(c.name || 'Group').replace(/^__collection__/, ''); made.set(c, g); nodeOf(c.parent).add(g); }
+    return made.get(c);
+  };
+  for (const m of [...scene.children]) if (m.isMesh && m.userData.vfGroup) nodeOf(m.userData.vfGroup).add(m);
+  // move each group to its own middle, its content staying where it is
+  const place = (g) => {
+    g.children.forEach((x) => { if (x.isGroup) place(x); });
+    const b = new THREE.Box3().setFromObject(g);
+    if (b.isEmpty()) return;
+    const c = b.getCenter(new THREE.Vector3());
+    if (where === 'bottom') c.y = b.min.y;
+    g.children.forEach((x) => x.position.sub(c)); g.position.copy(c); g.updateMatrixWorld(true);
+  };
+  scene.children.filter((x) => x.isGroup).forEach(place);
 }
 
 // ---------- STL ----------

@@ -15,6 +15,7 @@ export class UVEditor {
     this.grid = { cols: 1, rows: 1 };
     this.keep = true;
     this.img = null; this.imgSrc = null;
+    this.pictures = new Map(); this._holds = 0; // texture → loaded Image
     app.events.on('editSelection', () => this._retarget());
     app.events.on('mode', () => { this._retarget(); setTimeout(() => { if (app.mode !== 'edit' && this.isOpen) this.close(); }); }); // undo passes through Object mode
     app.sm.on('history', () => this._retarget());
@@ -124,10 +125,26 @@ export class UVEditor {
     this.imgSrc = src;
     this.img = null;
     if (!src) return;
+    const known = this.pictures.get(src);
+    if (known) { this.img = known; return; }
     const im = new Image();
-    im.onload = () => { if (this.imgSrc === src) { this.img = im; this._info(); this.draw(); } };
+    im.onload = () => { this.pictures.set(src, im); this._trimPictures(); if (this.imgSrc === src) { this.img = im; this._info(); this.draw(); } };
     im.src = src;
   }
+  /** Load these pictures now, so that placing on them needs no waiting. Call release() on the result when done. */
+  async loadPictures(srcs) {
+    this._holds++;
+    await Promise.all([...srcs].filter((s) => !this.pictures.has(s)).map((s) => new Promise((ok) => {
+      const im = new Image();
+      im.onload = () => { this.pictures.set(s, im); ok(); };
+      im.onerror = ok;
+      setTimeout(ok, 15000);
+      im.src = s;
+    })));
+    return { release: () => { this._holds--; this._trimPictures(); } };
+  }
+  /** Loaded pictures are big: keep the last few only. */
+  _trimPictures() { if (!this._holds) for (const k of this.pictures.keys()) { if (this.pictures.size <= 4) break; this.pictures.delete(k); } }
   get ar() { return this.img ? this.img.width / this.img.height : 1; }
 
   // ---------------------------------------------------------------- view
@@ -410,40 +427,74 @@ export class UVEditor {
   _status(t) { if (this.statusEl) this.statusEl.textContent = t; }
 }
 
+const PLACE = ['faces', 'slot', 'grid', 'cell', 'rect', 'fit_whole', 'flatten', 'rotate', 'flip', 'move', 'scale', 'keep'];
+
+/** One placement. Nothing in here waits, so two calls at the same time can't mix up their objects. */
+function place(a, o, p) {
+  const U = a.uvEditor, e = a.edit;
+  if (a.mode === 'edit' && e.obj !== o) a.setMode('object');
+  if (a.mode !== 'edit') { a.sm.select(o); a.setMode('edit'); }
+  if (a.mode !== 'edit' || e.obj !== o) throw new Error(`${o.name} can't be edited now`);
+  if (e.selectMode !== 'face') e.setSelectMode('face');
+  e.selFaces.clear();
+  for (const fi of facesOf(o, p)) e.selFaces.add(fi);
+  e.rebuildOverlay();
+  a.events.emit('editSelection'); // the open texture editor follows
+  if (!U.isOpen) U.open();
+  U.keep = p.keep !== false;
+  if (p.grid) U.setGrid(p.grid[0], p.grid[1]);
+  if (p.cell) U.fitCell(p.cell);
+  if (p.rect) U.fitTo(p.rect);
+  if (p.fit_whole) U.fitTo([0, 0, 1, 1]);
+  if (p.flatten) U.flatten();
+  if (p.rotate) U.rotate(p.rotate);
+  if (p.flip) U.flip(p.flip);
+  if (p.move || p.scale) {
+    const b = U._box(U._uvs()), ar = U.ar, c = [(b[0] + b[2]) / 2 * ar, (b[1] + b[3]) / 2], d = p.move || [0, 0], s = p.scale || [1, 1];
+    U._transform((x, y) => [c[0] + (x - c[0]) * s[0] + d[0] * ar, c[1] + (y - c[1]) * s[1] + d[1]], 'Move texture');
+  }
+  const b = U.faces.length ? U._box(U._uvs()) : null;
+  return { faces: U.faces.length, slot: U.slot, material: U.mat?.name, uv_box: b && b.map((x) => +x.toFixed(4)), texture: U.img ? [U.img.width, U.img.height] : null, ...(U.other && { left_out: U.other }) };
+}
+/** The faces a placement is for; a wrong list is an error, not "all faces". */
+function facesOf(o, p) {
+  const m = o.userData.vf.editMesh;
+  if (p.faces) {
+    if (!p.faces.length) throw new Error('faces is empty');
+    const bad = p.faces.filter((fi) => !m.faces[fi]);
+    if (bad.length) throw new Error(`${o.name} has no face ${bad.slice(0, 5).join(', ')} (it has ${m.faces.length}, counted from 0)`);
+    return p.faces;
+  }
+  const list = m.faces.map((_, i) => i).filter((i) => p.slot == null || m.faceMat[i] === p.slot);
+  if (!list.length) throw new Error(`${o.name} has no faces on slot ${p.slot}`);
+  return list;
+}
+
 /** For Claude: place a texture on faces without the mouse. */
 export function registerUVCommands(app) {
   app.commands.register({
     name: 'uv_place',
-    description: 'Texture placement on faces (opens the texture editor in Edit mode). Faces: indices, else the faces of `slot`, else all. Then, in order: grid+cell (atlas part, cell [col,row] from the top left), rect [u0,v0,u1,v1] (v up), fit_whole, flatten, rotate (degrees), flip ("u"|"v"), move [du,dv], scale [su,sv]. keep: keep proportions when fitting (default true). Returns the UV box of the faces.',
-    params: { object: 'string', faces: 'int[]?', slot: 'number?', grid: '[cols,rows]?', cell: '[col,row]?', rect: '[u0,v0,u1,v1]?', fit_whole: 'bool?', flatten: 'bool?', rotate: 'number?', flip: 'string?', move: '[du,dv]?', scale: '[su,sv]?', keep: 'bool?' },
+    description: 'Texture placement on faces (opens the texture editor in Edit mode). Faces: indices, else the faces of `slot`, else all. Then, in order: grid+cell (atlas part, cell [col,row] from the top left), rect [u0,v0,u1,v1] (v up), fit_whole, flatten, rotate (degrees), flip ("u"|"v"), move [du,dv], scale [su,sv]. keep: keep proportions when fitting (default true). Several face groups or objects: give them all at once in placements: [{faces, cell|rect|…, object?}, …] (one undo step, much faster than a call each; what is given next to placements is the default for all of them). Returns the UV box of the faces (a list with placements).',
+    params: { object: 'string?', faces: 'int[]?', slot: 'number?', grid: '[cols,rows]?', cell: '[col,row]?', rect: '[u0,v0,u1,v1]?', fit_whole: 'bool?', flatten: 'bool?', rotate: 'number?', flip: 'string?', move: '[du,dv]?', scale: '[su,sv]?', keep: 'bool?', placements: 'object[]? [{object?, faces?, slot?, grid?, cell?, rect?, …}]' },
     run: async (a, p) => {
-      const o = a.sm.resolve(p.object);
-      if (!o) throw new Error('Object not found: ' + p.object);
-      const U = a.uvEditor;
-      if (a.mode === 'edit' && a.edit.obj !== o) a.setMode('object');
-      if (a.mode !== 'edit') { a.sm.select(o); a.setMode('edit'); }
-      const e = a.edit, m = e.mesh;
-      if (e.selectMode !== 'face') e.setSelectMode('face');
-      e.selFaces.clear();
-      const list = p.faces || m.faces.map((_, i) => i).filter((i) => p.slot == null || m.faceMat[i] === p.slot);
-      for (const fi of list) e.selFaces.add(fi);
-      e.rebuildOverlay(); a.events.emit('editSelection');
-      if (!U.isOpen) U.open(); else U._retarget();
-      if (U.imgSrc && !U.img) await new Promise((r) => setTimeout(r, 300));
-      U.keep = p.keep !== false;
-      if (p.grid) U.setGrid(p.grid[0], p.grid[1]);
-      if (p.cell) U.fitCell(p.cell);
-      if (p.rect) U.fitTo(p.rect);
-      if (p.fit_whole) U.fitTo([0, 0, 1, 1]);
-      if (p.flatten) U.flatten();
-      if (p.rotate) U.rotate(p.rotate);
-      if (p.flip) U.flip(p.flip);
-      if (p.move || p.scale) {
-        const b = U._box(U._uvs()), ar = U.ar, c = [(b[0] + b[2]) / 2 * ar, (b[1] + b[3]) / 2], d = p.move || [0, 0], s = p.scale || [1, 1];
-        U._transform((x, y) => [c[0] + (x - c[0]) * s[0] + d[0] * ar, c[1] + (y - c[1]) * s[1] + d[1]], 'Move texture');
-      }
-      const b = U.faces.length ? U._box(U._uvs()) : null;
-      return { faces: U.faces.length, slot: U.slot, material: U.mat?.name, uv_box: b && b.map((x) => +x.toFixed(4)), texture: U.img ? [U.img.width, U.img.height] : null };
+      const { placements, ...base } = p;
+      if (placements && !(Array.isArray(placements) && placements.length)) throw new Error('placements must be a list with at least one placement');
+      const list = placements ? placements.map((q) => ({ ...base, ...q })) : [base];
+      const at = (i) => (placements ? `Placement ${i + 1}: ` : '');
+      const find = (q, i) => { const o = q.object != null && a.sm.resolve(q.object); if (!o) throw new Error(`${at(i)}Object not found: ${q.object}`); return o; };
+      // check everything and load the pictures first: from there on nothing waits
+      const maps = new Set();
+      list.forEach((q, i) => {
+        const o = find(q, i), bad = Object.keys(q).find((k) => k !== 'object' && !PLACE.includes(k));
+        if (bad) throw new Error(`${at(i)}unknown parameter "${bad}"`);
+        try { for (const fi of facesOf(o, q)) { const src = o.userData.vf.mats[o.userData.vf.editMesh.faceMat[fi]]?.map; if (src) maps.add(src); } } catch (e) { throw new Error(at(i) + e.message); }
+      });
+      const U = a.uvEditor, hold = await U.loadPictures(maps);
+      const group = a.beginGroup();
+      try {
+        const out = list.map((q, i) => { try { return place(a, find(q, i), q); } catch (e) { throw new Error(at(i) + e.message); } });
+        return placements ? out : out[0];
+      } finally { a.endGroup(group, placements ? `Place textures (${list.length})` : 'Place texture'); hold.release(); }
     },
   });
 }
