@@ -36,6 +36,8 @@ const bg = background.create({
   port: BRIDGE_PORT,
   getWin: () => win,
   tabCount: () => instances.size,
+  openUpdate: () => openUpdate(),
+  onOptions: () => writeUpdate(),
   dirty: () => [...instances.values()].filter((i) => i.dirty),
   busy: () => [...instances.values()].some((i) => i.busy > 0),
   saveRecovery: () => { for (const i of instances.values()) if (i.dirty) callRenderer('execute_js', { code: 'await app._autosave()' }, 60000, i.id).catch((e) => console.warn('[background]', e.message)); },
@@ -369,20 +371,62 @@ ipcMain.handle('roblox:installPlugin', async () => {
   const icons = await installStudioIcons();
   return { file, port: STUDIO_PORT, icons };
 });
-updater.register(ipcMain, app, {
+const updates = updater.register(ipcMain, app, {
+  onChecked: (r) => { found = r.update && { version: r.update.version, name: r.update.name, page: r.update.page, size: r.update.size }; checkedAt = Date.now(); writeUpdate(); bg.setUpdate(found?.version); },
   getWin: () => instances.get(DEFAULT_ID)?.view, // updates are the user's tab's business
   // The user's own tab has asked about its changes already; other tabs are asked about here, before the installer starts.
   mayQuit: async () => {
-    const dirty = [...instances.values()].filter((i) => i.dirty && !i.isDefault);
-    if (!dirty.length) return true;
+    const names = (l) => l.map((i) => `"${tabLabel(i)}"`).join(', ');
+    const dirty = [...instances.values()].filter((i) => i.dirty && !i.isDefault), active = activeTabs();
+    if (!dirty.length && !active.length) return true;
+    // a last recovery copy, so the agents' tabs can come back with everything after the restart
+    const kept = await Promise.all(dirty.map(async (i) => {
+      const from = Date.now();
+      try { await callRenderer('execute_js', { code: 'app._recoveryState = null; await app._autosave()' }, 20000, i.id); return (await fs.promises.stat(tabRecovery(i.id))).mtimeMs >= from - 2000; } catch { return false; }
+    }));
+    const lost = dirty.filter((_, n) => !kept[n]), safe = dirty.filter((_, n) => kept[n]);
     const { response } = await dialog.showMessageBox(win, {
-      type: 'warning', title: 'Vertex Forge', buttons: ['Cancel', 'Update without saving them'], defaultId: 0, cancelId: 0,
-      message: `Other tabs have unsaved changes: ${dirty.map((i) => `"${tabLabel(i)}"`).join(', ')}.`, detail: 'Vertex Forge restarts to install the update. Their changes would be lost.',
+      type: 'warning', title: 'Vertex Forge', buttons: ['Not now', 'Update anyway'], defaultId: 0, cancelId: 0,
+      message: active.length ? `AI agents used Vertex Forge in the last ${AGENT_MIN} minutes, in ${names(active)}.` : `Tabs of AI agents have unsaved changes: ${names(dirty)}.`,
+      detail: ['Vertex Forge restarts to install the update.' + (active.length ? ' An agent that is working now is interrupted.' : ''),
+        safe.length ? `A recovery copy was made of the unsaved changes in ${names(safe)}. These tabs open again when their agent goes on.` : '',
+        lost.length ? `The unsaved changes in ${names(lost)} could not be copied and would be lost.` : ''].filter(Boolean).join('\n\n'),
     });
     return response === 1;
   },
   quit: () => { allowClose = true; bg.markUpdating(); app.quit(); }, // no second question: the installer is already waiting for the app to close
 });
+// ---------- update news: for the tray icon, and for programs that work with Vertex Forge (app_update) ----------
+const AGENT_MIN = 5, CHECK_EVERY = 4 * 3600e3;
+const updateFile = path.join(os.homedir(), '.vertex-forge', `update-${BRIDGE_PORT}.json`); // read by the MCP server while the app is closed
+let found = null, checkedAt = null, triedAt = 0;
+try { // what the last session found
+  const o = JSON.parse(fs.readFileSync(updateFile, 'utf8'));
+  if (typeof o.update?.version === 'string' && updater.compare(o.update.version, updates.current) > 0) { found = o.update; if (found.skipped) bg.skipUpdate = found.version; }
+  checkedAt = Date.parse(o.checked_at) || null;
+} catch {}
+const updateNews = () => ({ version: updates.current, update: found && { ...found, skipped: found.version === bg.skipUpdate }, can_install: updates.canInstall, checked_at: checkedAt ? new Date(checkedAt).toISOString() : null, check_automatically: bg.opts.autoUpdate });
+function writeUpdate() { try { fs.mkdirSync(path.dirname(updateFile), { recursive: true }); fs.writeFileSync(updateFile, JSON.stringify(updateNews(), null, 1)); } catch (e) { console.warn('[update]', e.message); } }
+const activeTabs = () => [...instances.values()].filter((i) => i.busy > 0 || Date.now() - (i.agentCall || 0) < AGENT_MIN * 60000);
+/** Opens the window with the update's description; installing stays the user's click. */
+function openUpdate() {
+  bg.show();
+  activate(DEFAULT_ID);
+  instances.get(DEFAULT_ID)?.view.webContents.send('update:offer');
+}
+/** With a window its own tab looks for updates (ui/updates.js); without one nobody would, so it is done here. */
+function watchUpdates() {
+  writeUpdate();
+  bg.setUpdate(found?.version);
+  const look = () => {
+    if (!bg.hidden || !bg.opts.autoUpdate || Date.now() - Math.max(triedAt, checkedAt || 0) < CHECK_EVERY) return;
+    triedAt = Date.now();
+    updates.check().catch((e) => console.warn('[update]', e.message));
+  };
+  setTimeout(look, 10000);
+  setInterval(look, 10 * 60000);
+}
+
 ipcMain.handle('win:title', async (e, t, meta) => {
   const inst = byContents(e.sender);
   if (!inst) return;
@@ -470,6 +514,12 @@ async function instanceMethod(method, params) {
     if (params.show === true) bg.show(); else if (params.show === false && !bg.hidden) bg.hide(true);
     return { visible: !bg.hidden };
   }
+  if (method === 'app_update') { // never installs
+    let error;
+    if (params.check === true && !(Date.now() - checkedAt < 5 * 60000)) await updates.check().catch((e) => { error = e.message; });
+    if (params.open === true && found) openUpdate();
+    return { ...updateNews(), running: true, window_visible: !bg.hidden, agents_active: activeTabs().length, ...(error && { check_error: error }) };
+  }
   return undefined;
 }
 
@@ -509,12 +559,12 @@ function startBridge() {
         const { method, params, instance_id: instanceId } = JSON.parse(body || '{}');
         if (!method) return send(400, { error: 'missing method' });
         let result;
-        bg.touch();
-        if (/^(instance_|app_window$)/.test(method)) { result = await instanceMethod(method, params || {}); return send(200, { result: result ?? null }); }
+        if (method !== 'app_update') bg.touch(); // asking for updates is not work: it must not keep the app running
+        if (/^(instance_|app_(window|update)$)/.test(method)) { result = await instanceMethod(method, params || {}); return send(200, { result: result ?? null }); }
         if (!win) throw new Error('Vertex Forge window is not open');
         if (instanceId && (reopening.has(String(instanceId)) || !instances.has(String(instanceId)))) await reopenTab(String(instanceId));
         const inst = getInstance(instanceId); // without instance_id: the user's own tab, as before tabs existed
-        inst.busy++; pushTabs();
+        inst.busy++; inst.agentCall = Date.now(); pushTabs();
         try {
           if (method === 'capture_window') {
             // The tab's whole page (UI included), handled in the main process. Works for tabs in the background too.
@@ -526,7 +576,7 @@ function startBridge() {
             inst.view.webContents.reloadIgnoringCache();
             result = { ok: true };
           } else result = await callRenderer(method, params, 120000, inst.id);
-        } finally { inst.busy--; bg.touch(); pushTabs(); }
+        } finally { inst.busy--; inst.agentCall = Date.now(); bg.touch(); pushTabs(); }
         send(200, { result });
       } catch (err) {
         send(200, { error: String(err && err.message ? err.message : err) });
@@ -568,6 +618,7 @@ else {
     createWindow();
     startBridge();
     bg.start();
+    watchUpdates();
     // auto-saves of tabs that were never closed (app crashed): kept a week, then removed
     const tabsDir = path.dirname(tabRecovery('x'));
     fs.promises.readdir(tabsDir).then((names) => Promise.all(names.map(async (n) => { const p = path.join(tabsDir, n); if (Date.now() - (await fs.promises.stat(p)).mtimeMs > 7 * 864e5) await fs.promises.rm(p, { force: true }); }))).catch(() => {});

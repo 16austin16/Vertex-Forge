@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('vfNative', {
     apply: (openFile) => ipcRenderer.invoke('update:apply', openFile),
     result: () => ipcRenderer.invoke('update:result'),
     onProgress: (handler) => ipcRenderer.on('update:progress', (_e, p) => handler(p)),
+    onOffer: (handler) => ipcRenderer.on('update:offer', () => handler()),
   },
   robloxLink: (on) => ipcRenderer.invoke('roblox:link', on),
   robloxInstallPlugin: () => ipcRenderer.invoke('roblox:installPlugin'),

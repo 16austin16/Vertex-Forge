@@ -12,6 +12,12 @@ export class Updates {
     this.native = app.native?.update || null;
     this.update = null;
     this.canInstall = false;
+    this.native?.onOffer?.(() => { this.wanted = true; if (this.started) this.offer(); }); // the tray's Update, or app_update open
+  }
+
+  async offer() {
+    this.wanted = false; this.offered = true;
+    if (!this.showing && !this.busy) await this.check(true);
   }
 
   async start() {
@@ -20,14 +26,17 @@ export class Updates {
     if (r === 'ok') this.app.toast(`Updated to version ${(await this.app.native.info()).version}`, 'ok', 6000);
     else if (r) this.app.toast('The update was not installed, so the old version is still here. ' + r, 'error', 12000);
     this.native.onProgress((p) => this.onProgress?.(p));
-    setTimeout(() => this.check(), 4000);
+    this.started = true;
+    if (this.wanted) this.offer(); else setTimeout(() => this.check(), 4000);
+    // hidden in the tray and opened again: say now what was found meanwhile
+    this.app.native.background?.onShown(() => setTimeout(() => this.check(), 1500));
     setInterval(() => this.check(), EVERY);
   }
 
   /** manual: asked for, so say what was found (or why not). */
   async check(manual = false) {
     if (!this.native) { if (manual) this.app.toast('Restart Vertex Forge to enable updates', 'warn'); return null; }
-    if (!manual && !this.app.settings.get('autoUpdate')) return null;
+    if (!manual && (!this.app.settings.get('autoUpdate') || await this.app.native.background?.hidden())) return null; // without a window main.js looks, and the tray icon tells
     try {
       const r = await this.native.check();
       const isNew = r.update && r.update.version !== this.update?.version;
@@ -56,7 +65,8 @@ export class Updates {
 
   async show() {
     const u = this.update, a = this.app;
-    if (!u) return;
+    if (!u || this.showing) return;
+    this.showing = true;
     const body = el('div', { style: 'min-width:460px;max-width:640px' },
       el('div', { style: 'margin-bottom:8px' }, `${u.name} is available. You have ${(await a.native.info()).version}.`),
       el('pre', { style: 'white-space:pre-wrap;user-select:text;max-height:40vh;overflow:auto;font:inherit;margin:0 0 8px' }, u.notes.replace(/\r/g, '').replace(/^#+ /gm, '').replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')),
@@ -64,7 +74,7 @@ export class Updates {
     const r = await a.ui.dialog({ title: 'Update available', body, buttons: [
       { label: 'Skip this version', value: 'skip' }, { label: 'Later', value: null },
       ...(this.canInstall ? [{ label: 'Update', value: 'go', primary: true }] : []),
-    ] });
+    ] }).finally(() => { this.showing = false; });
     if (r === 'skip') a.settings.set('skipUpdate', u.version);
     if (r === 'go') await this.install();
   }

@@ -29,7 +29,7 @@ class BridgeUnreachable extends Error {}
 const CALL = new AsyncLocalStorage();
 
 // ---------------------------------------------------------------- bridge
-async function rpc(method, params = {}, started = false) {
+async function rpc(method, params = {}, started = false) { // started: true = don't start the app
   let res;
   try {
     // No Origin header is sent by Node's fetch; the bridge rejects requests that carry one.
@@ -148,7 +148,7 @@ const server = new McpServer({ name: 'vertex-forge', version: '0.1.0' });
 
 // Every tool (hand-written and generated) gets an optional instance_id and runs in that tab.
 const InstanceId = z.string().optional().describe('Tab (editor instance) to run in, from instance_create or instance_list. Leave out for the user\'s own tab. Use your own tab so parallel agents do not share one scene.');
-const NO_INSTANCE = new Set(['instance_create', 'instance_list', 'app_window']);
+const NO_INSTANCE = new Set(['instance_create', 'instance_list', 'app_window', 'app_update']);
 {
   const register = server.registerTool.bind(server);
   server.registerTool = (name, config, handler) => {
@@ -435,7 +435,7 @@ command('set_mode', 'Switch mode: object | edit (edit mode on the given or activ
 
 // ---------------------------------------------------------------- generated
 // every other app command, typed from its own parameter list
-for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'execute_js', 'instance_create', 'instance_list', 'instance_close', 'instance_show', 'app_window']) REGISTERED.add(n);
+for (const n of ['render_view', 'screenshot', 'list_commands', 'run_command', 'execute_js', 'instance_create', 'instance_list', 'instance_close', 'instance_show', 'app_window', 'app_update']) REGISTERED.add(n);
 for (const c of APP_COMMANDS) {
   if (REGISTERED.has(c.name)) continue;
   REGISTERED.add(c.name);
@@ -479,6 +479,19 @@ server.registerTool('app_window', {
   description: 'Vertex Forge can run in the background without a window (it starts that way by itself when a tool is called and it is not open). Without show: tells whether the window is visible. show true opens the window for the user, show false hides it into the tray: only when the user asked for it. All tools, screenshots included, work without a window.',
   inputSchema: { show: z.boolean().optional().describe('true = open the window, false = hide it; leave out to only ask') },
 }, async ({ show }) => guarded(async () => textResult(await rpc('app_window', clean({ show })))));
+
+server.registerTool('app_update', {
+  description: 'Is a newer Vertex Forge out? Never installs anything. Answers {version (installed), update: {version, name, page, size, skipped} or null, can_install, checked_at, check_automatically, running, window_visible, agents_active (tabs used in the last 5 minutes)}. Vertex Forge looks by itself every 4 hours while it runs. Does not start the app: while it is closed, the answer is what it last knew (running: false). open true shows the user the update window (starting the app if needed), where they choose to install: only when the user asked for it, because installing restarts Vertex Forge.',
+  inputSchema: { check: z.boolean().optional().describe('look on GitHub now (at most every 5 minutes; only while the app runs)'), open: z.boolean().optional().describe('open the update window for the user') },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+}, async ({ check, open }) => guarded(async () => {
+  try { return textResult(await rpc('app_update', clean({ check, open }), open !== true)); } catch (e) {
+    if (!(e instanceof BridgeUnreachable) || open) throw e;
+    let last = null;
+    try { last = JSON.parse(readFileSync(join(homedir(), '.vertex-forge', `update-${PORT}.json`), 'utf8')); } catch {}
+    return textResult({ version: null, update: null, checked_at: null, ...last, running: false });
+  }
+}));
 
 // ---------------------------------------------------------------- generic
 server.registerTool('list_commands', {

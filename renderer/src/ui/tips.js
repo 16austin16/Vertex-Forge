@@ -391,6 +391,7 @@ const T = {
   'tube light': 'Adds a long strip light, like a fluorescent tube.',
   'add light': 'Adds a light where the camera looks.',
   'night view': 'Darkens the viewport so you can see what your lights do.',
+  'check automatically': 'Looks for a newer version every few hours, also while running in the background (then the tray icon tells you).',
   'check for updates': 'Looks for a newer version on GitHub.',
   'start in the background': 'Lets an AI agent (MCP) start Vertex Forge without a window when it is not open. An icon shows in the system tray.',
   'keep running when closed': 'Closing the window while AI agents are using it hides it in the system tray instead of quitting.',

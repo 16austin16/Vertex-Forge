@@ -71,7 +71,8 @@ foreach ($v in 'VF_SCRIPT','VF_APP','VF_PID','VF_RESULT','VF_ARGS') { Remove-Ite
 Start-Process @s
 `;
 
-function register(ipcMain, app, { getWin, mayQuit, quit }) {
+/** onChecked(r): after every check that reached GitHub. Returns { check, current, canInstall }. */
+function register(ipcMain, app, { getWin, mayQuit, quit, onChecked = () => {} }) {
   const appDir = path.dirname(app.getPath('exe'));
   const work = path.join(appDir, '.vf-update');
   const resultFile = path.join(app.getPath('userData'), 'update-result.txt');
@@ -79,7 +80,8 @@ function register(ipcMain, app, { getWin, mayQuit, quit }) {
   const canInstall = process.platform === 'win32' && app.isPackaged;
   let found = null, busy = null, abort = null, ready = null;
 
-  async function check() {
+  async function check() { const r = await look(); onChecked(r); return r; }
+  async function look() {
     const res = await net().fetch(testFeed() || `https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Vertex-Forge' }, signal: AbortSignal.timeout(20000), cache: 'no-store' });
     if (!res.ok) throw new Error(res.status === 403 || res.status === 429 ? 'GitHub is busy. Try again later.' : `GitHub answered ${res.status}`);
     const list = (await res.json())
@@ -174,6 +176,7 @@ function register(ipcMain, app, { getWin, mayQuit, quit }) {
     if (canInstall && !busy && !ready) fs.promises.rm(work, { recursive: true, force: true }).catch(() => {});
     return r;
   });
+  return { check, current, canInstall };
 }
 
 module.exports = { register, compare };

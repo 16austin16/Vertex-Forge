@@ -59,6 +59,20 @@ After a restart of Vertex Forge (an update, for example), the first call with an
 its last auto-save, or its saved project, and returns an error that says so; that call is not carried out. Look at the scene
 and go on with the same `instance_id`. Tabs are remembered for 7 days, until they are closed.
 
+## Updates
+
+`app_update {check?, open?}` tells whether a newer Vertex Forge is out, and never installs anything:
+
+```json
+{ "version": "0.9.0-beta.8", "update": { "version": "0.9.0-beta.9", "name": "…", "page": "https://github.com/…", "size": 123456789, "skipped": false },
+  "can_install": true, "checked_at": "2026-12-31T09:39:18.423Z", "check_automatically": true, "running": true, "window_visible": false, "agents_active": 0 }
+```
+
+`update` is null when there is none. `skipped`: the user chose not to hear about that version. `agents_active`: tabs used in
+the last 5 minutes. Vertex Forge looks by itself every 4 hours while it runs; `check: true` looks now (at most every 5
+minutes). Asking doesn't start the app or keep it running: while it is closed, the answer is what it last knew, with
+`running: false`. `open: true` opens the update window, where the user decides.
+
 ## Tools
 
 Every app command is a tool, next to the `instance_*` tab tools and `app_window`. The hand-written ones in `index.mjs` have the most detailed

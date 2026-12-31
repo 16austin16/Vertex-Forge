@@ -11,6 +11,9 @@
 - Export `.glb` / `.gltf`: **Keep collections as groups** makes each collection a group with its own center point (a Model in Roblox Studio). MCP: `export` with `groups: "center"` or `"bottom"`.
 - MCP `uv_place` places many parts in one call (`placements`), as one undo step.
 - Tabs of AI agents come back after a restart of Vertex Forge: the first call with the old `instance_id` opens the tab again with its last auto-save (or saved project) and says so. Agent tabs auto-save every minute.
+- Updates while running in the background: without a window, Vertex Forge now looks for a new version too, and the tray icon tells you (a notice at most once a day, and **Update to …** in its right-click menu). Nothing is installed until you choose it.
+- Installing an update warns when AI agents used Vertex Forge in the last 5 minutes, and first makes a recovery copy of their unsaved tabs, which open again after the restart.
+- MCP `app_update`: tells other programs whether a newer version is out, and can open the update window for the user. It never installs anything.
 
 ### Changed
 - Metals reflect a plain sky in the viewport, so gold and steel no longer look dull or dark, and Roblox Neon shows in its plain, bright color.

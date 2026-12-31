@@ -1277,7 +1277,7 @@ export class UI {
         el('div', { class: 'vf-hint' }, 'Keeps a recovery copy of unsaved work in case of a crash, and offers it at the next start (also File → Recover Last Session). Your own file is only changed when you save. 0 = off.')),
       section('Updates',
         row('Check automatically', chk('autoUpdate')),
-        el('div', { class: 'vf-hint' }, 'Looks for a newer version on GitHub at startup. Nothing is installed until you click Update. Also Help → Check for Updates.')),
+        el('div', { class: 'vf-hint' }, 'Looks for a newer version on GitHub at startup and every few hours. While Vertex Forge runs in the background, the tray icon tells you. Nothing is installed until you click Update. Also Help → Check for Updates.')),
       section('AI agents',
         row('Start in the background', chk('agentAutoStart')),
         row('Keep running when closed', chk('agentKeepOnClose')),
@@ -1355,6 +1355,7 @@ export class UI {
     K('Shift+H | Shift+click 👁', 'Hide everything else. Again: show what was shown before');
     K('Tab', 'Toggle Edit mode');
     K('File → Run in Background', 'Hide the window and keep working for AI agents (MCP). Click the tray icon to open it again, right-click it to quit. Agents also start Vertex Forge this way when it isn\'t open (Settings → AI agents)');
+    K('Tray icon → Update to …', 'Shown when a newer version is out while Vertex Forge runs in the background; opens the window with what is new');
     K('Ctrl+Tab | Ctrl+Shift+Tab', 'Next / previous tab, when AI agents (MCP) have opened their own tabs (click a tab in the strip at the top; × or middle-click closes an agent\'s tab)');
     K('M', 'Move selected objects to a collection (Object mode)');
     K('L', 'Open / close the asset library (click or drag an asset to place it); 🌐 Online Textures tab: free Poly Haven / ambientCG textures');

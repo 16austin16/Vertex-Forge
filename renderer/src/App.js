@@ -734,10 +734,9 @@ export class App {
 
   /** The main process keeps the app in the tray and tells the MCP server whether it may start it. */
   syncBackground() {
-    const send = () => this.native?.background?.options({ autoStart: !!this.settings.get('agentAutoStart'), keepOnClose: !!this.settings.get('agentKeepOnClose') });
+    const send = () => this.native?.background?.options({ autoStart: !!this.settings.get('agentAutoStart'), keepOnClose: !!this.settings.get('agentKeepOnClose'), autoUpdate: !!this.settings.get('autoUpdate'), skipUpdate: this.settings.get('skipUpdate') });
     send();
-    this.settings.on('change:agentAutoStart', send);
-    this.settings.on('change:agentKeepOnClose', send);
+    for (const k of ['agentAutoStart', 'agentKeepOnClose', 'autoUpdate', 'skipUpdate']) this.settings.on('change:' + k, send);
   }
 
   /** At startup: offer unsaved work from a crash (or from closing without saving). Returns true if restored. */
