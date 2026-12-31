@@ -6,7 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -480,16 +480,19 @@ server.registerTool('app_window', {
   inputSchema: { show: z.boolean().optional().describe('true = open the window, false = hide it; leave out to only ask') },
 }, async ({ show }) => guarded(async () => textResult(await rpc('app_window', clean({ show })))));
 
+const serverStart = Date.now() - process.uptime() * 1000;
+/** This server's own files were replaced after it started. */
+const serverOld = () => ['index.mjs', 'launch.mjs', 'commands.json'].some((f) => { try { return statSync(new URL(f, import.meta.url)).mtimeMs > serverStart; } catch { return false; } });
 server.registerTool('app_update', {
-  description: 'Is a newer Vertex Forge out? Never installs anything. Answers {version (installed), update: {version, name, page, size, skipped} or null, can_install, checked_at, check_automatically, running, window_visible, agents_active (tabs used in the last 5 minutes)}. Vertex Forge looks by itself every 4 hours while it runs. Does not start the app: while it is closed, the answer is what it last knew (running: false). open true shows the user the update window (starting the app if needed), where they choose to install: only when the user asked for it, because installing restarts Vertex Forge.',
+  description: 'Is a newer Vertex Forge out? Never installs anything. Answers {version (installed), update: {version, name, page, size, notes, skipped} or null, can_install, downloaded, restart_needed (its files were replaced, but the running app still uses the old ones), mcp_restart_needed (the same for this MCP server), checked_at, check_automatically, running, window_visible, agents_active (tabs used in the last 5 minutes)}. Vertex Forge looks by itself every 4 hours while it runs. Does not start the app: while it is closed, the answer is what it last knew (running: false). open true shows the user the update window (starting the app if needed), where they choose to install: only when the user asked for it, because installing restarts Vertex Forge.',
   inputSchema: { check: z.boolean().optional().describe('look on GitHub now (at most every 5 minutes; only while the app runs)'), open: z.boolean().optional().describe('open the update window for the user') },
   annotations: { readOnlyHint: false, destructiveHint: false },
 }, async ({ check, open }) => guarded(async () => {
-  try { return textResult(await rpc('app_update', clean({ check, open }), open !== true)); } catch (e) {
+  try { return textResult({ ...(await rpc('app_update', clean({ check, open }), open !== true)), mcp_restart_needed: serverOld() }); } catch (e) {
     if (!(e instanceof BridgeUnreachable) || open) throw e;
     let last = null;
     try { last = JSON.parse(readFileSync(join(homedir(), '.vertex-forge', `update-${PORT}.json`), 'utf8')); } catch {}
-    return textResult({ version: null, update: null, checked_at: null, ...last, running: false });
+    return textResult({ version: null, update: null, checked_at: null, ...last, running: false, mcp_restart_needed: serverOld() });
   }
 }));
 

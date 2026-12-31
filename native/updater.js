@@ -71,7 +71,7 @@ foreach ($v in 'VF_SCRIPT','VF_APP','VF_PID','VF_RESULT','VF_ARGS') { Remove-Ite
 Start-Process @s
 `;
 
-/** onChecked(r): after every check that reached GitHub. Returns { check, current, canInstall }. */
+/** onChecked(r): after every check that reached GitHub. Returns { check, current, canInstall, ready() → version that is downloaded }. */
 function register(ipcMain, app, { getWin, mayQuit, quit, onChecked = () => {} }) {
   const appDir = path.dirname(app.getPath('exe'));
   const work = path.join(appDir, '.vf-update');
@@ -176,7 +176,7 @@ function register(ipcMain, app, { getWin, mayQuit, quit, onChecked = () => {} })
     if (canInstall && !busy && !ready) fs.promises.rm(work, { recursive: true, force: true }).catch(() => {});
     return r;
   });
-  return { check, current, canInstall };
+  return { check, current, canInstall, ready: () => ready };
 }
 
 module.exports = { register, compare };

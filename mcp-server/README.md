@@ -64,12 +64,13 @@ and go on with the same `instance_id`. Tabs are remembered for 7 days, until the
 `app_update {check?, open?}` tells whether a newer Vertex Forge is out, and never installs anything:
 
 ```json
-{ "version": "0.9.0-beta.8", "update": { "version": "0.9.0-beta.9", "name": "…", "page": "https://github.com/…", "size": 123456789, "skipped": false },
-  "can_install": true, "checked_at": "2026-12-31T09:39:18.423Z", "check_automatically": true, "running": true, "window_visible": false, "agents_active": 0 }
+{ "version": "0.9.0-beta.8", "update": { "version": "0.9.0-beta.9", "name": "…", "page": "https://github.com/…", "size": 123456789, "notes": "…", "skipped": false },
+  "can_install": true, "downloaded": false, "restart_needed": false, "mcp_restart_needed": false, "checked_at": "2026-12-31T09:39:18.423Z", "check_automatically": true, "running": true, "window_visible": false, "agents_active": 0 }
 ```
 
 `update` is null when there is none. `skipped`: the user chose not to hear about that version. `agents_active`: tabs used in
-the last 5 minutes. Vertex Forge looks by itself every 4 hours while it runs; `check: true` looks now (at most every 5
+the last 5 minutes. `restart_needed`: the app's files were replaced since it started (a new version copied in by hand), so it
+still runs the old code; `mcp_restart_needed` is the same for the MCP server. Vertex Forge looks by itself every 4 hours while it runs; `check: true` looks now (at most every 5
 minutes). Asking doesn't start the app or keep it running: while it is closed, the answer is what it last knew, with
 `running: false`. `open: true` opens the update window, where the user decides.
 

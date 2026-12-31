@@ -372,7 +372,7 @@ ipcMain.handle('roblox:installPlugin', async () => {
   return { file, port: STUDIO_PORT, icons };
 });
 const updates = updater.register(ipcMain, app, {
-  onChecked: (r) => { found = r.update && { version: r.update.version, name: r.update.name, page: r.update.page, size: r.update.size }; checkedAt = Date.now(); writeUpdate(); bg.setUpdate(found?.version); },
+  onChecked: (r) => { found = r.update && { version: r.update.version, name: r.update.name, page: r.update.page, size: r.update.size, notes: String(r.update.notes).slice(0, 6000) }; checkedAt = Date.now(); writeUpdate(); bg.setUpdate(found?.version); },
   getWin: () => instances.get(DEFAULT_ID)?.view, // updates are the user's tab's business
   // The user's own tab has asked about its changes already; other tabs are asked about here, before the installer starts.
   mayQuit: async () => {
@@ -407,6 +407,17 @@ try { // what the last session found
 } catch {}
 const updateNews = () => ({ version: updates.current, update: found && { ...found, skipped: found.version === bg.skipUpdate }, can_install: updates.canInstall, checked_at: checkedAt ? new Date(checkedAt).toISOString() : null, check_automatically: bg.opts.autoUpdate });
 function writeUpdate() { try { fs.mkdirSync(path.dirname(updateFile), { recursive: true }); fs.writeFileSync(updateFile, JSON.stringify(updateNews(), null, 1)); } catch (e) { console.warn('[update]', e.message); } }
+const startedAt = Date.now() - process.uptime() * 1000;
+/** The app's files were replaced after it started (a new version copied in): the old code runs until a restart. */
+function filesChanged() {
+  const newer = (p) => {
+    try {
+      const s = fs.statSync(p);
+      return s.isDirectory() ? fs.readdirSync(p).some((n) => newer(path.join(p, n))) : s.mtimeMs > startedAt;
+    } catch { return false; }
+  };
+  return ['package.json', 'main.js', 'preload.js', 'tabs-preload.js', 'native', 'renderer'].some((n) => newer(path.join(__dirname, n)));
+}
 const activeTabs = () => [...instances.values()].filter((i) => i.busy > 0 || Date.now() - (i.agentCall || 0) < AGENT_MIN * 60000);
 /** Opens the window with the update's description; installing stays the user's click. */
 function openUpdate() {
@@ -518,7 +529,7 @@ async function instanceMethod(method, params) {
     let error;
     if (params.check === true && !(Date.now() - checkedAt < 5 * 60000)) await updates.check().catch((e) => { error = e.message; });
     if (params.open === true && found) openUpdate();
-    return { ...updateNews(), running: true, window_visible: !bg.hidden, agents_active: activeTabs().length, ...(error && { check_error: error }) };
+    return { ...updateNews(), downloaded: !!found && updates.ready() === found.version, running: true, restart_needed: filesChanged(), window_visible: !bg.hidden, agents_active: activeTabs().length, ...(error && { check_error: error }) };
   }
   return undefined;
 }
