@@ -6,7 +6,7 @@
 - MCP `batch`: many modelling steps in one call, as one undo step. Later steps can use earlier results (`$1.name`, `$id.newVerts`). Only scene commands are allowed in it: no files, downloads, settings or scripts.
 - MCP `measure`: many surface measurements in one call: single rays, a profile along a line, or a grid over an area, with the left and right side compared if wanted.
 - MCP `check_model`: every fault of the model in one report, with positions: inside-out pieces, flipped faces, holes, bad edges, slivers, folded faces, parts poking through each other, and gaps between two named parts.
-- MCP `edit_vertices` (move, scale, set or snap the vertices that match a rule), `smooth_area` (even out bumps, borders and sharp edges kept) and `mirror_half` (exact left/right symmetry, or an exact mirrored copy as another object).
+- MCP `edit_vertices` (move, scale, set or snap the vertices that match a rule; without an action it only counts them, and when nothing matches it names the nearest vertex), `smooth_area` (even out bumps, borders and sharp edges kept) and `mirror_half` (exact left/right symmetry, or an exact mirrored copy as another object).
 - **Saved views** and pictures: MCP `render_views` makes up to 12 pictures in one call, also as one labelled sheet. `view_save` keeps a camera by name in the project (**View → Saved Views** goes there), and can hold a photo: from points marked on it, it finds the photo's camera, and `render_views` shows the photo and the model side by side or over each other.
 - Export `.glb` / `.gltf`: **Keep collections as groups** makes each collection a group with its own center point (a Model in Roblox Studio). MCP: `export` with `groups: "center"` or `"bottom"`.
 - MCP `uv_place` places many parts in one call (`placements`), as one undo step.
@@ -17,6 +17,7 @@
 - MCP `check_mesh` accepts `max_results: 0` for counts only.
 
 ### Fixed
+- Faces with five or more corners whose first and last corner end up in the same place (after collapsing vertices onto one point, for example) no longer crash the mesh tools.
 - Imported `.glb`, `.gltf` and `.fbx` files keep their textures, normal maps, transparency, glow and vertex colors (up to 32 colors per material become material slots).
 - Several `uv_place` calls at the same time all reported success, but only the last one was placed. Wrong face numbers are now an error; before, all faces were placed.
 - Opening a damaged project file gives a clear message and leaves the open scene alone. Missing positions, rotations or scales in a file no longer stop it from opening.

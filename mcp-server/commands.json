@@ -422,7 +422,7 @@
  },
  {
   "name": "edit_vertices",
-  "description": "Move, scale, set or snap the vertices that match a rule (world space, metres). where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z], set {x|y|z: value}, snap: {grid: step, axes?: [\"y\"]} | {plane: {point, normal}} | {surface: \"object\", max? (0.05), offset?}. Returns how many matched and moved.",
+  "description": "Move, scale, set or snap the vertices that match a rule (world space, metres). where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z], set {x|y|z: value}, snap: {grid: step, axes?: [\"y\"]} | {plane: {point, normal}} | {surface: \"object\", max? (0.05), offset?}. Returns how many matched and moved. Without an action (or move [0,0,0]) nothing changes and it only looks: matched (0 when none), the vertex numbers (first 200) and their bounds. With an action, no match is an error that names the nearest vertex.",
   "params": {
    "object": "string",
    "where": "object",

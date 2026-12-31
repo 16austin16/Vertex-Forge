@@ -48,14 +48,37 @@ function put(o, m, moved) { // Map vertex → world point
   for (const [i, p] of moved) m.positions[i] = t.copy(p).applyMatrix4(inv).toArray();
 }
 
+const spot = (q) => q.toArray().map(r6);
+/** Why nothing matched: the nearest vertex to the asked place, and where the object is. */
+function noMatch(o, W, where) {
+  const box = new THREE.Box3().setFromPoints(W), near = where.near && new THREE.Vector3().fromArray(where.near);
+  let best = -1, d = Infinity;
+  if (near || where.x || where.y || where.z) W.forEach((q, i) => {
+    let s = 0;
+    for (const k of ['x', 'y', 'z']) if (where[k]) { const [lo, hi] = where[k]; s += Math.max(0, lo == null ? 0 : lo - q[k], hi == null ? 0 : q[k] - hi) ** 2; }
+    s = Math.sqrt(s); if (near) s = Math.max(s, q.distanceTo(near) - where.radius);
+    if (s < d) { d = s; best = i; }
+  });
+  return { ...(best >= 0 && { nearest: { vertex: best, position: spot(W[best]), outside_by: r6(Math.max(0, d)) } }), ...(W.length && { object_bounds: { min: spot(box.min), max: spot(box.max) } }) };
+}
+function noMatchError(o, W, where) {
+  const r = noMatch(o, W, where), n = r.nearest, b = r.object_bounds, t = (v) => `[${v.join(', ')}]`;
+  return new Error(`No vertex of ${o.name} matches where.${n ? (n.outside_by > 1e-6 ? ` The nearest is vertex ${n.vertex} at ${t(n.position)}, ${n.outside_by} m outside the asked place.` : ` Vertex ${n.vertex} at ${t(n.position)} is in the asked place, but does not meet the other conditions.`) : ''}${b ? ` The object reaches from ${t(b.min)} to ${t(b.max)}.` : ' It has no vertices.'}`);
+}
+
 export function editVertices(app, o, p) {
   if (!p.where || !Object.keys(p.where).length) throw new Error('Give where: which vertices ({} would be all of them; use set_transform for a whole object)');
   const { m, W, verts } = choose(app, o, p.where);
-  if (!verts.size) throw new Error('No vertex matches where');
-  if (!p.move && p.scale == null && !p.set && !p.snap) throw new Error('Give what to do: move, scale, set or snap');
+  if (p.move) v3(p.move, 'move');
+  // nothing to change (no action, or move [0,0,0]): only tells which vertices match
+  const still = (!p.move || p.move.every((x) => x === 0)) && (p.scale == null || [p.scale].flat().every((x) => x === 1)) && !Object.keys(p.set || {}).length && !p.snap;
+  if (still) {
+    const box = new THREE.Box3().setFromPoints([...verts].map((i) => W[i]));
+    return { matched: verts.size, moved: 0, ...(verts.size ? { verts: [...verts].slice(0, 200), bounds: { min: spot(box.min), max: spot(box.max) } } : noMatch(o, W, p.where)) };
+  }
+  if (!verts.size) throw noMatchError(o, W, p.where);
   const about = p.about ? new THREE.Vector3().fromArray(v3(p.about, 'about')) : [...verts].reduce((s, i) => s.add(W[i]), new THREE.Vector3()).divideScalar(verts.size);
   const s = p.scale == null ? null : Array.isArray(p.scale) ? v3(p.scale, 'scale') : [p.scale, p.scale, p.scale];
-  if (p.move) v3(p.move, 'move');
   let tree = null;
   const sn = p.snap || {};
   if (p.snap && [sn.grid, sn.plane, sn.surface].filter((x) => x != null).length !== 1) throw new Error('snap: give one of grid, plane, surface');
@@ -73,6 +96,7 @@ export function editVertices(app, o, p) {
     if (plane) q.addScaledVector(plane.n, -plane.n.dot(q.clone().sub(plane.p)));
     if (tree) { const h = tree.nearest(q.toArray(), sn.max ?? 0.05); if (h) q.fromArray(h.p).addScaledVector(new THREE.Vector3(...tree.normal(h.tri)), sn.offset || 0); else { missed++; continue; } }
     const d = q.distanceTo(W[i]);
+    if (!Number.isFinite(d)) throw new Error('scale, move, set and snap need plain numbers');
     if (d > most) most = d;
     if (d > 0) moved.set(i, q);
   }
@@ -83,7 +107,7 @@ export function editVertices(app, o, p) {
 /** Taubin smoothing: evens out bumps with hardly any shrinking. Vertices around the area, open edges and sharp edges hold it in place. */
 export function smoothArea(app, o, p) {
   const { m, W, verts } = choose(app, o, p.where || {});
-  if (!verts.size) throw new Error('No vertex matches where');
+  if (!verts.size) throw noMatchError(o, W, p.where || {});
   const E = edgeUses(m), nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld), N = m.faces.map((_, f) => m.faceNormal(f).applyMatrix3(nm).normalize());
   const n = m.positions.length, marked = new Set((m.sharp || []).map(([a, b]) => (a < b ? a * n + b : b * n + a))), cos = Math.cos(THREE.MathUtils.degToRad(p.sharp_angle ?? 40));
   const nb = Array.from({ length: n }, () => []), hard = Array.from({ length: n }, () => []);
@@ -188,8 +212,8 @@ export function registerShapeCommands(app) {
   const R = (c) => app.commands.register(c);
   const need = (a, r) => { const o = a.sm.resolve(r); if (!o) throw new Error('Object not found: ' + r); if (a.mode === 'edit' && a.edit.obj === o) a.setMode('object'); if (!o.userData.vf.editMesh) throw new Error(`${o.name} is not a mesh`); return o; };
   const WHERE = 'where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}';
-  const done = (a, o, label, r) => { a.sm.updateGeometry(o); a.commit(label); return { object: o.name, ...r }; };
-  R({ name: 'edit_vertices', description: `Move, scale, set or snap the vertices that match a rule (world space, metres). ${WHERE}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z], set {x|y|z: value}, snap: {grid: step, axes?: ["y"]} | {plane: {point, normal}} | {surface: "object", max? (0.05), offset?}. Returns how many matched and moved.`,
+  const done = (a, o, label, r) => { if (r.moved !== 0) { a.sm.updateGeometry(o); a.commit(label); } return { object: o.name, ...r }; };
+  R({ name: 'edit_vertices', description: `Move, scale, set or snap the vertices that match a rule (world space, metres). ${WHERE}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z], set {x|y|z: value}, snap: {grid: step, axes?: ["y"]} | {plane: {point, normal}} | {surface: "object", max? (0.05), offset?}. Returns how many matched and moved. Without an action (or move [0,0,0]) nothing changes and it only looks: matched (0 when none), the vertex numbers (first 200) and their bounds. With an action, no match is an error that names the nearest vertex.`,
     params: { object: 'string', where: 'object', move: '[x,y,z]?', scale: 'number|[x,y,z]?', about: '[x,y,z]?', set: 'object? {x?, y?, z?}', snap: 'object? {grid, axes?} | {plane: {point, normal}} | {surface, max?, offset?}' },
     run: (a, p) => { const o = need(a, p.object); return done(a, o, 'Edit vertices', editVertices(a, o, p)); } });
   R({ name: 'smooth_area', description: `Even out waves and bumps in a chosen area (or the whole mesh). ${WHERE}. Open edges, corners and the outer ring of the area stay where they are; sharp edges (marked, or bent more than sharp_angle) stay sharp and are only evened out along themselves. keep_volume (default true) avoids shrinking; off is stronger. Check with measure (roughest) or a picture.`,

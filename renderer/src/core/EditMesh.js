@@ -167,7 +167,8 @@ export class EditMesh {
     if (az >= ax && az >= ay) pts = P.map((p) => new THREE.Vector2(p[0], p[1] * Math.sign(nrm.z || 1)));
     else if (ax >= ay) pts = P.map((p) => new THREE.Vector2(p[1], p[2] * Math.sign(nrm.x || 1)));
     else pts = P.map((p) => new THREE.Vector2(p[2], p[0] * Math.sign(nrm.y || 1)));
-    let tris = THREE.ShapeUtils.triangulateShape(pts, []);
+    // a copy: three.js takes the last point off the list when it lies on the first one (a collapsed face)
+    let tris = THREE.ShapeUtils.triangulateShape(pts.slice(), []);
     if (!tris.length) { tris = []; for (let i = 1; i < n - 1; i++) tris.push([0, i, i + 1]); }
     // ear clipping may drop corners on a straight edge (cracks) or make zero-width triangles along it (stray lines,
     // removed on export); use every corner and no slivers
