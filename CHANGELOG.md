@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0-beta.9
 
 ### Added
 - MCP `batch`: many modelling steps in one call, as one undo step. Later steps can use earlier results (`$1.name`, `$id.newVerts`). Only scene commands are allowed in it: no files, downloads, settings or scripts.
@@ -37,6 +37,10 @@
 - Several `uv_place` calls at the same time all reported success, but only the last one was placed. Wrong face numbers are now an error; before, all faces were placed.
 - Opening a damaged project file gives a clear message and leaves the open scene alone. Missing positions, rotations or scales in a file no longer stop it from opening.
 - MCP `material_assign` with a slot the object doesn't have gives a clear message.
+
+### Known issues
+- Studio plugin **Keep**: turning an accessory into a Roblox Accessory has not been tried in Studio with the Accessory Fitting Tool yet.
+- Custom doors open but make no sound yet.
 
 ## 0.9.0-beta.8
 
