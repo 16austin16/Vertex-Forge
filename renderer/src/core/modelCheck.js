@@ -190,16 +190,20 @@ export function checkModel(app, p) {
   const totals = {}, objects = [];
   let whole = null;
   const scene = () => (whole ||= new TriTree(app.sm.objects.filter((o) => (o.visible || objs.includes(o)) && layerOf(o) === 'render' && o.userData.vf.editMesh?.faces.length)));
+  let ignored = 0;
+  const marks = (o) => o.userData.vf.props.intended || [];
+  /** Marked as meant to be like that with mark_intended? */
+  const meant = (o, cat, x, other) => marks(o).some((k) => (k.check === cat || k.check === 'all') && (!k.other || k.other === other) && (!k.near || o.localToWorld(new THREE.Vector3(...k.near)).distanceTo(new THREE.Vector3(...x.center)) <= k.radius));
   for (const o of objs) {
     const counts = {}, found = {};
-    checkObject(o, want, p, (cat, x) => { counts[cat] = (counts[cat] || 0) + 1; totals[cat] = (totals[cat] || 0) + 1; if ((found[cat] ||= []).length < max) found[cat].push(x); }, scene);
+    checkObject(o, want, p, (cat, x) => { if (x.center && meant(o, cat, x)) { ignored++; return; } counts[cat] = (counts[cat] || 0) + 1; totals[cat] = (totals[cat] || 0) + 1; if ((found[cat] ||= []).length < max) found[cat].push(x); }, scene);
     if (Object.keys(counts).length) objects.push({ object: o.name, counts, ...(max > 0 && found) });
   }
   const out = { ok: false, checked: objs.length, totals, objects };
   if (want.has('poking')) {
     const pairs = p.pairs ? p.pairs.map(([a, b]) => [need(a), need(b)]) : objs.flatMap((a, i) => objs.slice(i + 1).map((b) => [a, b]));
     const box = new Map(), bb = (o) => { if (!box.has(o)) box.set(o, new THREE.Box3().setFromObject(o)); return box.get(o); };
-    const list = pairs.filter(([a, b]) => bb(a).intersectsBox(bb(b))).map(([a, b]) => poke(part(a), part(b))).filter(Boolean);
+    const list = pairs.filter(([a, b]) => bb(a).intersectsBox(bb(b))).map(([a, b]) => poke(part(a), part(b))).filter((x) => x && !((meant(app.sm.resolve(x.a), 'poking', x, x.b) || meant(app.sm.resolve(x.b), 'poking', x, x.a)) && ++ignored));
     const deep = (x) => Math.max(x.a_through_b?.depth || 0, x.b_through_a?.depth || 0);
     if (list.length) { totals.poking = list.length; if (max > 0) out.poking = list.sort((a, b) => deep(b) - deep(a)).slice(0, Math.max(max, p.pairs ? list.length : 0)); }
   }
@@ -209,11 +213,33 @@ export function checkModel(app, p) {
     if (n) totals.gaps = n;
   }
   out.ok = !Object.keys(totals).length;
+  if (ignored) out.ignored = ignored; // marked with mark_intended
   out.time_ms = Math.round(performance.now() - t0);
   return out;
 }
 
 export function registerModelCheckCommand(app) {
+  app.commands.register({
+    name: 'mark_intended',
+    description: 'Tell check_model that something it reports is meant to be like that (the inner wall of a hose end, a port facing inwards, a bolt through a plate), so it leaves it out from now on and only counts it as ignored. The mark is saved with the object. near + radius (world) limits it to one place; without near it covers the whole object. For poking, other names the second object. remove: true takes the marks of that check off again.',
+    params: { object: 'string', check: `string ${CHECKS.filter((c) => c !== 'gaps').join('|')}|all`, near: '[x,y,z]? the center from the report', radius: 'number? metres (default 0.05)', other: 'string? poking: the other object', remove: 'bool?' },
+    run: (a, p) => {
+      const o = a.sm.resolve(p.object), props = o?.userData.vf.props;
+      if (!o) throw new Error('Object not found: ' + p.object);
+      if (p.check !== 'all' && (!CHECKS.includes(p.check) || p.check === 'gaps')) throw new Error(`check: ${CHECKS.filter((c) => c !== 'gaps').join(' | ')} | all`);
+      if (p.near && !(Array.isArray(p.near) && p.near.length === 3 && p.near.every(Number.isFinite))) throw new Error('near must be [x,y,z]');
+      if (p.radius != null && !(p.radius > 0)) throw new Error('radius must be more than 0');
+      const other = p.other != null ? a.sm.resolve(p.other)?.name : null;
+      if (p.other != null && !other) throw new Error('Object not found: ' + p.other);
+      o.updateMatrixWorld();
+      let list = (props.intended || []).slice();
+      if (p.remove) list = list.filter((k) => p.check !== 'all' && k.check !== p.check);
+      else list.push({ check: p.check, ...(p.near && { near: o.worldToLocal(new THREE.Vector3(...p.near)).toArray(), radius: p.radius ?? 0.05 }), ...(other && { other }) });
+      if (list.length) props.intended = list; else delete props.intended;
+      a.commit(p.remove ? 'Remove intended marks' : 'Mark as intended');
+      return { object: o.name, marks: list.length };
+    },
+  });
   app.commands.register({
     name: 'check_model',
     description: 'Every fault of the model in one report, with world positions (only looks). Per object: inside_out (whole pieces facing inwards, also closed pieces inside another object; open pieces are judged by which side looks into the piece, with a certainty), flipped (faces turned against their neighbours), holes, bad_edges (more than two faces on an edge), slivers (needle triangles), folded (faces folded back on each other). Between objects: poking (parts going through each other, with how far each sticks out; overlaps can be meant, so judge them), gaps [{a, b}] (narrowest, widest and typical distance along the edges of a to b, and whether it is uneven). Faces that touch are one entry. summary true: counts only. check_mesh has more detail for one object (T-junctions, z-fighting, duplicate vertices).',

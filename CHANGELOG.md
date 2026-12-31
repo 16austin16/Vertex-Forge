@@ -13,13 +13,25 @@
 - Tabs of AI agents come back after a restart of Vertex Forge: the first call with the old `instance_id` opens the tab again with its last auto-save (or saved project) and says so. Agent tabs auto-save every minute.
 - Updates while running in the background: without a window, Vertex Forge now looks for a new version too, and the tray icon tells you (a notice at most once a day, and **Update to …** in its right-click menu). Nothing is installed until you choose it.
 - Installing an update warns when AI agents used Vertex Forge in the last 5 minutes, and first makes a recovery copy of their unsaved tabs, which open again after the restart.
+- MCP `lay_patch`: lays rust, dirt, cracks or stickers on an object. The patch is cut out of the surface itself, so it follows every curve, ends at edges and steps, and nothing of the object pokes through. It can also lay an existing, badly fitting patch again. `check_patch` measures a patch and lists where it is too far off, inside the surface, or facing the wrong way.
+- MCP `check_views`: looks at the model from 26 sides and lists slits you can look through, back faces that can be seen, and objects or materials that should not be visible.
+- MCP `reduce_mesh`: fewer triangles, down to a number you choose, while creases, open edges and chosen faces stay. The **Decimate** modifier has two new settings for it: **Triangles** and **Keep creases**.
+- MCP `edit_vertices`: `falloff` makes the surface around the chosen vertices come along, for large soft shapes. `create_primitive`: `smooth` makes a line a curve through its points.
+- MCP `mark_intended`: tells `check_model` that something it reports is meant to be like that. The mark is saved with the object.
+- MCP: a material slot can be given by its material name. `get_scene_info` can list one group, or names like `Bolt*`. `check_mesh` has `min_overlap_area` for very small parts. `render_view` and `render_views` have `brightness`. `set_shading` can set weighted normals, and `get_object` shows the shading.
+- MCP `batch`: a batch that needs more than 90 seconds goes on by itself (up to 20 minutes) and is asked for again with `job`.
 - MCP `app_update`: tells other programs whether a newer version is out, and can open the update window for the user. It never installs anything.
 
 ### Changed
 - Metals reflect a plain sky in the viewport, so gold and steel no longer look dull or dark, and Roblox Neon shows in its plain, bright color.
+- MCP `export` writes only the model file. Textures as separate files come only with `textures: true` (or `surface_maps: true` for Roblox). The export window still writes them.
+- Export `.obj`: textures go in a folder `<name>_textures`, and a picture used by several materials is written once.
+- Boolean: the object keeps all its material slots and their numbers, also when the cut leaves one empty.
+- Joining many objects with large textures is much faster.
 - MCP `check_mesh` accepts `max_results: 0` for counts only.
 
 ### Fixed
+- Edges marked sharp (car body creases) got lost or moved to the wrong place when a mesh was welded, which also happens on every export, and when it was joined, cut or separated. Weighted normals were lost there too.
 - Faces with five or more corners whose first and last corner end up in the same place (after collapsing vertices onto one point, for example) no longer crash the mesh tools.
 - Imported `.glb`, `.gltf` and `.fbx` files keep their textures, normal maps, transparency, glow and vertex colors (up to 32 colors per material become material slots).
 - Several `uv_place` calls at the same time all reported success, but only the last one was placed. Wrong face numbers are now an error; before, all faces were placed.

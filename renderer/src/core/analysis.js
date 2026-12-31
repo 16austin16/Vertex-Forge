@@ -181,7 +181,7 @@ export function analyzeMesh(obj, opts = {}) {
   const tjTol = opts.tjunctionTolerance ?? 1e-3;
   const cpTol = opts.coplanarTolerance ?? 0.002;
   const cosAng = Math.cos(THREE.MathUtils.degToRad(opts.coplanarAngle ?? 1));
-  const minArea = opts.minOverlapArea ?? 1e-4;
+  const minArea = opts.minOverlapArea ?? 1e-4, tiny = Math.min(1e-8, minArea / 10);
   const maxR = opts.maxResults ?? 200;
   const map = opts.mapPoint || ((p) => p);
   const out = (p) => map(p).map(r6);
@@ -304,7 +304,7 @@ export function analyzeMesh(obj, opts = {}) {
       m.em.faces.forEach((f, fi) => {
         if (f.length < 3) return;
         const g = fg ? fg[fi] : faceGeom(m.P, f);
-        if (g.area < 1e-8) return;
+        if (g.area < tiny) return;
         const box = new THREE.Box3();
         for (const v of f) box.expandByPoint(new THREE.Vector3(m.P[v * 3], m.P[v * 3 + 1], m.P[v * 3 + 2]));
         if (mi > 0 && !box.intersectsBox(tBox)) return;
@@ -679,13 +679,13 @@ export function registerAnalysisCommands(app) {
   const R = (c) => app.commands.register(c);
   R({
     name: 'check_mesh',
-    description: 'Mesh problems with WORLD coordinates (Y-up): open/boundary edges, non-manifold edges, T-junctions, flipped neighbours (inconsistent winding), degenerate faces, duplicate vertices and coplanar overlapping faces (z-fighting). against_scene also tests coplanar overlaps / T-junctions against other visible objects.',
-    params: { object: 'string', coplanar_tolerance: 'number? (m, default 0.002)', max_results: 'number? per category (default 200; 0 = counts only)', against_scene: 'bool?', weld_distance: 'number? (default 0.0001)', tjunction_tolerance: 'number? (default 0.001)', include_opposite: 'bool? report back-to-back coplanar faces', checks: 'string[]? subset of open_edges|non_manifold|t_junctions|flipped|degenerate|duplicates|coplanar' },
+    description: 'Mesh problems with WORLD coordinates (Y-up): open/boundary edges, non-manifold edges, T-junctions, flipped neighbours (inconsistent winding), degenerate faces, duplicate vertices and coplanar overlapping faces (z-fighting, also between parts inside the one object). against_scene also tests coplanar overlaps / T-junctions against other visible objects.',
+    params: { object: 'string', coplanar_tolerance: 'number? (m, default 0.002)', max_results: 'number? per category (default 200; 0 = counts only)', against_scene: 'bool?', min_overlap_area: 'number? m²: smallest coplanar overlap to report (default 0.0001 = 1 cm²; 0.000001 = 1 mm² for small parts such as engines)', weld_distance: 'number? (default 0.0001)', tjunction_tolerance: 'number? (default 0.001)', include_opposite: 'bool? report back-to-back coplanar faces', checks: 'string[]? subset of open_edges|non_manifold|t_junctions|flipped|degenerate|duplicates|coplanar' },
     run: (a, p) => {
       const o = need(p.object);
       return analyzeMesh(o, {
         coplanarTolerance: p.coplanar_tolerance, maxResults: p.max_results, weldDistance: p.weld_distance, tjunctionTolerance: p.tjunction_tolerance,
-        includeOpposite: p.include_opposite, checks: p.checks,
+        includeOpposite: p.include_opposite, checks: p.checks, minOverlapArea: p.min_overlap_area,
         others: p.against_scene ? a.sm.objects.filter((x) => x.visible && x !== o) : [],
       });
     },

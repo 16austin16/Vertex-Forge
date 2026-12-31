@@ -345,7 +345,7 @@ export function registerGameTextureCommands(app) {
     params: { text: 'string?', category: 'string?', limit: 'number? (default 50)', offset: 'number?', includeMaps: 'bool?', library: 'string? library id' },
     run: async (_a, p) => { await gt().init(); const r = gt().search({ text: p.text, category: p.category, limit: p.limit ?? 50, offset: p.offset, includeMaps: p.includeMaps, library: p.library }); return { total: r.total, offset: r.offset, items: r.items.map(brief) }; } });
   R({ name: 'gta_texture_apply', description: 'Apply a GTA V texture (by name, optional ytd) to an object material slot. embed=true embeds the original DDS on export; false references the vanilla texture.',
-    params: { object: 'string? (default: active)', texture: 'string', ytd: 'string?', slot: 'number? (default 0)', embed: 'bool?', maps: 'bool? also apply its normal and specular map' },
+    params: { object: 'string? (default: active)', texture: 'string', ytd: 'string?', slot: 'number|string? slot number or material name (default 0)', embed: 'bool?', maps: 'bool? also apply its normal and specular map' },
     run: async (a, p) => {
       await gt().init();
       const obj = textureTarget(a, p.object);

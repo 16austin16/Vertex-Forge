@@ -123,7 +123,7 @@ export function registerOnlineTextureCommands(app) {
       return { total: items.length, items: items.slice(0, p.limit || 30).map((i) => ({ id: i.id, name: i.name, categories: i.categories, size_m: i.size })) };
     } });
   R({ name: 'online_texture_apply', description: 'Download an online texture (Poly Haven / ambientCG) and apply its colour, normal and roughness maps to an object\'s material slot. res: 1k | 2k | 4k. real_size (default true) sets the tile size to the texture\'s real size for box/world UVs.',
-    params: { source: 'string', id: 'string', object: 'string?', slot: 'number?', res: 'string?', real_size: 'bool?' },
+    params: { source: 'string', id: 'string', object: 'string?', slot: 'number|string? slot number or material name', res: 'string?', real_size: 'bool?' },
     run: async (a, p) => {
       await ot().load(p.source);
       const it = ot().find(p.source, p.id);

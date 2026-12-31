@@ -5,6 +5,7 @@ import { EditMesh } from './EditMesh.js';
 import { TriTree } from './bvh.js';
 import { cloneShared } from './snapshot.js';
 import { modsOf } from './modifiers.js';
+import { decimate } from './modifierOps2.js';
 
 const AX = { x: 0, y: 1, z: 2 };
 const r6 = (x) => Math.round(x * 1e6) / 1e6;
@@ -87,6 +88,17 @@ export function editVertices(app, o, p) {
   const plane = sn.plane && { n: new THREE.Vector3().fromArray(v3(sn.plane.normal, 'snap.plane.normal')).normalize(), p: new THREE.Vector3().fromArray(v3(sn.plane.point, 'snap.plane.point')) };
   const moved = new Map();
   let most = 0, missed = 0;
+  // falloff: vertices around the chosen ones come along, less the further away they are
+  const soft = p.falloff == null ? null : p.falloff > 0 ? around(m, W, verts, p.falloff, p.falloff_shape || 'smooth', p.falloff_connected !== false) : (() => { throw new Error('falloff must be more than 0 (metres)'); })();
+  if (soft && (p.set || p.snap)) throw new Error('falloff works with move and scale, not with set or snap');
+  for (const [i, k] of soft || []) {
+    const q = W[i].clone();
+    if (s) q.sub(about).multiply(new THREE.Vector3(...s)).add(about);
+    if (p.move) q.add(new THREE.Vector3(...p.move));
+    q.lerpVectors(W[i], q, k);
+    if (!Number.isFinite(q.x + q.y + q.z)) throw new Error('scale and move need plain numbers');
+    if (q.distanceTo(W[i]) > 0) moved.set(i, q);
+  }
   for (const i of verts) {
     const q = W[i].clone();
     if (s) q.sub(about).multiply(new THREE.Vector3(...s)).add(about);
@@ -101,7 +113,64 @@ export function editVertices(app, o, p) {
     if (d > 0) moved.set(i, q);
   }
   put(o, m, moved);
-  return { matched: verts.size, moved: moved.size, largest_move: r6(most), ...(missed && { too_far_to_snap: missed }) };
+  return { matched: verts.size, moved: moved.size, largest_move: r6(most), ...(soft && { came_along: soft.size }), ...(missed && { too_far_to_snap: missed }) };
+}
+
+const FALLOFF = { smooth: (t) => 1 - t * t * (3 - 2 * t), linear: (t) => 1 - t, round: (t) => Math.sqrt(1 - t * t), sharp: (t) => (1 - t) ** 2 };
+/** Vertices within `radius` of the chosen ones → how much they come along (0-1). connected: only what hangs together with them, so nothing jumps over a gap. */
+function around(m, W, verts, radius, shape, connected) {
+  const f = FALLOFF[shape];
+  if (!f) throw new Error(`falloff_shape: ${Object.keys(FALLOFF).join(' | ')}`);
+  const D = new Map(), out = new Map(), cells = new Map(), key = (x, y, z) => x + ',' + y + ',' + z, c = (x) => Math.floor(x / radius);
+  // straight distance to the nearest chosen vertex
+  for (const i of verts) { const q = W[i], k = key(c(q.x), c(q.y), c(q.z)); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); }
+  W.forEach((q, i) => {
+    if (verts.has(i)) return;
+    let d = Infinity;
+    for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) for (const j of cells.get(key(c(q.x) + x, c(q.y) + y, c(q.z) + z)) || []) d = Math.min(d, q.distanceTo(W[j]));
+    if (d < radius) D.set(i, d);
+  });
+  if (connected) { // and reached over the surface without a long way round
+    const way = new Map(), far = radius * 1.6;
+    const nb = W.map(() => new Set());
+    for (const g of m.faces) g.forEach((a, i) => { const b = g[(i + 1) % g.length]; nb[a].add(b); nb[b].add(a); });
+    // vertices in the same place belong together (seams)
+    const same = new Map(); W.forEach((q, i) => { const k = q.toArray().map((x) => Math.round(x * 1e5)).join(); if (same.has(k)) { nb[i].add(same.get(k)); nb[same.get(k)].add(i); } else same.set(k, i); });
+    // shortest way from the area, nearest first, in steps of 1/256 of the longest
+    const steps = Array.from({ length: 258 }, () => []), slot = (d) => Math.min(257, Math.floor(d / far * 256));
+    for (const i of verts) { way.set(i, 0); steps[0].push(i); }
+    for (let s = 0; s < 257; s++) for (let k = 0; k < steps[s].length; k++) {
+      const i = steps[s][k], d = way.get(i);
+      if (slot(d) !== s) continue; // a shorter way was found since
+      for (const j of nb[i]) { const e = d + W[i].distanceTo(W[j]); if (e < far && e < (way.get(j) ?? Infinity)) { way.set(j, e); steps[slot(e)].push(j); } }
+    }
+    for (const i of [...D.keys()]) if (!way.has(i)) D.delete(i);
+  }
+  for (const [i, d] of D) out.set(i, f(d / radius));
+  return out;
+}
+
+/** Fewer triangles for good (the Decimate modifier does it for show): creases, open edges and chosen faces stay. */
+export function reduceMesh(app, o, p) {
+  if (modsOf(o).length) throw new Error(`${o.name} has modifiers: apply them first`);
+  const before = o.userData.vf.editMesh.triangleCount(), given = [p.target, p.ratio, p.max_error].filter((x) => x != null);
+  if (!given.length) throw new Error('Give target (number of triangles), ratio (0-1) or max_error (metres)');
+  if (given.some((x) => !(x > 0))) throw new Error('target, ratio and max_error must be more than 0');
+  let hold = null;
+  if (p.protect) {
+    const { m, verts } = choose(app, o, p.protect);
+    hold = new Set(m.faces.map((_, i) => i).filter((i) => m.faces[i].every((v) => verts.has(v))));
+    if (!hold.size) throw new Error('protect: no whole face matches');
+  }
+  const scale = o.getWorldScale(new THREE.Vector3()), k = (Math.abs(scale.x) + Math.abs(scale.y) + Math.abs(scale.z)) / 3 || 1;
+  const m = decimate(o.userData.vf.editMesh.clone(), { mode: 'ratio', keyOf: (s) => s, target: p.target || 0, ratio: p.ratio ?? (p.target ? 1 : 0.0001), crease: p.keep_angle ?? 30, border: p.keep_borders !== false, hold, maxError: p.max_error ? p.max_error / k : 0 });
+  const after = m.triangleCount();
+  if (!after) throw new Error('Nothing would be left');
+  o.userData.vf.editMesh = m;
+  const fcm = o.userData.vf.props.fivem?.faceCollisionMaterials;
+  if (fcm) delete o.userData.vf.props.fivem.faceCollisionMaterials; // they belonged to the old face numbers
+  const goal = p.target || (p.ratio ? Math.floor(before * p.ratio) : 0);
+  return { triangles_before: before, triangles: after, ...(hold && { protected_faces: hold.size }), ...(goal && after > goal * 1.02 + 2 && { note: `Stopped above ${goal}: the rest is creases, open edges, texture seams or protected faces${p.max_error ? ', or would move the surface more than max_error' : ''}. Raise keep_angle, or set keep_borders false, to go further.` }) };
 }
 
 /** Taubin smoothing: evens out bumps with hardly any shrinking. Vertices around the area, open edges and sharp edges hold it in place. */
@@ -213,12 +282,15 @@ export function registerShapeCommands(app) {
   const need = (a, r) => { const o = a.sm.resolve(r); if (!o) throw new Error('Object not found: ' + r); if (a.mode === 'edit' && a.edit.obj === o) a.setMode('object'); if (!o.userData.vf.editMesh) throw new Error(`${o.name} is not a mesh`); return o; };
   const WHERE = 'where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}';
   const done = (a, o, label, r) => { if (r.moved !== 0) { a.sm.updateGeometry(o); a.commit(label); } return { object: o.name, ...r }; };
-  R({ name: 'edit_vertices', description: `Move, scale, set or snap the vertices that match a rule (world space, metres). ${WHERE}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z], set {x|y|z: value}, snap: {grid: step, axes?: ["y"]} | {plane: {point, normal}} | {surface: "object", max? (0.05), offset?}. Returns how many matched and moved. Without an action (or move [0,0,0]) nothing changes and it only looks: matched (0 when none), the vertex numbers (first 200) and their bounds. With an action, no match is an error that names the nearest vertex.`,
-    params: { object: 'string', where: 'object', move: '[x,y,z]?', scale: 'number|[x,y,z]?', about: '[x,y,z]?', set: 'object? {x?, y?, z?}', snap: 'object? {grid, axes?} | {plane: {point, normal}} | {surface, max?, offset?}' },
+  R({ name: 'edit_vertices', description: `Move, scale, set or snap the vertices that match a rule (world space, metres). ${WHERE}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z] (with falloff: metres, the surface around the chosen vertices comes along, less the further away it is, for large soft shapes), set {x|y|z: value}, snap: {grid: step, axes?: ["y"]} | {plane: {point, normal}} | {surface: "object", max? (0.05), offset?}. Returns how many matched and moved. Without an action (or move [0,0,0]) nothing changes and it only looks: matched (0 when none), the vertex numbers (first 200) and their bounds. With an action, no match is an error that names the nearest vertex.`,
+    params: { object: 'string', where: 'object', move: '[x,y,z]?', scale: 'number|[x,y,z]?', about: '[x,y,z]?', set: 'object? {x?, y?, z?}', snap: 'object? {grid, axes?} | {plane: {point, normal}} | {surface, max?, offset?}', falloff: 'number? metres around the chosen vertices that come along', falloff_shape: 'string? smooth|linear|round|sharp', falloff_connected: 'bool? only surface that hangs together with them (default true); false: loose parts nearby come along too' },
     run: (a, p) => { const o = need(a, p.object); return done(a, o, 'Edit vertices', editVertices(a, o, p)); } });
   R({ name: 'smooth_area', description: `Even out waves and bumps in a chosen area (or the whole mesh). ${WHERE}. Open edges, corners and the outer ring of the area stay where they are; sharp edges (marked, or bent more than sharp_angle) stay sharp and are only evened out along themselves. keep_volume (default true) avoids shrinking; off is stronger. Check with measure (roughest) or a picture.`,
     params: { object: 'string', where: 'object?', iterations: 'number? 1-500 (default 20)', strength: 'number? 0-1 (default 0.5)', keep_volume: 'bool? (default true)', keep_sharp: 'bool? (default true)', sharp_angle: 'number? degrees (default 40)', smooth_borders: 'bool? also even out open edges along themselves' },
     run: (a, p) => { const o = need(a, p.object); return done(a, o, 'Smooth area', smoothArea(a, o, p)); } });
+  R({ name: 'reduce_mesh', description: 'Fewer triangles, to a number you choose, with the shape kept as well as possible. Creases (edges bent more than keep_angle, or marked sharp) keep their line, open edges stay as they are, material borders and texture seams stay whole. protect picks faces that must not change, with the same rules as where in edit_vertices, e.g. {faces: [...]}, {slot: "Grille"} or {near, radius}. Give target (triangles), ratio (part to keep) or max_error (metres the surface may move), or max_error together with one of the others. Says so when it could not get that low.',
+    params: { object: 'string', target: 'number? triangles', ratio: 'number? 0-1', max_error: 'number? metres', keep_angle: 'number? degrees (default 30, 0 = off)', keep_borders: 'bool? (default true)', protect: 'object? faces to leave alone, like where' },
+    run: (a, p) => { const o = need(a, p.object); const r = reduceMesh(a, o, p); a.sm.updateGeometry(o); a.commit('Reduce triangles'); return { object: o.name, ...r }; } });
   R({ name: 'mirror_half', description: 'Exact left/right symmetry: keep one side of an object and replace the other with its mirror image, joined on the middle line (materials, texture placement and hard edges included). axis x (default), plane at = 0, keep "+" (default) or "-": the side that stays. Or into: name → that object becomes the exact mirror image of this one (made when it does not exist), e.g. fender_L from fender_R. measure with mirror checks the result.',
     params: { object: 'string', axis: 'string? x|y|z', at: 'number? (default 0)', keep: 'string? "+"|"-"', into: 'string? other object', weld: 'number? m: vertices this near the plane are put on it (default 0.0005)' },
     run: (a, p) => { const o = need(a, p.object); if (p.into != null && a.mode === 'edit') a.setMode('object'); const { object, ...r } = mirrorHalf(a, o, p); a.commit('Mirror half'); return { object: object.name, ...r }; } });

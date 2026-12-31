@@ -87,8 +87,8 @@ export class TriTree {
     if (w < -1e-9 || u + w > 1 + 1e-9) return null;
     return { t: (e2x * qx + e2y * qy + e2z * qz) / det, det };
   }
-  /** Nearest point on the triangles within max. → { d, p, tri } or null. */
-  nearest(q, max = Infinity) {
+  /** Nearest point on the triangles within max; accept(tri) may skip triangles. → { d, p, tri } or null. */
+  nearest(q, max = Infinity, accept = null) {
     let best = null, d2 = max * max;
     const box = (b) => { let s = 0; for (let k = 0; k < 3; k++) { const x = q[k] < b[k] ? b[k] - q[k] : q[k] > b[3 + k] ? q[k] - b[3 + k] : 0; s += x * x; } return s; };
     const visit = (nd) => {
@@ -99,7 +99,9 @@ export class TriTree {
         return;
       }
       for (let i = nd.s; i < nd.e; i++) {
-        const t = this.order[i], p = closestOnTri(q, ...this.tri(t)), s = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+        const t = this.order[i];
+        if (accept && !accept(t)) continue;
+        const p = closestOnTri(q, ...this.tri(t)), s = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
         if (s < d2 || (!best && s <= d2)) { d2 = s; best = { p, tri: t }; }
       }
     };

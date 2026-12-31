@@ -10,6 +10,8 @@ import { EXPORT_FORMATS, EXPORT_PRESETS, presetOptions } from '../io/exporters.j
 
 const deg = THREE.MathUtils.radToDeg, rad = THREE.MathUtils.degToRad;
 
+const shading = (m) => ({ smooth: m.smooth, angle: m.autoSmoothAngle, weighted: m.weighted || 0, sharp_edges: m.sharp?.length || 0 });
+
 export function objInfo(o, detail = false) {
   const vf = o.userData.vf;
   o.updateMatrixWorld();
@@ -22,13 +24,21 @@ export function objInfo(o, detail = false) {
     bounds: { min: bb.min.toArray().map(r6), max: bb.max.toArray().map(r6) },
     verts: vf.editMesh.vertexCount, faces: vf.editMesh.faceCount, tris: finalMesh(o).triangleCount(), ...(vf.props.modifiers ? { modifiers: vf.props.modifiers.map((m) => m.type) } : {}),
   };
-  if (detail) { info.material = { ...vf.mat, map: vf.mat.map ? '[texture]' : null }; info.props = vf.props; info.smooth = vf.editMesh.smooth; }
+  if (detail) { info.material = { ...vf.mat, map: vf.mat.map ? '[texture]' : null }; info.props = vf.props; info.smooth = vf.editMesh.smooth; info.shading = shading(vf.editMesh); }
   return info;
 }
 const r6 = (x) => Math.round(x * 1e6) / 1e6;
 const a_path = (o) => { const sm = o.parent && findSM(o); return sm ? sm.collectionPath(o.userData.vf.collection) : o.userData.vf.collection; };
 let _sm = null;
 const findSM = () => _sm;
+
+/** Objects of get_scene_info: all, or those of one group and with a name like this. */
+function pick(a, p) {
+  if (p.collection != null && !a.sm.getCollection(p.collection)) throw new Error(`Collection not found: ${p.collection}. There are: ${a.sm.collections.map((c) => c.name).join(', ') || 'none'}`);
+  let l = p.collection != null ? a.sm.collectionObjects(p.collection) : a.sm.objects;
+  if (p.name) { const s = String(p.name), re = new RegExp((s.includes('*') ? '^' : '') + s.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (s.includes('*') ? '$' : ''), 'i'); l = l.filter((o) => re.test(o.name)); }
+  return l;
+}
 
 function need(app, ref) {
   const o = app.sm.resolve(ref);
@@ -60,9 +70,10 @@ export function registerCoreCommands(app) {
     run: (a, p) => { a.sm.deleteCollection(p.collection, { deleteObjects: !!p.delete_objects }); a.commit('Delete collection'); return { ok: true }; } });
 
   // ----- scene queries -----
-  R({ name: 'get_scene_info', description: 'List all objects with transforms, bounds and poly counts. Coordinates are Y-up metres.',
-    run: (a) => ({ mode: a.mode, file: a.filePath, stats: a.sm.stats(), selection: a.sm.selection.map((o) => o.name), active: a.sm.active?.name || null,
-      camera: a.viewport.fly.getPose(), fivemMode: !!a.settings.get('fivemMode'), objects: a.sm.objects.map((o) => objInfo(o)) }) });
+  R({ name: 'get_scene_info', description: 'List all objects with transforms, bounds and poly counts. Coordinates are Y-up metres. In a big scene ask for a part of it: collection (group, with its subgroups), name (part of the name, * = anything), or brief for names, groups and triangles only.',
+    params: { collection: 'string? only this group', name: 'string? only names with this text, e.g. "Bolt" or "Door_*_L"', brief: 'bool? names, groups and triangle counts only' },
+    run: (a, p) => ({ mode: a.mode, file: a.filePath, stats: a.sm.stats(), selection: a.sm.selection.map((o) => o.name), active: a.sm.active?.name || null,
+      camera: a.viewport.fly.getPose(), fivemMode: !!a.settings.get('fivemMode'), objects: pick(a, p).map((o) => (p.brief ? { name: o.name, collection: o.userData.vf.collection ? a_path(o) : null, tris: finalMesh(o).triangleCount() } : objInfo(o))) }) });
   R({ name: 'get_object', description: 'Detailed info for one object (by name or id).', params: { object: 'string' },
     run: (a, p) => objInfo(need(a, p.object), true) });
   R({ name: 'get_mesh_data', description: 'Raw local-space mesh: vertices [[x,y,z]], faces [[i,j,k,...]]. Use max to limit size.', params: { object: 'string', max: 'number (default 5000 verts)' },
@@ -74,9 +85,11 @@ export function registerCoreCommands(app) {
     } });
 
   // ----- creation -----
-  R({ name: 'create_primitive', description: `Add a primitive (${Object.keys(PRIMITIVES).join(', ')}). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions; line: points [[x,y,z],...] (not exported; use the skin modifier for a pipe, or as the object of a curve modifier).`,
-    params: { type: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg x,y,z]?', scale: 'number|[x,y,z]?', color: '#hex?' },
+  R({ name: 'create_primitive', description: `Add a primitive (${Object.keys(PRIMITIVES).join(', ')}). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions; line: points [[x,y,z],...] (not exported; use the skin modifier for a pipe, or as the object of a curve modifier; smooth: true rounds it into a curve through the points, with steps (2-32, default 8) pieces between two points).`,
+    params: { type: 'string', name: 'string?', position: '[x,y,z]?', rotation: '[deg x,y,z]?', scale: 'number|[x,y,z]?', color: '#hex?', smooth: 'bool? line: a smooth curve', steps: 'number? line: pieces between two points' },
     run: (a, p) => {
+      if ((p.smooth != null || p.steps != null) && p.type !== 'line') throw new Error('smooth and steps are for lines. For other shapes use set_shading.');
+      if (p.type === 'line' && (p.smooth || p.steps)) p = { ...p, props: { lines: { smooth: p.smooth !== false, steps: Math.max(2, Math.min(32, Math.round(p.steps ?? 8))) } } };
       const o = a.addPrimitive(p.type, { ...p, mat: p.color ? { color: p.color } : p.mat, position: p.position || [0, 0, 0] }, false);
       a.commit('Add ' + p.type);
       return objInfo(o);
@@ -157,8 +170,8 @@ export function registerCoreCommands(app) {
     run: (a, p) => { const os = p.objects.map((r) => need(a, r)); a.applyTransforms(os); return os.map((o) => objInfo(o)); } });
   R({ name: 'origin_to_geometry', description: 'Move origin to geometry centre or bottom-centre (where: center|bottom).', params: { objects: 'string[]', where: 'string?' },
     run: (a, p) => { const os = p.objects.map((r) => need(a, r)); a.originToGeometry(os, p.where || 'center'); return os.map((o) => objInfo(o)); } });
-  R({ name: 'set_shading', description: 'Flat or smooth shading with auto-smooth angle.', params: { object: 'string', smooth: 'bool', angle: 'number? degrees' },
-    run: (a, p) => { const o = need(a, p.object); const m = o.userData.vf.editMesh; m.smooth = !!p.smooth; if (p.angle != null) m.autoSmoothAngle = p.angle; a.sm.updateGeometry(o); a.commit('Shading'); return { ok: true }; } });
+  R({ name: 'set_shading', description: 'Flat or smooth shading with auto-smooth angle. It is saved in the project file and comes back when the file is opened; get_object shows it under shading.', params: { object: 'string', smooth: 'bool', angle: 'number? degrees', weighted: 'number? how much more large faces count, for clean bevels (0 = off, 2 is usual)' },
+    run: (a, p) => { const o = need(a, p.object); const m = o.userData.vf.editMesh; m.smooth = !!p.smooth; if (p.angle != null) m.autoSmoothAngle = p.angle; if (p.weighted != null) m.weighted = Math.max(0, p.weighted); a.sm.updateGeometry(o); a.commit('Shading'); return { ok: true, ...shading(m) }; } });
 
   // ----- mesh editing (structured, no edit-mode needed) -----
   R({ name: 'mesh_edit', description: 'Mesh operation on face/vertex indices. op: extrude(faces,distance) | loop_cut(edges: [[a,b]] one edge, amount 0..1) — cut the ring of quads through it | extrude_edges(edges, offset) — pull edges out into new faces (offset local) | inset(faces,amount) | delete_faces(faces) | delete_verts(verts) | subdivide(faces?) | flip(faces?) | recalc_normals | merge_by_distance(distance, verts?) | fill(verts) | merge(verts) | translate(verts, offset) | merge_faces(faces) — dissolve into one n-gon | triangulate(faces?) | slice(point, normal, faces?) — split faces along a world-space plane | separate(faces) → new object',
@@ -263,18 +276,19 @@ export function registerCoreCommands(app) {
       return a.viewport.fly.getPose();
     } });
   R({ name: 'render_view', description: 'Render the viewport to a PNG (base64). Optional camera position+target, hide_except (only these objects visible), width/height. Camera and visibility are restored afterwards.',
-    params: { position: '[x,y,z]?', target: '[x,y,z]?', hide_except: 'string[]?', width: 'number?', height: 'number?', show_grid: 'bool?', hide_overlays: 'bool?' },
+    params: { position: '[x,y,z]?', target: '[x,y,z]?', hide_except: 'string[]?', width: 'number?', height: 'number?', show_grid: 'bool?', hide_overlays: 'bool?', brightness: 'number? 1 = as in the app, 1.5 = lighter' },
     run: (a, p) => renderView(a, p) });
 
   // ----- files -----
-  R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: ${Object.keys(EXPORT_PRESETS).join('|')} (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps. max_texture_size caps textures (px; roblox default 1024, 512 makes much smaller files). jpeg_textures stores opaque textures as JPEG (roblox default on). glb/gltf always store each distinct image once; the roblox preset also bakes material tints into the colour textures (Roblox ignores the tint otherwise) and warns when the .glb is over Roblox\'s 20 MB upload limit.`,
-    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?', preset: 'string?', split_tris: 'number?', surface_maps: 'bool?', flip_normal_green: 'bool?', own_folder: 'bool?', max_texture_size: 'number?', jpeg_textures: 'bool?', groups: 'string? center|bottom (glb/gltf): collections become groups with their own centre point there' },
+  R({ name: 'export', description: `Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: ${Object.keys(EXPORT_FORMATS).join('|')}. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: ${Object.keys(EXPORT_PRESETS).join('|')} (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px; everything goes in a new folder <dir>/<name>/); other parameters override it. own_folder false writes straight to path. Only the model file is written: textures true also writes the textures as separate files (.obj: in <name>_textures, each picture once; roblox: SurfaceAppearance PNGs per material in <name>/textures, also with surface_maps true), flip_normal_green inverts the normal maps of those PNGs. max_texture_size caps textures (px; roblox default 1024, 512 makes much smaller files). jpeg_textures stores opaque textures as JPEG (roblox default on). glb/gltf always store each distinct image once; the roblox preset also bakes material tints into the colour textures (Roblox ignores the tint otherwise) and warns when the .glb is over Roblox\'s 20 MB upload limit.`,
+    params: { path: 'string', format: 'string?', objects: 'string[]?', selected_only: 'bool?', up_axis: 'string?', apply_transforms: 'bool?', origin: '[x,y,z]?', weld_distance: 'number?', scale: 'number?', preset: 'string?', split_tris: 'number?', surface_maps: 'bool?', textures: 'bool? also write textures as separate picture files (default false; .glb has them inside anyway)', flip_normal_green: 'bool?', own_folder: 'bool?', max_texture_size: 'number?', jpeg_textures: 'bool?', groups: 'string? center|bottom (glb/gltf): collections become groups with their own centre point there' },
     run: async (a, p) => {
       let format = p.format || (p.preset && !/\.(glb|obj|gltf|stl|ply)$/i.test(p.path) ? null : p.path.split('.').pop().toLowerCase());
       let opts = { objects: p.objects, selectedOnly: p.selected_only };
       if (p.preset) { const r = presetOptions(p.preset, format); format = r.format; opts = { ...r.opts, ...opts }; }
       if (p.split_tris != null) opts.splitTris = p.split_tris;
-      if (p.surface_maps != null) opts.surfaceMaps = p.surface_maps;
+      // from here no loose picture files unless asked for: agents export often and can't tidy up hundreds of them
+      opts.surfaceMaps = p.surface_maps ?? (p.textures && !!p.preset); opts.looseTextures = !!p.textures;
       if (p.flip_normal_green != null) opts.flipNormalGreen = p.flip_normal_green;
       if (p.own_folder != null) opts.ownFolder = p.own_folder;
       if (p.max_texture_size != null) opts.maxTextureSize = p.max_texture_size;
@@ -321,6 +335,7 @@ function raycast(a, origin, direction, ignore = []) {
 function renderView(a, p) {
   const vp = a.viewport;
   const f = vp.fly;
+  const exposure = vp.renderer.toneMappingExposure;
   const saved = { pos: vp.camera.position.clone(), yaw: f.yaw, pitch: f.pitch, vis: a.sm.objects.map((o) => [o, o.userData.vf.selfVisible !== false]), grid: vp.grid.visible, gizmo: vp.gizmoHelper.visible, overlays: vp.overlays.visible };
   try {
     if (p.position) vp.camera.position.fromArray(p.position);
@@ -332,9 +347,11 @@ function renderView(a, p) {
     if (p.show_grid != null) vp.grid.visible = !!p.show_grid;
     if (p.hide_overlays) { vp.gizmoHelper.visible = false; vp.overlays.visible = false; }
     vp.camera.updateMatrixWorld();
+    if (p.brightness > 0) vp.renderer.toneMappingExposure = Math.min(10, p.brightness);
     const url = vp.screenshot({ width: p.width, height: p.height });
     return { mimeType: 'image/png', base64: url.split(',')[1] };
   } finally {
+    vp.renderer.toneMappingExposure = exposure;
     vp.camera.position.copy(saved.pos);
     f.yaw = saved.yaw; f.pitch = saved.pitch; f._apply();
     saved.vis.forEach(([o, v]) => (o.visible = v));

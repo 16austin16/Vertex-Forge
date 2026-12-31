@@ -95,11 +95,12 @@ export async function exportObjects(objects, filePath, format, opts, native) {
   }
   const files = [];
   if (format === 'obj') {
-    const { obj, mtl, textures } = writeOBJ(meshes, basename(stripExt(filePath)) + '.mtl');
+    const { obj, mtl, textures } = writeOBJ(meshes, basename(stripExt(filePath)) + '.mtl', sanitize(basename(stripExt(filePath))) + '_textures/', o.looseTextures !== false);
     await native.writeFile(filePath, obj);
     await native.writeFile(stripExt(filePath) + '.mtl', mtl);
     files.push(filePath, stripExt(filePath) + '.mtl');
-    for (const t of textures) {
+    if (o.looseTextures === false && textures.length) warnings.push(`${textures.length} texture${textures.length === 1 ? '' : 's'} left out of the .obj: export with textures: true to write them as files, or use .glb, which holds them inside`);
+    else for (const t of textures) {
       const p = dirname(filePath) + '/' + t.file;
       await native.writeFile(p, t.base64, 'base64');
       files.push(p);
@@ -199,10 +200,10 @@ async function capTexture(url, max) {
 }
 
 // ---------- OBJ ----------
-export function writeOBJ(meshes, mtlName) {
+export function writeOBJ(meshes, mtlName, folder = '', withMaps = true) {
   const lines = ['# Vertex Forge OBJ export (triangulated, optimised)', `mtllib ${mtlName}`];
   const mtl = ['# Vertex Forge MTL'];
-  const textures = [];
+  const textures = [], written = new Map(); // picture → file: each one once, however many materials use it
   const matNames = new Map();
   const nameFor = (mat) => {
     const key = JSON.stringify(mat);
@@ -216,9 +217,8 @@ export function writeOBJ(meshes, mtlName) {
     for (const [key2, stmt, suffix] of [['map', 'map_Kd', ''], ['normalMap', 'norm', '_n'], ['specMap', 'map_Ks', '_s']]) {
       const mt = mat[key2] && /^data:image\/(\w+);base64,(.*)$/.exec(mat[key2]);
       if (!mt) continue;
-      const file = `${matName}${suffix}.${mt[1] === 'jpeg' ? 'jpg' : mt[1]}`;
-      textures.push({ file, base64: mt[2] });
-      mtl.push(`${stmt} ${file}`);
+      if (!written.has(mt[2])) { const file = `${folder}${matName}${suffix}.${mt[1] === 'jpeg' ? 'jpg' : mt[1]}`; written.set(mt[2], file); textures.push({ file, base64: mt[2] }); }
+      if (withMaps) mtl.push(`${stmt} ${written.get(mt[2])}`);
     }
     return matName;
   };

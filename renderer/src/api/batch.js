@@ -16,11 +16,13 @@ const ALLOWED = new Set(`get_scene_info get_object get_mesh_data check_mesh find
   fivem_assign_rooms fivem_check_mesh fivem_create_portal fivem_create_room fivem_fix_names fivem_fix_portals fivem_generate_lod
   fivem_get_object fivem_info fivem_list_mlo fivem_make_collision fivem_make_exterior_shell fivem_raycast_down
   fivem_set_collision_material fivem_set_scene fivem_set_transform fivem_set_type fivem_validate fivem_wall_with_openings
-  measure check_model edit_vertices smooth_area mirror_half view_save view_list view_delete
+  measure check_model mark_intended check_views lay_patch check_patch reduce_mesh edit_vertices smooth_area mirror_half view_save view_list view_delete
   get_camera set_camera frame set_mode render_view render_views`.split(/\s+/));
-const EXTRA = { create_primitive: 'size radius height segments rings tube sides width depth x z subdivisions points'.split(' ') }; // options its parameter list leaves out
+const EXTRA = { create_primitive: 'size radius height segments rings tube sides width depth x z subdivisions points smooth steps'.split(' ') }; // options its parameter list leaves out
 const FILE = /(^|_)(path|dir|url|file)$/i;
-const MAX_STEPS = 500, MAX_MS = 90000, MAX_IMAGES = 4; // the caller gives up after 120 s
+const MAX_STEPS = 500, MAX_IMAGES = 4;
+const ANSWER_MS = 90000, MAX_MS = 20 * 60000; // the caller gives up after 120 s: a longer batch goes on by itself and is asked for again
+const LAST = 5; // finished batches that can still be asked for
 
 const REF = /^\$(\w+)((?:\.\w+|\[\d*\])*)$/;
 /** "$1.name", "$body.newVerts[0]", "$faces[].face" (that field of every item) → the value from an earlier step. */
@@ -80,22 +82,56 @@ function check(app, steps) {
   });
 }
 
+const nap = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const jobs = new Map();
+let count = 0;
+
+/** The answer: the result when it is ready in time, or how far it is. */
+async function answer(job) {
+  await Promise.race([job.promise, nap(ANSWER_MS)]);
+  if (job.result) return job.result;
+  return { ok: true, running: true, job: job.id, done: job.done, of: job.of, seconds: Math.round((performance.now() - job.t0) / 1000), next: `Still working on step ${job.done + 1} (${job.tool}). Call batch {job: "${job.id}"} to wait for it; other tools in this tab wait until it is done.` };
+}
+
+/** Run steps, or ({job}) wait for a batch that is still going. app.batchJob: the one running now. */
 export async function runBatch(app, p) {
+  if (p.job != null) {
+    const job = jobs.get(p.job);
+    if (!job) throw new Error(`No batch ${p.job}${jobs.size ? `. There are: ${[...jobs.keys()].join(', ')}` : ' in this tab'}`);
+    if (p.cancel) job.cancel = true;
+    return answer(job);
+  }
+  if (app.batchJob) throw new Error(`Batch ${app.batchJob.id} is still running`);
+  const job = { id: 'b' + (++count), t0: performance.now(), done: 0, of: p.steps?.length || 0, tool: '', result: null };
+  job.promise = execute(app, p, job).then((r) => { job.result = r; });
+  app.batchJob = job;
+  job.promise = job.promise.finally(() => { app.batchJob = null; });
+  jobs.set(job.id, job);
+  job.promise.catch(() => jobs.delete(job.id)); // refused before the first step
+  for (const [id, j] of jobs) if (jobs.size > LAST && j !== job) jobs.delete(id);
+  return answer(job);
+}
+
+async function execute(app, p, job) {
   const { steps } = p, mode = p.results || 'short';
   if (!['short', 'full', 'none'].includes(mode)) throw new Error('results: short | full | none');
   check(app, steps);
   const results = new Map(), out = [], t0 = performance.now();
+  let breath = t0;
   const group = app.beginGroup();
   if (!group) throw new Error('Another batch is still running');
   let done = 0, error = null, failed = null;
   try {
     for (const [i, s] of steps.entries()) {
       failed = { step: i + 1, tool: s.tool };
-      if (performance.now() - t0 > MAX_MS) throw new Error(`Out of time after ${MAX_MS / 1000} s: send the remaining steps in another batch`);
+      if (job.cancel) throw new Error('Cancelled');
+      if (performance.now() - t0 > MAX_MS) throw new Error(`Out of time after ${MAX_MS / 60000} minutes: send the remaining steps in another batch`);
+      job.tool = s.tool;
+      if (performance.now() - breath > 200) { await nap(); breath = performance.now(); } // so questions about it are answered, and the app stays usable
       const r = toJSONSafe(await app.commands.run(s.tool, fill(s.params || {}, results)));
       results.set(String(i + 1), r);
       if (s.id) results.set(s.id, r);
-      done++;
+      done++; job.done = done;
       if (mode !== 'none' || /^render_views?$/.test(s.tool)) out.push({ step: i + 1, ...(s.id && { id: s.id }), tool: s.tool, result: mode === 'full' || r?.base64 || r?.images ? r : short(r) });
     }
   } catch (e) { error = String(e?.message || e); }
@@ -107,8 +143,8 @@ export async function runBatch(app, p) {
 export function registerBatchCommand(app) {
   app.commands.register({
     name: 'batch',
-    description: `Run many modelling tools in one call, in order, as one undo step: much faster than one call per step. steps: [{tool, params, id?}]. A param can use an earlier step's result: "$1.name" (step 1), "$body.newVerts" (the step with id "body"), "$top[].face" (that field of every item, e.g. find_faces → faces). All steps are checked first; if one fails while running, the batch stops there, keeps what was done (undo_on_error: true takes it all back) and tells which step. results: short (default) | full | none. End with render_view to get a picture back. Not in a batch: files (also texture_path), import/export, downloads, settings, undo, scripts. Tools: ${[...ALLOWED].join(', ')}.`,
-    params: { steps: 'object[] {tool, params, id?}', label: 'string? undo label', undo_on_error: 'bool?', results: 'string? short|full|none' },
+    description: `Run many modelling tools in one call, in order, as one undo step: much faster than one call per step. steps: [{tool, params, id?}]. A param can use an earlier step's result: "$1.name" (step 1), "$body.newVerts" (the step with id "body"), "$top[].face" (that field of every item, e.g. find_faces → faces). All steps are checked first; if one fails while running, the batch stops there, keeps what was done (undo_on_error: true takes it all back) and tells which step. results: short (default) | full | none. End with render_view to get a picture back. A batch that needs more than 90 seconds goes on by itself: the answer then has running: true and a job name, and batch {job} waits for the result (cancel: true stops it). Not in a batch: files (also texture_path), import/export, downloads, settings, undo, scripts. Tools: ${[...ALLOWED].join(', ')}.`,
+    params: { steps: 'object[]? {tool, params, id?}', job: 'string? wait for a batch that is still running', cancel: 'bool? with job: stop it after the current step', label: 'string? undo label', undo_on_error: 'bool?', results: 'string? short|full|none' },
     run: (a, p) => runBatch(a, p),
   });
 }

@@ -1,7 +1,7 @@
 [
  {
   "name": "add_modifier",
-  "description": "Add a non-destructive modifier. Types and settings: mirror(x,y,z,bisect,flip,merge,mergeDistance) array(count,relative,offset,rotate,scale,merge,mergeDistance) radial(count,axis,angle,radius,rise,merge,mergeDistance) scatter(object,density,max,spacing,minScale,maxScale,turn,tilt,align,slope,sink,seed,keep) bevel(width,segments,angle,clamp,clean) solidify(thickness,offset,even,rim) subsurf(levels,simple,keepSharp,sharpAngle) screw(axis,angle,steps,rise,caps) deform(mode,axis,toward,angle,factor,cuts) curve(object,axis,fit,gap,merge,start,upright,roll,reverse) lattice(object,points,smooth,factor) shrinkwrap(object,mode,axis,direction,offset,limit,factor) wave(height,length,up,ring,along,phase,fade,cuts) corrective(factor,repeat,detail,pin) cast(shape,factor,radius) smooth(factor,repeat) displace(strength,size,seed) boolean(op,object,slot) skin(radius,sides,tip,caps,smooth) wireframe(thickness) decimate(mode,ratio,border) weighted(strength,angle) weld(distance) triangulate(). Lengths in metres, angles in degrees, axes x|y|z (Y up).",
+  "description": "Add a non-destructive modifier. Types and settings: mirror(x,y,z,bisect,flip,merge,mergeDistance) array(count,relative,offset,rotate,scale,merge,mergeDistance) radial(count,axis,angle,radius,rise,merge,mergeDistance) scatter(object,density,max,spacing,minScale,maxScale,turn,tilt,align,slope,sink,seed,keep) bevel(width,segments,angle,clamp,clean) solidify(thickness,offset,even,rim) subsurf(levels,simple,keepSharp,sharpAngle) screw(axis,angle,steps,rise,caps) deform(mode,axis,toward,angle,factor,cuts) curve(object,axis,fit,gap,merge,start,upright,roll,reverse) lattice(object,points,smooth,factor) shrinkwrap(object,mode,axis,direction,offset,limit,factor) wave(height,length,up,ring,along,phase,fade,cuts) corrective(factor,repeat,detail,pin) cast(shape,factor,radius) smooth(factor,repeat) displace(strength,size,seed) boolean(op,object,slot) skin(radius,sides,tip,caps,smooth) wireframe(thickness) decimate(mode,ratio,target,crease,border) weighted(strength,angle) weld(distance) triangulate(). Lengths in metres, angles in degrees, axes x|y|z (Y up).",
   "params": {
    "object": "string",
    "type": "string",
@@ -28,9 +28,11 @@
  },
  {
   "name": "batch",
-  "description": "Run many modelling tools in one call, in order, as one undo step: much faster than one call per step. steps: [{tool, params, id?}]. A param can use an earlier step's result: \"$1.name\" (step 1), \"$body.newVerts\" (the step with id \"body\"), \"$top[].face\" (that field of every item, e.g. find_faces → faces). All steps are checked first; if one fails while running, the batch stops there, keeps what was done (undo_on_error: true takes it all back) and tells which step. results: short (default) | full | none. End with render_view to get a picture back. Not in a batch: files (also texture_path), import/export, downloads, settings, undo, scripts. Tools: get_scene_info, get_object, get_mesh_data, check_mesh, find_faces, raycast, raycast_down, create_primitive, create_box, create_mesh, create_light, set_light, list_lights, make_decal, delete_objects, duplicate_object, set_transform, rename_object, set_visibility, set_material, set_props, select, join_objects, apply_transforms, origin_to_geometry, set_shading, mesh_edit, boolean, nudge_coplanar, snap_boundary, recompute_normals_region, uv_place, uv_bake, vertex_color_paint, add_modifier, apply_modifiers, list_modifiers, make_lattice_cage, move_modifier, remove_modifier, set_modifier, material_add, material_assign, material_library_apply, material_list, material_remove, material_set, material_types, collection_create, collection_delete, collection_list, collection_move, collection_set, link_objects, unlink_objects, list_links, car_character_line, car_curve_get, car_curve_set, car_cut_panels, car_info, car_loft, car_setup, roblox_check, roblox_set_accessory, roblox_check_accessory, roblox_set_collision, roblox_set_material, fivem_assign_rooms, fivem_check_mesh, fivem_create_portal, fivem_create_room, fivem_fix_names, fivem_fix_portals, fivem_generate_lod, fivem_get_object, fivem_info, fivem_list_mlo, fivem_make_collision, fivem_make_exterior_shell, fivem_raycast_down, fivem_set_collision_material, fivem_set_scene, fivem_set_transform, fivem_set_type, fivem_validate, fivem_wall_with_openings, measure, check_model, edit_vertices, smooth_area, mirror_half, view_save, view_list, view_delete, get_camera, set_camera, frame, set_mode, render_view, render_views.",
+  "description": "Run many modelling tools in one call, in order, as one undo step: much faster than one call per step. steps: [{tool, params, id?}]. A param can use an earlier step's result: \"$1.name\" (step 1), \"$body.newVerts\" (the step with id \"body\"), \"$top[].face\" (that field of every item, e.g. find_faces → faces). All steps are checked first; if one fails while running, the batch stops there, keeps what was done (undo_on_error: true takes it all back) and tells which step. results: short (default) | full | none. End with render_view to get a picture back. A batch that needs more than 90 seconds goes on by itself: the answer then has running: true and a job name, and batch {job} waits for the result (cancel: true stops it). Not in a batch: files (also texture_path), import/export, downloads, settings, undo, scripts. Tools: get_scene_info, get_object, get_mesh_data, check_mesh, find_faces, raycast, raycast_down, create_primitive, create_box, create_mesh, create_light, set_light, list_lights, make_decal, delete_objects, duplicate_object, set_transform, rename_object, set_visibility, set_material, set_props, select, join_objects, apply_transforms, origin_to_geometry, set_shading, mesh_edit, boolean, nudge_coplanar, snap_boundary, recompute_normals_region, uv_place, uv_bake, vertex_color_paint, add_modifier, apply_modifiers, list_modifiers, make_lattice_cage, move_modifier, remove_modifier, set_modifier, material_add, material_assign, material_library_apply, material_list, material_remove, material_set, material_types, collection_create, collection_delete, collection_list, collection_move, collection_set, link_objects, unlink_objects, list_links, car_character_line, car_curve_get, car_curve_set, car_cut_panels, car_info, car_loft, car_setup, roblox_check, roblox_set_accessory, roblox_check_accessory, roblox_set_collision, roblox_set_material, fivem_assign_rooms, fivem_check_mesh, fivem_create_portal, fivem_create_room, fivem_fix_names, fivem_fix_portals, fivem_generate_lod, fivem_get_object, fivem_info, fivem_list_mlo, fivem_make_collision, fivem_make_exterior_shell, fivem_raycast_down, fivem_set_collision_material, fivem_set_scene, fivem_set_transform, fivem_set_type, fivem_validate, fivem_wall_with_openings, measure, check_model, mark_intended, check_views, lay_patch, check_patch, reduce_mesh, edit_vertices, smooth_area, mirror_half, view_save, view_list, view_delete, get_camera, set_camera, frame, set_mode, render_view, render_views.",
   "params": {
-   "steps": "object[] {tool, params, id?}",
+   "steps": "object[]? {tool, params, id?}",
+   "job": "string? wait for a batch that is still running",
+   "cancel": "bool? with job: stop it after the current step",
    "label": "string? undo label",
    "undo_on_error": "bool?",
    "results": "string? short|full|none"
@@ -214,12 +216,13 @@
  },
  {
   "name": "check_mesh",
-  "description": "Mesh problems with WORLD coordinates (Y-up): open/boundary edges, non-manifold edges, T-junctions, flipped neighbours (inconsistent winding), degenerate faces, duplicate vertices and coplanar overlapping faces (z-fighting). against_scene also tests coplanar overlaps / T-junctions against other visible objects.",
+  "description": "Mesh problems with WORLD coordinates (Y-up): open/boundary edges, non-manifold edges, T-junctions, flipped neighbours (inconsistent winding), degenerate faces, duplicate vertices and coplanar overlapping faces (z-fighting, also between parts inside the one object). against_scene also tests coplanar overlaps / T-junctions against other visible objects.",
   "params": {
    "object": "string",
    "coplanar_tolerance": "number? (m, default 0.002)",
    "max_results": "number? per category (default 200; 0 = counts only)",
    "against_scene": "bool?",
+   "min_overlap_area": "number? m²: smallest coplanar overlap to report (default 0.0001 = 1 cm²; 0.000001 = 1 mm² for small parts such as engines)",
    "weld_distance": "number? (default 0.0001)",
    "tjunction_tolerance": "number? (default 0.001)",
    "include_opposite": "bool? report back-to-back coplanar faces",
@@ -239,6 +242,33 @@
    "max_results": "number? per kind and object (default 10)",
    "sliver_ratio": "number? length : height (default 50)",
    "fold_angle": "number? degrees (default 150)"
+  },
+  "extension": null
+ },
+ {
+  "name": "check_patch",
+  "description": "How well a thin patch lies on the surface below it (only looks). Measures points all over the patch and reports, with positions and face numbers: off (more than max_gap above the surface, default 0.005 m), inside (below the surface), touching (closer than min_gap, default 0.0002 m, so it may flicker) and reversed (the patch faces into the surface: flip it). goes_through lists where parts of the surface pass through the patch: normal for bolts, vents and ribs standing on it, so ok ignores it. on: the object(s) below, default everything visible.",
+  "params": {
+   "patch": "string",
+   "on": "string|string[]?",
+   "max_gap": "number? metres",
+   "min_gap": "number? metres",
+   "spacing": "number? metres between points (default 0.005)",
+   "max_results": "number? per kind (default 20)"
+  },
+  "extension": null
+ },
+ {
+  "name": "check_views",
+  "description": "Looks at the model from 26 sides and reports, with positions, what should not be seen (only looks): see_through (slits and holes where the background shows inside the model's outline, up to max_hole wide; real openings show up too, so read the position), back_faces (the inside of a one-sided surface, invisible in the game) and hidden_showing (objects or materials listed in hidden, such as an inner layer, that show through the paint). Each finding gives a camera point look_from for render_view. detail = size of one pixel in metres: smaller finds thinner slits; look at fewer objects at once for very fine ones. Clear glass counts as closed unless through_glass is true.",
+  "params": {
+   "objects": "string[]? (default: all visible)",
+   "hidden": "string[]? names of objects or materials that must not be visible",
+   "directions": "any? all (default) | above | around | [[x,y,z], …] from the model to the camera",
+   "max_hole": "number? metres (default 0.05)",
+   "detail": "number? metres per pixel",
+   "through_glass": "bool?",
+   "max_results": "number? per kind (default 20)"
   },
   "extension": null
  },
@@ -388,14 +418,16 @@
  },
  {
   "name": "create_primitive",
-  "description": "Add a primitive (cube, plane, grid, cylinder, cone, sphere, line, torus). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions; line: points [[x,y,z],...] (not exported; use the skin modifier for a pipe, or as the object of a curve modifier).",
+  "description": "Add a primitive (cube, plane, grid, cylinder, cone, sphere, line, torus). Options: size, radius, height, segments, rings, tube, sides, width, depth, x, z, subdivisions; line: points [[x,y,z],...] (not exported; use the skin modifier for a pipe, or as the object of a curve modifier; smooth: true rounds it into a curve through the points, with steps (2-32, default 8) pieces between two points).",
   "params": {
    "type": "string",
    "name": "string?",
    "position": "[x,y,z]?",
    "rotation": "[deg x,y,z]?",
    "scale": "number|[x,y,z]?",
-   "color": "#hex?"
+   "color": "#hex?",
+   "smooth": "bool? line: a smooth curve",
+   "steps": "number? line: pieces between two points"
   },
   "extension": null
  },
@@ -422,7 +454,7 @@
  },
  {
   "name": "edit_vertices",
-  "description": "Move, scale, set or snap the vertices that match a rule (world space, metres). where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z], set {x|y|z: value}, snap: {grid: step, axes?: [\"y\"]} | {plane: {point, normal}} | {surface: \"object\", max? (0.05), offset?}. Returns how many matched and moved. Without an action (or move [0,0,0]) nothing changes and it only looks: matched (0 when none), the vertex numbers (first 200) and their bounds. With an action, no match is an error that names the nearest vertex.",
+  "description": "Move, scale, set or snap the vertices that match a rule (world space, metres). where picks vertices, all conditions together, world space: {x: [from, to], y: […], z: […] (null = no limit), near: [x,y,z] with radius, faces: [...], verts: [...], slot: n, normal: [x,y,z] with within_deg (30), open_edges: true}. Then, in this order: scale (number or [x,y,z], about a point, default their middle), move [x,y,z] (with falloff: metres, the surface around the chosen vertices comes along, less the further away it is, for large soft shapes), set {x|y|z: value}, snap: {grid: step, axes?: [\"y\"]} | {plane: {point, normal}} | {surface: \"object\", max? (0.05), offset?}. Returns how many matched and moved. Without an action (or move [0,0,0]) nothing changes and it only looks: matched (0 when none), the vertex numbers (first 200) and their bounds. With an action, no match is an error that names the nearest vertex.",
   "params": {
    "object": "string",
    "where": "object",
@@ -430,13 +462,16 @@
    "scale": "number|[x,y,z]?",
    "about": "[x,y,z]?",
    "set": "object? {x?, y?, z?}",
-   "snap": "object? {grid, axes?} | {plane: {point, normal}} | {surface, max?, offset?}"
+   "snap": "object? {grid, axes?} | {plane: {point, normal}} | {surface, max?, offset?}",
+   "falloff": "number? metres around the chosen vertices that come along",
+   "falloff_shape": "string? smooth|linear|round|sharp",
+   "falloff_connected": "bool? only surface that hangs together with them (default true); false: loose parts nearby come along too"
   },
   "extension": null
  },
  {
   "name": "export",
-  "description": "Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj|glb|gltf|stl|ply. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: roblox (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, SurfaceAppearance PNGs per material; everything goes in a new folder <dir>/<name>/ with the PNGs in <name>/textures); other parameters override it. own_folder false writes straight to path. surface_maps false skips the PNGs; flip_normal_green inverts their normal maps. max_texture_size caps textures (px; roblox default 1024, 512 makes much smaller files). jpeg_textures stores opaque textures as JPEG (roblox default on). glb/gltf always store each distinct image once; the roblox preset also bakes material tints into the colour textures (Roblox ignores the tint otherwise) and warns when the .glb is over Roblox's 20 MB upload limit.",
+  "description": "Export (always triangulated + optimised: weld, remove degenerate/duplicate faces, vertex-cache order). format: obj|glb|gltf|stl|ply. up_axis Y|Z (OBJ/STL/PLY). origin: world point mapped to 0,0,0. preset: roblox (roblox = studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px; everything goes in a new folder <dir>/<name>/); other parameters override it. own_folder false writes straight to path. Only the model file is written: textures true also writes the textures as separate files (.obj: in <name>_textures, each picture once; roblox: SurfaceAppearance PNGs per material in <name>/textures, also with surface_maps true), flip_normal_green inverts the normal maps of those PNGs. max_texture_size caps textures (px; roblox default 1024, 512 makes much smaller files). jpeg_textures stores opaque textures as JPEG (roblox default on). glb/gltf always store each distinct image once; the roblox preset also bakes material tints into the colour textures (Roblox ignores the tint otherwise) and warns when the .glb is over Roblox's 20 MB upload limit.",
   "params": {
    "path": "string",
    "format": "string?",
@@ -450,6 +485,7 @@
    "preset": "string?",
    "split_tris": "number?",
    "surface_maps": "bool?",
+   "textures": "bool? also write textures as separate picture files (default false; .glb has them inside anyway)",
    "flip_normal_green": "bool?",
    "own_folder": "bool?",
    "max_texture_size": "number?",
@@ -796,8 +832,12 @@
  },
  {
   "name": "get_scene_info",
-  "description": "List all objects with transforms, bounds and poly counts. Coordinates are Y-up metres.",
-  "params": {},
+  "description": "List all objects with transforms, bounds and poly counts. Coordinates are Y-up metres. In a big scene ask for a part of it: collection (group, with its subgroups), name (part of the name, * = anything), or brief for names, groups and triangles only.",
+  "params": {
+   "collection": "string? only this group",
+   "name": "string? only names with this text, e.g. \"Bolt\" or \"Door_*_L\"",
+   "brief": "bool? names, groups and triangle counts only"
+  },
   "extension": null
  },
  {
@@ -852,7 +892,7 @@
    "object": "string? (default: active)",
    "texture": "string",
    "ytd": "string?",
-   "slot": "number? (default 0)",
+   "slot": "number|string? slot number or material name (default 0)",
    "embed": "bool?",
    "maps": "bool? also apply its normal and specular map"
   },
@@ -919,6 +959,30 @@
   "params": {
    "objects": "string[]",
    "target": "string?"
+  },
+  "extension": null
+ },
+ {
+  "name": "lay_patch",
+  "description": "Lay a thin patch (rust, dirt, a crack, a sticker) on one object. The patch is cut out of the surface itself and moved out by offset (default 0.001 m), so it follows every curve, ends at sharp edges and steps, and nothing of that object pokes through. The shape: center [x,y,z] near the surface with size [width, height] and shape rect|round; or outline, a list of world points around it; or patch, an existing object that lies badly: it is laid again and keeps its outline, texture placement and materials. direction = the way it is pressed on (default: straight onto the surface). It covers the one piece of surface under it: all_areas true also takes pieces beyond an edge. The texture fits the shape once, or repeats every uv_size metres. Returns covers (part of the shape that found surface) and a check of the result.",
+  "params": {
+   "on": "string object to lay it on",
+   "center": "[x,y,z]?",
+   "size": "number|[w,h]? metres (default 0.1)",
+   "shape": "string? rect|round",
+   "rotation": "number? degrees around direction",
+   "outline": "array? [[x,y,z], …]",
+   "patch": "string? existing patch to lay again",
+   "direction": "[x,y,z]?",
+   "offset": "number? metres (default 0.001)",
+   "max_angle": "number? stop at edges bent more than this (default 40)",
+   "max_slope": "number? skip surface tilted away more than this (default 80)",
+   "all_areas": "bool?",
+   "reach": "number? metres to search for the surface",
+   "max_triangles": "number? simplify a patch on a dense surface",
+   "uv_size": "number? metres per repeat",
+   "name": "string?",
+   "material": "object? {name, color, roughness, metalness, opacity, …}"
   },
   "extension": null
  },
@@ -1012,6 +1076,19 @@
   "extension": null
  },
  {
+  "name": "mark_intended",
+  "description": "Tell check_model that something it reports is meant to be like that (the inner wall of a hose end, a port facing inwards, a bolt through a plate), so it leaves it out from now on and only counts it as ignored. The mark is saved with the object. near + radius (world) limits it to one place; without near it covers the whole object. For poking, other names the second object. remove: true takes the marks of that check off again.",
+  "params": {
+   "object": "string",
+   "check": "string inside_out|flipped|holes|bad_edges|slivers|folded|poking|all",
+   "near": "[x,y,z]? the center from the report",
+   "radius": "number? metres (default 0.05)",
+   "other": "string? poking: the other object",
+   "remove": "bool?"
+  },
+  "extension": null
+ },
+ {
   "name": "material_add",
   "description": "Add a material slot (optionally from a type key). Returns its index.",
   "params": {
@@ -1026,7 +1103,7 @@
   "description": "Assign faces to a material slot, or to a material type key (creates the slot). Faces: indices, or all faces facing `normal` (world, Y-up), or all faces.",
   "params": {
    "object": "string",
-   "slot": "number?",
+   "slot": "number|string? slot number or material name",
    "type": "string? material type key",
    "faces": "int[]?",
    "normal": "[x,y,z]?",
@@ -1040,7 +1117,7 @@
   "params": {
    "material": "string",
    "object": "string",
-   "slot": "number?",
+   "slot": "number|string? slot number or material name",
    "faces": "int[]?"
   },
   "extension": null
@@ -1058,7 +1135,7 @@
   "description": "Save an object's material slot to the material library (shared by all projects).",
   "params": {
    "object": "string",
-   "slot": "number?",
+   "slot": "number|string? slot number or material name",
    "name": "string?",
    "category": "string?"
   },
@@ -1077,7 +1154,7 @@
   "description": "Remove a material slot (its faces move to the previous slot).",
   "params": {
    "object": "string",
-   "slot": "number"
+   "slot": "number|string slot number or material name"
   },
   "extension": null
  },
@@ -1086,7 +1163,7 @@
   "description": "Edit a material slot: name, type (applies preset), color, roughness, metalness, opacity, shader, emissive, uv_mode (stored|world|box), uv_scale (m per tile), double_sided, texture_path / normal_path / spec_path (image files).",
   "params": {
    "object": "string",
-   "slot": "number?",
+   "slot": "number|string? slot number or material name",
    "name": "string?",
    "type": "string?",
    "color": "#hex?",
@@ -1194,7 +1271,7 @@
    "source": "string",
    "id": "string",
    "object": "string?",
-   "slot": "number?",
+   "slot": "number|string? slot number or material name",
    "res": "string?",
    "real_size": "bool?"
   },
@@ -1284,6 +1361,20 @@
   "extension": null
  },
  {
+  "name": "reduce_mesh",
+  "description": "Fewer triangles, to a number you choose, with the shape kept as well as possible. Creases (edges bent more than keep_angle, or marked sharp) keep their line, open edges stay as they are, material borders and texture seams stay whole. protect picks faces that must not change, with the same rules as where in edit_vertices, e.g. {faces: [...]}, {slot: \"Grille\"} or {near, radius}. Give target (triangles), ratio (part to keep) or max_error (metres the surface may move), or max_error together with one of the others. Says so when it could not get that low.",
+  "params": {
+   "object": "string",
+   "target": "number? triangles",
+   "ratio": "number? 0-1",
+   "max_error": "number? metres",
+   "keep_angle": "number? degrees (default 30, 0 = off)",
+   "keep_borders": "bool? (default true)",
+   "protect": "object? faces to leave alone, like where"
+  },
+  "extension": null
+ },
+ {
   "name": "remove_modifier",
   "description": "Remove a modifier (id, type or index).",
   "params": {
@@ -1311,7 +1402,8 @@
    "width": "number?",
    "height": "number?",
    "show_grid": "bool?",
-   "hide_overlays": "bool?"
+   "hide_overlays": "bool?",
+   "brightness": "number? 1 = as in the app, 1.5 = lighter"
   },
   "extension": null
  },
@@ -1330,6 +1422,7 @@
    "photo": "string? side|overlay|behind|none",
    "opacity": "number? overlay (default 0.5)",
    "show_grid": "bool?",
+   "brightness": "number? 1 = as in the app, 1.5 = lighter",
    "save_dir": "string? folder"
   },
   "extension": null
@@ -1508,11 +1601,12 @@
  },
  {
   "name": "set_shading",
-  "description": "Flat or smooth shading with auto-smooth angle.",
+  "description": "Flat or smooth shading with auto-smooth angle. It is saved in the project file and comes back when the file is opened; get_object shows it under shading.",
   "params": {
    "object": "string",
    "smooth": "bool",
-   "angle": "number? degrees"
+   "angle": "number? degrees",
+   "weighted": "number? how much more large faces count, for clean bevels (0 = off, 2 is usual)"
   },
   "extension": null
  },
@@ -1591,7 +1685,7 @@
   "params": {
    "object": "string?",
    "faces": "int[]?",
-   "slot": "number?",
+   "slot": "number|string? slot number or material name",
    "grid": "[cols,rows]?",
    "cell": "[col,row]?",
    "rect": "[u0,v0,u1,v1]?",

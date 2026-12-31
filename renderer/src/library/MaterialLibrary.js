@@ -152,8 +152,8 @@ export function registerMaterialLibraryCommands(app) {
       const q = (p.search || '').toLowerCase();
       return [...a.matLibrary.presets(), ...a.matLibrary.items].filter((m) => !q || m.name.toLowerCase().includes(q) || (m.key || '').includes(q)).map(brief);
     } });
-  R({ name: 'material_library_save', description: 'Save an object\'s material slot to the material library (shared by all projects).', params: { object: 'string', slot: 'number?', name: 'string?', category: 'string?' },
+  R({ name: 'material_library_save', description: 'Save an object\'s material slot to the material library (shared by all projects).', params: { object: 'string', slot: 'number|string? slot number or material name', name: 'string?', category: 'string?' },
     run: async (a, p) => { const o = need(p.object); const m = o.userData.vf.mats[p.slot ?? 0]; if (!m) throw new Error('No such slot'); return brief(await a.matLibrary.save(m, { name: p.name || m.name, category: p.category || 'General' })); } });
-  R({ name: 'material_library_apply', description: 'Apply a library material (saved name/id or preset type key) to an object: to faces (indices) as a new/reused slot, or replacing a slot.', params: { material: 'string', object: 'string', slot: 'number?', faces: 'int[]?' },
+  R({ name: 'material_library_apply', description: 'Apply a library material (saved name/id or preset type key) to an object: to faces (indices) as a new/reused slot, or replacing a slot.', params: { material: 'string', object: 'string', slot: 'number|string? slot number or material name', faces: 'int[]?' },
     run: async (a, p) => ({ slot: await a.matLibrary.apply(p.material, need(p.object), { slot: p.slot ?? null, faces: p.faces ? new Set(p.faces) : null }) }) });
 }

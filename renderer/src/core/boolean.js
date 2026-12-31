@@ -288,8 +288,32 @@ export function booleanMesh(A, B, op, tagsA = [], tagsB = [], { lining = true } 
   mesh._setRecs(recs);
   mesh.smooth = A.smooth;
   mesh.autoSmoothAngle = A.autoSmoothAngle;
+  mesh.weighted = A.weighted;
   mesh.removeUnusedVerts();
+  markSharp(mesh, [A, B]);
   return { mesh, tags };
+}
+
+/** Edges marked sharp in the source meshes, also where the cut left only a part of them. */
+function markSharp(mesh, sources) {
+  const segs = sources.flatMap((s) => (s.sharp || []).map(([a, b]) => [s.positions[a], s.positions[b]])).filter(([a, b]) => a && b);
+  if (!segs.length) return;
+  const P = mesh.positions, order = P.map((_, i) => i).sort((i, j) => P[i][0] - P[j][0]), near = new Map(); // vertex → sharp edges it lies on
+  const first = (x) => { let lo = 0, hi = order.length; while (lo < hi) { const m = (lo + hi) >> 1; if (P[order[m]][0] < x) lo = m + 1; else hi = m; } return lo; };
+  segs.forEach(([a, b], si) => {
+    const d = sub(b, a), l2 = dot(d, d), hi = Math.max(a[0], b[0]) + 1e-5;
+    if (!(l2 > 0)) return;
+    for (let k = first(Math.min(a[0], b[0]) - 1e-5); k < order.length && P[order[k]][0] <= hi; k++) {
+      const v = order[k], q = sub(P[v], a), t = Math.max(0, Math.min(1, dot(q, d) / l2));
+      if (len(sub(q, d.map((x) => x * t))) < 1e-5) { if (!near.has(v)) near.set(v, new Set()); near.get(v).add(si); }
+    }
+  });
+  const out = new Map();
+  for (const f of mesh.faces) f.forEach((v, i) => {
+    const w = f[(i + 1) % f.length], x = near.get(v), y = near.get(w);
+    if (x && y && [...x].some((s) => y.has(s))) out.set(v < w ? v + '_' + w : w + '_' + v, [v, w]);
+  });
+  mesh.sharp = out.size ? [...out.values()] : null;
 }
 
 const boxPad = (b) => ({ lo: b.lo.map((x) => x - 1e-3), hi: b.hi.map((x) => x + 1e-3) });
@@ -334,7 +358,7 @@ export function booleanObjects(app, target, others, op, { lining = null } = {}) 
   // world axes, centred on the target: real metres, full precision far from the origin
   const c = target.getWorldPosition(new THREE.Vector3());
   const toWork = new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z);
-  const mats = cloneShared(vf.mats);
+  const mats = cloneShared(vf.mats), own = mats.length;
   const isCol = /^(collision|exterior_col)$/.test(vf.props.fivem?.type || '');
   const prep = (o, slots) => {
     o.updateMatrixWorld();
@@ -361,8 +385,8 @@ export function booleanObjects(app, target, others, op, { lining = null } = {}) 
     if (!m.faces.length) throw new Error(op === 'intersect' ? 'The objects do not overlap' : 'Nothing would be left');
   }
   m.applyMatrix(new THREE.Matrix4().multiplyMatrices(toWork, target.matrixWorld).invert());
-  // drop slots nothing uses any more (always keep one)
-  const usedSlots = [...new Set(m.faceMat)].sort((x, y) => x - y);
+  // the object keeps its own slots and their numbers, also when the cut leaves one empty; of the others only what is used
+  const usedSlots = [...new Set([...mats.keys()].slice(0, own).concat(m.faceMat))].sort((x, y) => x - y);
   vf.mats.splice(0, vf.mats.length, ...usedSlots.map((i) => mats[i]));
   m.faceMat = m.faceMat.map((x) => usedSlots.indexOf(x));
   vf.editMesh = m;

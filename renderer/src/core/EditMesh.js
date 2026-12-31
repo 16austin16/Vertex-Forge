@@ -438,7 +438,16 @@ export class EditMesh {
     this.positions.forEach((p, i) => { if (!vertSet.has(i)) { remap[i] = np.length; np.push(p); } });
     this.positions = np;
     this.faces = this.faces.map((f) => f.map((v) => remap[v]));
+    this._moveSharp(remap);
     return remap;
+  }
+
+  /** Vertices got new numbers (remap[old] = new, or -1 when gone): the edges marked sharp follow. */
+  _moveSharp(remap) {
+    if (!this.sharp) return;
+    const out = new Map();
+    for (const [a, b] of this.sharp) { const x = remap[a] ?? -1, y = remap[b] ?? -1; if (x >= 0 && y >= 0 && x !== y) out.set(x < y ? x + '_' + y : y + '_' + x, [x, y]); }
+    this.sharp = out.size ? [...out.values()] : null;
   }
 
   removeUnusedVerts() {
@@ -449,6 +458,7 @@ export class EditMesh {
     this.positions.forEach((p, i) => { if (used[i]) { remap[i] = np.length; np.push(p); } });
     this.positions = np;
     this.faces = this.faces.map((f) => f.map((v) => remap[v]));
+    this._moveSharp(remap);
     return remap;
   }
 
@@ -754,6 +764,7 @@ export class EditMesh {
       if (new Set(g).size >= (f.length === 2 ? 2 : 3)) { const r = this._pick(this._rec(fi), corners); r.f = g; recs.push(r); }
     });
     this._setRecs(recs);
+    if (this.sharp) this._moveSharp(Object.fromEntries(this.sharp.flat().map((v) => [v, map.has(v) ? map.get(v) : v])));
     this.removeUnusedVerts();
   }
 
@@ -1187,7 +1198,8 @@ export class EditMesh {
     }
     const m = new EditMesh(pos, []);
     m._setRecs(recs);
-    m.smooth = this.smooth; m.autoSmoothAngle = this.autoSmoothAngle;
+    m.smooth = this.smooth; m.autoSmoothAngle = this.autoSmoothAngle; m.weighted = this.weighted;
+    if (this.sharp) { m.sharp = this.sharp; m._moveSharp(Object.fromEntries(remap)); }
     return m;
   }
 
@@ -1205,6 +1217,7 @@ export class EditMesh {
       r.mat = (r.mat | 0) + matOffset;
       this._pushRec(r);
     });
+    if (other.sharp) this.sharp = [...(this.sharp || []), ...other.sharp.map(([a, b]) => [a + off, b + off])];
     if (m4 && m4.determinant() < 0) for (let i = this.faces.length - other.faces.length; i < this.faces.length; i++) this._flipFace(i);
   }
 }

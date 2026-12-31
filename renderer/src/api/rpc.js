@@ -4,13 +4,20 @@ export function startRpc(app) {
   if (!app.native?.onRpc) return;
   // while a batch runs, other calls to this tab wait, so they can't change things between its steps
   let gate = Promise.resolve();
-  const turn = async () => { for (let g; g !== gate;) { g = gate; await g; } };
+  const turn = async () => {
+    const late = Symbol(), limit = new Promise((r) => setTimeout(r, 100000, late)); // the caller gives up after 120 s
+    for (let g; g !== gate;) {
+      g = gate;
+      if (await Promise.race([g, limit]) === late) { const j = app.batchJob; throw new Error(`A batch is still running in this tab${j ? ` (step ${j.done + 1} of ${j.of}). Nothing was done. Wait for it with batch {job: "${j.id}"}` : ''}.`); }
+    }
+  };
   const run = async (name, params) => {
+    if (name === 'batch' && params?.job != null) return app.commands.run(name, params); // asks about the running one
     await turn();
     if (name !== 'batch') return app.commands.run(name, params);
     let open;
     gate = new Promise((r) => { open = r; });
-    try { return await app.commands.run(name, params); } finally { open(); }
+    try { return await app.commands.run(name, params); } finally { if (app.batchJob) app.batchJob.promise.then(open, open); else open(); }
   };
   app.native.onRpc(async ({ id, method, params }) => {
     try {

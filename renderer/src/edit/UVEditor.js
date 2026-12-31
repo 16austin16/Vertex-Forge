@@ -475,7 +475,7 @@ export function registerUVCommands(app) {
   app.commands.register({
     name: 'uv_place',
     description: 'Texture placement on faces (opens the texture editor in Edit mode). Faces: indices, else the faces of `slot`, else all. Then, in order: grid+cell (atlas part, cell [col,row] from the top left), rect [u0,v0,u1,v1] (v up), fit_whole, flatten, rotate (degrees), flip ("u"|"v"), move [du,dv], scale [su,sv]. keep: keep proportions when fitting (default true). Several face groups or objects: give them all at once in placements: [{faces, cell|rect|…, object?}, …] (one undo step, much faster than a call each; what is given next to placements is the default for all of them). Returns the UV box of the faces (a list with placements).',
-    params: { object: 'string?', faces: 'int[]?', slot: 'number?', grid: '[cols,rows]?', cell: '[col,row]?', rect: '[u0,v0,u1,v1]?', fit_whole: 'bool?', flatten: 'bool?', rotate: 'number?', flip: 'string?', move: '[du,dv]?', scale: '[su,sv]?', keep: 'bool?', placements: 'object[]? [{object?, faces?, slot?, grid?, cell?, rect?, …}]' },
+    params: { object: 'string?', faces: 'int[]?', slot: 'number|string? slot number or material name', grid: '[cols,rows]?', cell: '[col,row]?', rect: '[u0,v0,u1,v1]?', fit_whole: 'bool?', flatten: 'bool?', rotate: 'number?', flip: 'string?', move: '[du,dv]?', scale: '[su,sv]?', keep: 'bool?', placements: 'object[]? [{object?, faces?, slot?, grid?, cell?, rect?, …}]' },
     run: async (a, p) => {
       const { placements, ...base } = p;
       if (placements && !(Array.isArray(placements) && placements.length)) throw new Error('placements must be a list with at least one placement');

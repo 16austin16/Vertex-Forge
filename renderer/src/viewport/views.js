@@ -103,11 +103,14 @@ export async function renderViews(app, p) {
   });
   const vis = sm.objects.map((o) => [o, o.userData.vf.selfVisible !== false]), old = [vp.grid.visible, vp.gizmoHelper.visible, vp.overlays.visible], outlines = [...vp._selectionLines.values()].flat().filter((l) => l?.visible);
   let shots;
+  const exposure = vp.renderer.toneMappingExposure;
   try { // nothing waits in here: the user's view is back before anything else runs
     if (shown) sm.objects.forEach((o) => (o.visible = shown.has(o)));
     vp.grid.visible = !!p.show_grid; vp.gizmoHelper.visible = false; vp.overlays.visible = false; outlines.forEach((l) => (l.visible = false));
+    if (p.brightness > 0) vp.renderer.toneMappingExposure = Math.min(10, p.brightness);
     shots = views.map((v) => shoot(app, v.cam, W, v.h, { clear: !!v.photo && v.photo.mode !== 'side' }));
   } finally {
+    vp.renderer.toneMappingExposure = exposure;
     vis.forEach(([o, x]) => (o.visible = x)); outlines.forEach((l) => (l.visible = true)); [vp.grid.visible, vp.gizmoHelper.visible, vp.overlays.visible] = old; vp.requestRender();
   }
   const pics = [];
@@ -228,7 +231,7 @@ async function saveView(app, p) {
 export function registerViewCommands(app) {
   const R = (c) => app.commands.register(c);
   R({ name: 'render_views', description: `Several pictures in one call (at most ${MAX_VIEWS}); the user's own view stays as it is. views: a list of sides the camera stands on ("-z", "+x", "+x+y-z": framed automatically on frame, or on everything shown), names of saved views, or {position, target, fov?, roll?, name?}. sheet true puts them on one labelled picture (cheapest to look at). only: show just these objects. For a saved view with a photo: photo "side" (default: photo and model next to each other), "overlay" (model see-through on the photo, opacity), "behind" (photo as the background) or "none". save_dir also writes PNG files.`,
-    params: { views: 'array ["-z", "saved name", {position, target, fov?, roll?, name?}]', sheet: 'bool?', columns: 'number?', width: 'number? per picture (default 900, sheet 640)', height: 'number?', only: 'string[]?', frame: 'string[]? objects to frame', fov: 'number? degrees (default 40)', photo: 'string? side|overlay|behind|none', opacity: 'number? overlay (default 0.5)', show_grid: 'bool?', save_dir: 'string? folder' },
+    params: { views: 'array ["-z", "saved name", {position, target, fov?, roll?, name?}]', sheet: 'bool?', columns: 'number?', width: 'number? per picture (default 900, sheet 640)', height: 'number?', only: 'string[]?', frame: 'string[]? objects to frame', fov: 'number? degrees (default 40)', photo: 'string? side|overlay|behind|none', opacity: 'number? overlay (default 0.5)', show_grid: 'bool?', brightness: 'number? 1 = as in the app, 1.5 = lighter', save_dir: 'string? folder' },
     run: (a, p) => renderViews(a, p) });
   R({ name: 'view_save', description: 'Save a camera view by name in the project (saving again under the same name changes it), for render_views. Give position + target, or neither for the current view. photo_path adds a photo to compare with. points finds the photo\'s camera: [{world: [x,y,z] on the model, pixel: [x,y] on the photo from its top left}], at least 5 (4 when fov is given), better 6 or more spread out in depth; the result says how many pixels each point is off.',
     params: { name: 'string', position: '[x,y,z]?', target: '[x,y,z]?', fov: 'number? degrees, vertical', roll: 'number? degrees', photo_path: 'string? image file', points: 'object[]? [{world, pixel}]' }, run: (a, p) => saveView(a, p) });

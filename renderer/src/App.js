@@ -29,6 +29,8 @@ import { registerBatchCommand } from './api/batch.js';
 import { registerMeasureCommand } from './core/measure.js';
 import { registerModelCheckCommand } from './core/modelCheck.js';
 import { registerShapeCommands } from './core/shape.js';
+import { registerPatchCommands } from './core/patch.js';
+import { registerSeeThroughCommand } from './core/seeThrough.js';
 import { SavedViews, registerViewCommands } from './viewport/views.js';
 import { startRpc } from './api/rpc.js';
 import { UI } from './ui/UI.js';
@@ -81,6 +83,8 @@ export class App {
     registerMeasureCommand(this);
     registerModelCheckCommand(this);
     registerShapeCommands(this);
+    registerPatchCommands(this);
+    registerSeeThroughCommand(this);
     this.views = new SavedViews(this);
     registerViewCommands(this);
     this.modifiers = new Modifiers(this);
@@ -204,17 +208,17 @@ export class App {
     if (sel.some((o) => bare(o) !== lines)) { this.toast('Lines can only be joined with lines: give the line a Skin first', 'warn', 5000); return; }
     try { this.modifiers.bake(target); } catch (e) { this.toast(`Join: ${target.name}: ${e.message}`, 'warn', 6000); return; }
     target.updateMatrixWorld();
-    const inv = target.matrixWorld.clone().invert();
+    const inv = target.matrixWorld.clone().invert(), slots = new Map(); // material → slot; textures make comparing them slow, so once each
+    target.userData.vf.mats.forEach((m, i) => { const k = JSON.stringify(m); if (!slots.has(k)) slots.set(k, i); });
     for (const o of sel) {
       if (o === target) continue;
       o.updateMatrixWorld();
       // bring the other object's material slots along (re-using identical ones)
       const tm = target.userData.vf.mats;
       const remap = o.userData.vf.mats.map((m) => {
-        const same = tm.findIndex((x) => JSON.stringify(x) === JSON.stringify(m));
-        if (same >= 0) return same;
-        tm.push(cloneShared(m));
-        return tm.length - 1;
+        const k = JSON.stringify(m);
+        if (!slots.has(k)) slots.set(k, tm.push(cloneShared(m)) - 1);
+        return slots.get(k);
       });
       const src = (lines ? lineMesh(o) : finalMesh(o)).clone();
       src.faceMat = src.faceMat.map((s) => remap[s] ?? 0);

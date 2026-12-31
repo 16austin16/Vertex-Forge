@@ -167,7 +167,7 @@ export function registerMaterialCommands(app) {
   R({ name: 'material_types', description: 'List material types (wall, ext_wall, floor, glass, grime, signlit…) with shader, tile size (uvScale m) and default collision material.', run: (a) => a.materials.types() });
   R({ name: 'material_list', description: 'Material slots of an object with face counts.', params: { object: 'string' },
     run: (a, p) => { const o = need(p.object); const c = a.materials.faceCounts(o); return o.userData.vf.mats.map((m, i) => ({ slot: i, faces: c[i], ...brief(m) })); } });
-  R({ name: 'material_assign', description: 'Assign faces to a material slot, or to a material type key (creates the slot). Faces: indices, or all faces facing `normal` (world, Y-up), or all faces.', params: { object: 'string', slot: 'number?', type: 'string? material type key', faces: 'int[]?', normal: '[x,y,z]?', tolerance_deg: 'number?' },
+  R({ name: 'material_assign', description: 'Assign faces to a material slot, or to a material type key (creates the slot). Faces: indices, or all faces facing `normal` (world, Y-up), or all faces.', params: { object: 'string', slot: 'number|string? slot number or material name', type: 'string? material type key', faces: 'int[]?', normal: '[x,y,z]?', tolerance_deg: 'number?' },
     run: (a, p) => {
       const o = need(p.object), n = o.userData.vf.mats.length;
       if (p.type == null && !(Number.isInteger(p.slot ?? 0) && (p.slot ?? 0) >= 0 && (p.slot ?? 0) < n)) throw new Error(`${o.name} has no material slot ${p.slot} (it has ${n}, counted from 0). Add one with material_add.`);
@@ -176,7 +176,7 @@ export function registerMaterialCommands(app) {
       return { slot, material: brief(o.userData.vf.mats[slot]) };
     } });
   R({ name: 'material_set', description: 'Edit a material slot: name, type (applies preset), color, roughness, metalness, opacity, shader, emissive, uv_mode (stored|world|box), uv_scale (m per tile), double_sided, texture_path / normal_path / spec_path (image files).',
-    params: { object: 'string', slot: 'number?', name: 'string?', type: 'string?', color: '#hex?', roughness: 'number?', metalness: 'number?', opacity: 'number?', shader: 'string?', emissive: 'number?', uv_mode: 'string?', uv_scale: 'number?', double_sided: 'bool?', texture_path: 'string?', normal_path: 'string?', spec_path: 'string?' },
+    params: { object: 'string', slot: 'number|string? slot number or material name', name: 'string?', type: 'string?', color: '#hex?', roughness: 'number?', metalness: 'number?', opacity: 'number?', shader: 'string?', emissive: 'number?', uv_mode: 'string?', uv_scale: 'number?', double_sided: 'bool?', texture_path: 'string?', normal_path: 'string?', spec_path: 'string?' },
     run: async (a, p) => {
       const o = need(p.object), slot = p.slot ?? 0;
       if (!o.userData.vf.mats[slot]) throw new Error(`Slot ${slot} does not exist (object has ${o.userData.vf.mats.length})`);
@@ -201,7 +201,7 @@ export function registerMaterialCommands(app) {
       a.commit('Add material');
       return { slot };
     } });
-  R({ name: 'material_remove', description: 'Remove a material slot (its faces move to the previous slot).', params: { object: 'string', slot: 'number' },
+  R({ name: 'material_remove', description: 'Remove a material slot (its faces move to the previous slot).', params: { object: 'string', slot: 'number|string slot number or material name' },
     run: (a, p) => { const o = need(p.object); a.sm.removeMaterialSlot(o, p.slot); a.commit('Remove material'); return { slots: o.userData.vf.mats.length }; } });
   R({ name: 'uv_bake', description: 'Bake projected (world/box) UVs into stored UVs so they no longer change when the object moves.', params: { object: 'string', slots: 'int[]?' },
     run: (a, p) => { const o = need(p.object); a.materials.bakeUVs(o, p.slots); a.commit('Bake UVs'); return { ok: true }; } });

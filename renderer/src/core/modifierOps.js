@@ -64,7 +64,7 @@ export function mirror(m, p) {
 function copies(m, mats, merge, dist) {
   guard(m.faces.length * mats.length);
   const out = new EditMesh();
-  out.smooth = m.smooth; out.autoSmoothAngle = m.autoSmoothAngle;
+  out.smooth = m.smooth; out.autoSmoothAngle = m.autoSmoothAngle; out.weighted = m.weighted;
   for (const x of mats) appendMesh(out, m, x);
   if (merge) out.mergeByDistance(Math.max(1e-6, dist));
   return out;
@@ -632,6 +632,6 @@ export function boolean(m, p, B, tag) {
   B.faceMat = B.faces.map(() => tag);
   const r = booleanMesh(m, B, p.op, [], [], { lining: true }).mesh;
   if (!r.faces.length) throw new Error(p.op === 'intersect' ? 'The objects do not overlap' : 'Nothing would be left');
-  r.smooth = m.smooth; r.autoSmoothAngle = m.autoSmoothAngle;
+  r.smooth = m.smooth; r.autoSmoothAngle = m.autoSmoothAngle; r.weighted = m.weighted;
   return r;
 }

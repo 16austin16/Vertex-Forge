@@ -85,7 +85,7 @@ function resultWithImages(value) {
   const rest = strip(value);
   return { content: [...images, { type: 'text', text: JSON.stringify(rest) }] };
 }
-const COMPACT = new Set(['batch', 'measure', 'check_model', 'render_views']); // long results: no line per number
+const COMPACT = new Set(['batch', 'measure', 'check_model', 'render_views', 'check_patch', 'lay_patch', 'check_views']); // long results: no line per number
 
 async function guarded(fn) {
   try { return await fn(); } catch (err) { log(err?.message || err); return errorResult(err); }
@@ -108,6 +108,7 @@ const vec3 = z.array(z.number()).length(3);
 const Vec3 = (d) => vec3.describe(d);
 const ObjRef = z.string().describe('Object name or id');
 const ObjRefs = z.array(z.string()).describe('Object names or ids');
+const SlotRef = z.union([z.number().int(), z.string()]).describe('Material slot number, or the material name');
 const Color = z.string().describe('CSS hex colour, e.g. "#88aaff"');
 const Scale = z.union([z.number(), vec3]).describe('Uniform number or [x,y,z]');
 
@@ -352,7 +353,7 @@ command('export',
     origin: Vec3('[x,y,z]').optional(), weld_distance: z.number().optional(), scale: z.number().optional(),
     preset: z.enum(['roblox']).optional().describe('roblox: Roblox Studio (studs, Y up, .glb or .obj, meshes split at 20,000 triangles, textures at most 1024 px, tints baked into colour textures, opaque textures as JPEG, warning over 20 MB); other parameters override it'),
     split_tris: z.number().int().optional().describe('Split meshes over this many triangles into parts (0 = never)'),
-    surface_maps: z.boolean().optional().describe('Roblox: also write SurfaceAppearance PNGs (color, normal, roughness, metalness) per material (default on with the roblox preset)'),
+    surface_maps: z.boolean().optional().describe('Roblox: also write SurfaceAppearance PNGs (color, normal, roughness, metalness) per material (default off; the .glb already holds them)'),
     flip_normal_green: z.boolean().optional().describe('Invert the green channel of those normal maps (if bumps look like dents)'),
     own_folder: z.boolean().optional().describe('roblox preset: put the model in a new folder named after it inside the given folder, textures in its textures subfolder (default on; false = write to path as given)'),
     max_texture_size: z.number().int().optional().describe('Shrink textures to at most this many px on the longest side (roblox default 1024; 512 gives much smaller files)'),
@@ -382,10 +383,10 @@ command('material_library_list', 'List library materials: built-in presets (wall
   search: z.string().optional(),
 });
 command('material_library_save', "Save an object's material slot to the material library (with a rendered preview).", {
-  object: z.string(), slot: z.number().int().optional(), name: z.string().optional(), category: z.string().optional(),
+  object: z.string(), slot: SlotRef.optional(), name: z.string().optional(), category: z.string().optional(),
 });
 command('material_library_apply', 'Apply a library material (saved name/id or preset key like "ext_wall") to an object: to faces (indices) as a new or reused slot, or replacing a slot.', {
-  material: z.string(), object: z.string(), slot: z.number().int().optional(), faces: z.array(z.number().int()).optional(),
+  material: z.string(), object: z.string(), slot: SlotRef.optional(), faces: z.array(z.number().int()).optional(),
 });
 
 // ----- collections (outliner folders)

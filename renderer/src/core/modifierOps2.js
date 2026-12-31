@@ -70,7 +70,7 @@ export function smoothLines(m, steps) {
       }
     }
   }
-  out.smooth = m.smooth; out.autoSmoothAngle = m.autoSmoothAngle;
+  out.smooth = m.smooth; out.autoSmoothAngle = m.autoSmoothAngle; out.weighted = m.weighted;
   return out;
 }
 
@@ -227,7 +227,7 @@ export function curve(m, p, path, up) {
     out.positions.push(...piece.positions);
     piece.faces.forEach((f, i) => out._pushRec({ ...piece._rec(i), f: f.map((v) => v + off) }));
   }
-  out.smooth = m.smooth; out.autoSmoothAngle = m.autoSmoothAngle;
+  out.smooth = m.smooth; out.autoSmoothAngle = m.autoSmoothAngle; out.weighted = m.weighted;
   out.rest = rest;
   if (p.merge && p.fit === 'fill') out.mergeByDistance(1e-4);
   return out;
@@ -409,33 +409,62 @@ export function corrective(m, p) {
 let ready = false;
 MeshoptSimplifier.ready.then(() => { ready = true; });
 
+/** Edges to keep: marked sharp, or bent more than `angle` degrees. → [[a, b], …] */
+function creaseEdges(m, angle) {
+  const n = m.positions.length, E = new Map(), N = m.faces.map((_, i) => m.faceNormal(i)), cos = Math.cos(angle * Math.PI / 180);
+  m.faces.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = a < b ? a * n + b : b * n + a; if (!E.has(k)) E.set(k, [a, b]); E.get(k).push(fi); }));
+  const marked = new Set((m.sharp || []).map(([a, b]) => (a < b ? a * n + b : b * n + a)));
+  return [...E].filter(([k, e]) => marked.has(k) || (e.length === 4 && N[e[2]].dot(N[e[3]]) < cos)).map(([, e]) => [e[0], e[1]]);
+}
+/** Which side of the creases each corner is on: vertex → Map(face → group). */
+function creaseSides(m, edges) {
+  const nv = m.positions.length, start = new Int32Array(nv + 1);
+  for (const f of m.faces) for (const v of f) start[v + 1]++;
+  for (let v = 0; v < nv; v++) start[v + 1] += start[v];
+  const adj = new Int32Array(start[nv]), at = start.slice(0, nv);
+  m.faces.forEach((f, fi) => { for (const v of f) adj[at[v]++] = fi; });
+  return EditMesh.prototype._sharpFans.call({ sharp: edges, faces: m.faces }, start, adj, nv);
+}
+
+/**
+ * Fewer triangles. ratio, or target (a number of triangles); border: open edges stay; crease: degrees, edges bent more than
+ * this may only get fewer points along themselves; hold: Set of faces that stay as they are; maxError: metres, stop before
+ * the surface moves further than this.
+ */
 export function decimate(m, p) {
   if (p.mode === 'flat') return joinFlat(m, p.keyOf);
   if (!ready) throw new Error('Still loading: try again in a moment');
   m._sync();
-  const ids = new Map(), pos = [], info = [], idx = [];
+  const ids = new Map(), pos = [], info = [], idx = [], edges = p.crease > 0 ? creaseEdges(m, p.crease) : m.sharp || [];
+  const sides = edges.length ? creaseSides(m, edges) : null, heldV = new Set(p.hold ? [...p.hold].flatMap((f) => m.faces[f] || []) : []);
   m.faces.forEach((f, fi) => {
     const mat = p.keyOf(m.faceMat[fi]);
     for (const t of m.triangulateCorners(fi)) for (const c of t) {
       const uv = m.uvs[fi]?.[c], col = {};
-      let k = f[c] + '|' + mat + '|' + (uv ? uv.map((x) => x.toFixed(5)) : '');
+      let k = f[c] + '|' + mat + '|' + (uv ? uv.map((x) => x.toFixed(5)) : '') + '|' + (sides?.get(f[c])?.get(fi) ?? '');
       for (const ch in m.colors) { col[ch] = m.colors[ch][fi]?.[c] || null; k += '|' + (col[ch] || ''); }
       let id = ids.get(k);
-      if (id === undefined) { id = info.length; ids.set(k, id); info.push({ v: f[c], uv, col, tag: m.faceMat[fi] }); pos.push(...m.positions[f[c]]); }
+      if (id === undefined) { id = info.length; ids.set(k, id); info.push({ v: f[c], uv, col, tag: m.faceMat[fi], fi }); pos.push(...m.positions[f[c]]); }
       idx.push(id);
     }
   });
-  const target = Math.max(3, Math.floor(idx.length / 3 * p.ratio) * 3);
-  const [res] = MeshoptSimplifier.simplify(new Uint32Array(idx), new Float32Array(pos), 3, target, 1, p.border ? ['LockBorder'] : []);
-  const recs = [];
+  const target = Math.min(idx.length, Math.max(3, p.target > 0 ? Math.floor(p.target) * 3 : Math.floor(idx.length / 3 * p.ratio) * 3));
+  // near the middle of the mesh, so 32-bit numbers keep their digits
+  const c0 = [0, 1, 2].map((k) => { let lo = Infinity, hi = -Infinity; for (let i = k; i < pos.length; i += 3) { if (pos[i] < lo) lo = pos[i]; if (pos[i] > hi) hi = pos[i]; } return (lo + hi) / 2; });
+  const flags = [...(p.border ? ['LockBorder'] : []), ...(p.maxError > 0 ? ['ErrorAbsolute'] : [])];
+  const [res] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(idx), Float32Array.from(pos, (x, i) => x - c0[i % 3]), 3, new Float32Array(0), 0, [],
+    heldV.size ? Uint8Array.from(info, (x) => (heldV.has(x.v) ? 1 : 0)) : null, target, p.maxError > 0 ? p.maxError : 1, flags);
+  const recs = [], meet = new Map(); // meet: edge of the result → the wedges on it; two different ones on a crease
   for (let i = 0; i < res.length; i += 3) {
     const c = [info[res[i]], info[res[i + 1]], info[res[i + 2]]], f = c.map((x) => x.v);
     if (new Set(f).size < 3) continue;
+    if (m.sharp) c.forEach((x, k) => { const y = c[(k + 1) % 3], key = x.v < y.v ? x.v + '_' + y.v : y.v + '_' + x.v, s = (q) => sides?.get(q.v)?.get(q.fi); if (!meet.has(key)) meet.set(key, { e: [x.v, y.v], s: new Set() }); meet.get(key).s.add(`${x.v < y.v ? s(x) + ',' + s(y) : s(y) + ',' + s(x)}`); });
     const col = {};
     for (const ch in m.colors) col[ch] = c.every((x) => x.col[ch]) ? c.map((x) => x.col[ch].slice()) : null;
     recs.push({ f, mat: c[0].tag, uv: c.every((x) => x.uv) ? c.map((x) => x.uv.slice()) : null, col });
   }
   m._setRecs(recs);
+  if (m.sharp) m.sharp = [...meet.values()].filter((x) => x.s.size > 1).map((x) => x.e);
   m.removeUnusedVerts();
   return m;
 }

@@ -98,7 +98,7 @@ The **Modifiers** tab (or the **Modifiers** button) adds effects that stay edita
 - **Skin** turns a Line into a pipe, cable or railing. **Curve** runs an object along a Line: fences, curbs, handrails (**Repeat to fit**). Make the line with **+ Add → Line** or **New line**; in Edit mode press `E` to add points. Lines are not exported by themselves.
 - **Scatter on surface** spreads copies of an object (rubble, trash, grass). The copies become part of the mesh, so leave collision objects without it. **Shrinkwrap** presses decals and paths onto uneven ground.
 - **Lattice** bends an object with a cage (**New cage**), **Wave** makes corrugated sheets, **Corrective smooth** repairs creases after a bend.
-- **Decimate** lowers the triangle count. **Weighted normal** below a **Bevel** keeps large faces flat.
+- **Decimate** lowers the triangle count, by a share (**Keep**) or to a number (**Triangles**); **Keep creases** 30° keeps the hard lines of machines and furniture. **Weighted normal** below a **Bevel** keeps large faces flat.
 
 The export and collision use the result, so watch the triangle count in the tab. In Edit mode you edit the original mesh and the result is shown in blue. To edit the result itself, for example to texture single faces of it, press **Apply** first. Lengths follow the object's scale: **Apply Transforms** first makes them metres.
 
