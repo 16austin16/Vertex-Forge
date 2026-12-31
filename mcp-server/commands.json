@@ -982,7 +982,7 @@
    "max_triangles": "number? simplify a patch on a dense surface",
    "uv_size": "number? metres per repeat",
    "name": "string?",
-   "material": "object? {name, color, roughness, metalness, opacity, …}"
+   "material": "object? {name, color, roughness, metalness, opacity, emissive, doubleSided, shader}"
   },
   "extension": null
  },

@@ -11,6 +11,7 @@ const r5 = (x) => Math.round(x * 1e5) / 1e5, pt = (p) => p.map(r5);
 const unit = (a) => { const l = Math.hypot(...a); return l > 0 ? a.map((x) => x / l) : [0, 0, 0]; };
 const v3 = (v, what) => { if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) throw new Error(`${what} must be [x,y,z]`); return v; };
 const MAX_CLIPS = 60000;
+const MATERIAL = ['name', 'color', 'roughness', 'metalness', 'opacity', 'emissive', 'doubleSided', 'shader']; // no textures: those name files or links, which have tools of their own
 
 /** Part of polygon P (rows [x, y, …]) inside the convex, counter-clockwise outline C. Every number of a row is cut along. */
 function clip(P, C) {
@@ -43,6 +44,8 @@ export function layPatch(app, p) {
   if (old === on) throw new Error('patch and on must be different objects');
   if (old && modsOf(old).length) throw new Error(`${old.name} has modifiers: apply them first`);
   if ([old, p.outline, p.center].filter((x) => x != null).length !== 1) throw new Error('Give one of: center (with size), outline (world points), or patch (an existing patch to lay again)');
+  const odd = Object.keys(p.material || {}).filter((k) => !MATERIAL.includes(k));
+  if (odd.length) throw new Error(`material: unknown setting ${odd.join(', ')}. There are: ${MATERIAL.join(', ')}. Add textures afterwards with material_set or a library material`);
   const offset = p.offset ?? 0.001, tree = new TriTree([on]);
   if (!tree.count) throw new Error(`${on.name} has no surface`);
   if (!Number.isFinite(offset)) throw new Error('offset must be a number (metres)');
@@ -239,7 +242,7 @@ export function checkPatch(app, p) {
 export function registerPatchCommands(app) {
   const R = (c) => app.commands.register(c);
   R({ name: 'lay_patch', description: 'Lay a thin patch (rust, dirt, a crack, a sticker) on one object. The patch is cut out of the surface itself and moved out by offset (default 0.001 m), so it follows every curve, ends at sharp edges and steps, and nothing of that object pokes through. The shape: center [x,y,z] near the surface with size [width, height] and shape rect|round; or outline, a list of world points around it; or patch, an existing object that lies badly: it is laid again and keeps its outline, texture placement and materials. direction = the way it is pressed on (default: straight onto the surface). It covers the one piece of surface under it: all_areas true also takes pieces beyond an edge. The texture fits the shape once, or repeats every uv_size metres. Returns covers (part of the shape that found surface) and a check of the result.',
-    params: { on: 'string object to lay it on', center: '[x,y,z]?', size: 'number|[w,h]? metres (default 0.1)', shape: 'string? rect|round', rotation: 'number? degrees around direction', outline: 'array? [[x,y,z], …]', patch: 'string? existing patch to lay again', direction: '[x,y,z]?', offset: 'number? metres (default 0.001)', max_angle: 'number? stop at edges bent more than this (default 40)', max_slope: 'number? skip surface tilted away more than this (default 80)', all_areas: 'bool?', reach: 'number? metres to search for the surface', max_triangles: 'number? simplify a patch on a dense surface', uv_size: 'number? metres per repeat', name: 'string?', material: 'object? {name, color, roughness, metalness, opacity, …}' },
+    params: { on: 'string object to lay it on', center: '[x,y,z]?', size: 'number|[w,h]? metres (default 0.1)', shape: 'string? rect|round', rotation: 'number? degrees around direction', outline: 'array? [[x,y,z], …]', patch: 'string? existing patch to lay again', direction: '[x,y,z]?', offset: 'number? metres (default 0.001)', max_angle: 'number? stop at edges bent more than this (default 40)', max_slope: 'number? skip surface tilted away more than this (default 80)', all_areas: 'bool?', reach: 'number? metres to search for the surface', max_triangles: 'number? simplify a patch on a dense surface', uv_size: 'number? metres per repeat', name: 'string?', material: 'object? {name, color, roughness, metalness, opacity, emissive, doubleSided, shader}' },
     run: (a, p) => {
       if (a.mode === 'edit') a.setMode('object');
       const { o, info } = layPatch(a, p);
